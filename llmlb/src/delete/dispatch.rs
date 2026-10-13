@@ -63,8 +63,14 @@ pub async fn delete_model(
             "llamacpp (delete API not available)".to_string(),
         )),
         EndpointType::Vllm => Err(DeleteError::UnsupportedType("vllm".to_string())),
-        EndpointType::OpenaiCompatible => Err(DeleteError::UnsupportedType(
-            "openai_compatible".to_string(),
+        EndpointType::Sglang
+        | EndpointType::Lmdeploy
+        | EndpointType::Xinference
+        | EndpointType::Lemonade
+        | EndpointType::Tgi
+        | EndpointType::Koboldcpp
+        | EndpointType::OpenaiCompatible => Err(DeleteError::UnsupportedType(
+            endpoint_type.as_str().to_string(),
         )),
     }
 }

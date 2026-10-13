@@ -146,7 +146,7 @@ impl std::fmt::Display for EndpointStatus {
 ///
 /// エンドポイントの種別を表す列挙型。
 /// 登録時に自動判別され、タイプに応じた機能制御に使用される。
-/// 対応する5タイプのみ許可し、検出できないエンドポイントの登録は拒否する。
+/// 既知の推論エンジンを識別し、その他はOpenAI互換として扱う。
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum EndpointType {
@@ -160,6 +160,18 @@ pub enum EndpointType {
     LmStudio,
     /// llama.cppサーバー
     Llamacpp,
+    /// SGLang推論サーバー
+    Sglang,
+    /// LMDeploy推論サーバー
+    Lmdeploy,
+    /// Xinference推論サーバー
+    Xinference,
+    /// Lemonade推論サーバー
+    Lemonade,
+    /// Hugging Face Text Generation Inference
+    Tgi,
+    /// KoboldCpp推論サーバー
+    Koboldcpp,
     /// その他のOpenAI互換API
     OpenaiCompatible,
 }
@@ -173,6 +185,12 @@ impl EndpointType {
             Self::Vllm => "vllm",
             Self::LmStudio => "lm_studio",
             Self::Llamacpp => "llamacpp",
+            Self::Sglang => "sglang",
+            Self::Lmdeploy => "lmdeploy",
+            Self::Xinference => "xinference",
+            Self::Lemonade => "lemonade",
+            Self::Tgi => "tgi",
+            Self::Koboldcpp => "koboldcpp",
             Self::OpenaiCompatible => "openai_compatible",
         }
     }
@@ -206,7 +224,15 @@ impl EndpointType {
     pub fn recommended_inference_timeout_secs(&self) -> u32 {
         match self {
             Self::Xllm | Self::Ollama | Self::LmStudio => 600,
-            Self::Vllm | Self::Llamacpp | Self::OpenaiCompatible => 120,
+            Self::Vllm
+            | Self::Llamacpp
+            | Self::Sglang
+            | Self::Lmdeploy
+            | Self::Xinference
+            | Self::Lemonade
+            | Self::Tgi
+            | Self::Koboldcpp
+            | Self::OpenaiCompatible => 120,
         }
     }
 }
@@ -233,6 +259,12 @@ impl FromStr for EndpointType {
             "vllm" => Ok(Self::Vllm),
             "lm_studio" => Ok(Self::LmStudio),
             "llamacpp" => Ok(Self::Llamacpp),
+            "sglang" => Ok(Self::Sglang),
+            "lmdeploy" => Ok(Self::Lmdeploy),
+            "xinference" => Ok(Self::Xinference),
+            "lemonade" => Ok(Self::Lemonade),
+            "tgi" => Ok(Self::Tgi),
+            "koboldcpp" => Ok(Self::Koboldcpp),
             "openai_compatible" => Ok(Self::OpenaiCompatible),
             _ => Err(ParseEndpointTypeError(s.to_string())),
         }

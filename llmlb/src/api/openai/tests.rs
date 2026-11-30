@@ -23,6 +23,7 @@ mod client_ip;
 mod cloud_prefix;
 mod list_models;
 mod payload;
+mod playground_images;
 mod routing;
 mod streaming_tps;
 mod timeout_policy;

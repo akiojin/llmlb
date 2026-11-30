@@ -1112,3 +1112,122 @@ fn test_endpoint_response_registered_at_is_rfc3339() {
     let resp = EndpointResponse::from(ep);
     assert!(chrono::DateTime::parse_from_rfc3339(&resp.registered_at).is_ok());
 }
+
+// SPEC #1003: Playground から画像生成モデルを使うためのプロキシ。
+// 画像生成専用エンドポイントは chat ルートを持たないため、Playground の送信を
+// エンドポイントの `/v1/images/generations` へそのまま転送する経路が要る。
+#[tokio::test]
+async fn proxy_image_generations_forwards_request_to_endpoint_images_route() {
+    let _guard = TEST_LOCK.lock().await;
+    let state = TestAppStateBuilder::new().await.build().await;
+
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/images/generations"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "created": 1700000000u64,
+            "data": [
+                {"url": "http://images.example.com/cat.png"},
+                {"b64_json": "QUJD"}
+            ]
+        })))
+        .mount(&server)
+        .await;
+
+    let mut endpoint = Endpoint::new(
+        "proxy-image-generations".to_string(),
+        server.uri(),
+        EndpointType::OpenaiCompatible,
+    );
+    endpoint.status = EndpointStatus::Online;
+    let endpoint_id = endpoint.id;
+    state
+        .balancer
+        .endpoint_registry
+        .add(endpoint)
+        .await
+        .expect("add endpoint to registry");
+
+    let request_body = json!({
+        "model": "sdxl-base-1.0",
+        "prompt": "a chair",
+        "n": 2,
+        "size": "1024x1024",
+        "response_format": "url"
+    });
+    let response = proxy_image_generations(
+        State(state.clone()),
+        Path(endpoint_id),
+        Bytes::from(serde_json::to_vec(&request_body).expect("serialize request")),
+    )
+    .await
+    .into_response();
+
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), 10_000_000)
+        .await
+        .expect("proxy response body");
+    let json: serde_json::Value = serde_json::from_slice(&body).expect("proxy response json");
+    assert_eq!(json["data"][0]["url"], "http://images.example.com/cat.png");
+    assert_eq!(json["data"][1]["b64_json"], "QUJD");
+
+    // リクエストは書き換えず、そのまま上流の images ルートへ渡る
+    let requests = server.received_requests().await.expect("recorded requests");
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].url.path(), "/v1/images/generations");
+    let forwarded: serde_json::Value =
+        serde_json::from_slice(&requests[0].body).expect("forwarded request json");
+    assert_eq!(forwarded, request_body);
+}
+
+#[tokio::test]
+async fn proxy_image_generations_returns_not_found_for_unknown_endpoint() {
+    let _guard = TEST_LOCK.lock().await;
+    let state = TestAppStateBuilder::new().await.build().await;
+
+    let response = proxy_image_generations(
+        State(state.clone()),
+        Path(uuid::Uuid::new_v4()),
+        Bytes::from(
+            serde_json::to_vec(&json!({"model": "sdxl-base-1.0", "prompt": "a chair"}))
+                .expect("serialize request"),
+        ),
+    )
+    .await
+    .into_response();
+
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn proxy_image_generations_rejects_offline_endpoint() {
+    let _guard = TEST_LOCK.lock().await;
+    let state = TestAppStateBuilder::new().await.build().await;
+
+    let mut endpoint = Endpoint::new(
+        "proxy-image-offline".to_string(),
+        "http://localhost:8080".to_string(),
+        EndpointType::OpenaiCompatible,
+    );
+    endpoint.status = EndpointStatus::Offline;
+    let endpoint_id = endpoint.id;
+    state
+        .balancer
+        .endpoint_registry
+        .add(endpoint)
+        .await
+        .expect("add endpoint to registry");
+
+    let response = proxy_image_generations(
+        State(state.clone()),
+        Path(endpoint_id),
+        Bytes::from(
+            serde_json::to_vec(&json!({"model": "sdxl-base-1.0", "prompt": "a chair"}))
+                .expect("serialize request"),
+        ),
+    )
+    .await
+    .into_response();
+
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+}

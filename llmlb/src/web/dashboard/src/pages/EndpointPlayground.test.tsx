@@ -479,6 +479,102 @@ describe('EndpointPlayground', () => {
       expect(screen.queryByText('An answer')).not.toBeInTheDocument()
     })
   })
+
+  describe('image generation', () => {
+    function stubImageModel() {
+      return vi.spyOn(endpointsApi, 'getModels').mockResolvedValue(
+        modelList({ model_id: 'sdxl-base-1.0', capabilities: ['image_generation'] }),
+      )
+    }
+
+    it('sends the prompt to images/generations and renders the generated images', async () => {
+      stubEndpoint()
+      stubImageModel()
+      const chatCompletions = vi.spyOn(endpointsApi, 'chatCompletions')
+      const imageGenerations = vi
+        .spyOn(endpointsApi, 'imageGenerations')
+        .mockResolvedValue({
+          created: 1700000000,
+          data: [
+            { url: 'https://example.com/cat.png' },
+            { b64_json: 'QUJD' },
+          ],
+        })
+      await renderPlayground()
+      await waitForSelectedModel('sdxl-base-1.0')
+
+      // 画像生成モードでは chat 専用の添付 UI を出さない
+      expect(screen.queryByTitle('Attach image')).not.toBeInTheDocument()
+      expect(screen.queryByTitle('Attach audio')).not.toBeInTheDocument()
+
+      await sendPrompt('椅子の画像を生成して')
+
+      expect(imageGenerations).toHaveBeenCalledExactlyOnceWith(
+        ENDPOINT_ID,
+        { model: 'sdxl-base-1.0', prompt: '椅子の画像を生成して' },
+        expect.any(AbortSignal),
+      )
+      expect(chatCompletions).not.toHaveBeenCalled()
+
+      const urlImage = await screen.findByAltText('generated-image-1')
+      expect(urlImage).toHaveAttribute('src', 'https://example.com/cat.png')
+      const b64Image = await screen.findByAltText('generated-image-2')
+      expect(b64Image).toHaveAttribute('src', 'data:image/png;base64,QUJD')
+    })
+
+    it('shows a generating indicator while the image is being created', async () => {
+      stubEndpoint()
+      stubImageModel()
+      const pending = deferred<{ created: number; data: Array<{ url?: string }> }>()
+      vi.spyOn(endpointsApi, 'imageGenerations').mockReturnValue(pending.promise)
+      await renderPlayground()
+      await waitForSelectedModel('sdxl-base-1.0')
+
+      await sendPrompt('a chair')
+
+      expect(screen.getByText('Generating response...')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument()
+
+      await act(async () => pending.resolve({ created: 1, data: [{ url: 'https://example.com/chair.png' }] }))
+
+      expect(await screen.findByAltText('generated-image-1')).toBeInTheDocument()
+      expect(screen.queryByText('Generating response...')).not.toBeInTheDocument()
+    })
+
+    it('reports an image generation failure and restores the prompt', async () => {
+      stubEndpoint()
+      stubImageModel()
+      vi.spyOn(endpointsApi, 'imageGenerations').mockRejectedValue(
+        new ApiError(503, 'Service Unavailable'),
+      )
+      await renderPlayground()
+      await waitForSelectedModel('sdxl-base-1.0')
+
+      await sendPrompt('a chair')
+
+      expect(await screen.findByText('Failed to send message')).toBeInTheDocument()
+      expect(screen.getByText('No available endpoints. Please check endpoint status.')).toBeInTheDocument()
+      expect(promptInput()).toHaveValue('a chair')
+      expect(sendButton()).toBeEnabled()
+    })
+
+    it('keeps using chat/completions for a model that also supports chat', async () => {
+      stubEndpoint()
+      vi.spyOn(endpointsApi, 'getModels').mockResolvedValue(
+        modelList({ model_id: 'hybrid-1', capabilities: ['chat', 'image_generation'] }),
+      )
+      const imageGenerations = vi.spyOn(endpointsApi, 'imageGenerations')
+      const chatCompletions = stubStreamedReply(chunk('chat answer'))
+      await renderPlayground()
+      await waitForSelectedModel('hybrid-1')
+
+      await sendPrompt('Hello')
+
+      expect(chatCompletions).toHaveBeenCalled()
+      expect(imageGenerations).not.toHaveBeenCalled()
+      expect(await screen.findByText('chat answer')).toBeInTheDocument()
+    })
+  })
 })
 import { readFileSync } from 'node:fs'
 import { StrictMode } from 'react'

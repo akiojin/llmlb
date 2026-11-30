@@ -16,7 +16,9 @@ import { useAuth } from '@/hooks/useAuth'
 import { usePlayground } from '@/hooks/usePlayground'
 import { splitAssistantMessage } from '@/lib/reasoning'
 import {
+  generatedImageAttachments,
   getErrorMessage,
+  isImageGenerationOnlyModel,
   transformMessage,
   MAX_INPUT_CHARS,
   type Message,
@@ -130,6 +132,8 @@ export interface LoadBalancerPlaygroundViewModel {
   isLoadingModels: boolean
   refetchModels: () => Promise<void>
   selectedModelMaxTokens: OpenAIModel['max_tokens']
+  /** SPEC #1003: 選択中モデルが画像生成専用（chat 非対応）のとき true */
+  isImageGenerationMode: boolean
   canSendChat: boolean
   progressRate: number
   sendMessage: () => Promise<void>
@@ -241,7 +245,10 @@ export function useLoadBalancerPlaygroundViewModel(initialModel?: string): LoadB
     }
   }, [modelsData, selectedModel, initialModel, setSelectedModel])
 
-  const selectedModelMaxTokens = modelsData?.data?.find(m => m.id === pg.selectedModel)?.max_tokens
+  const selectedModelInfo = modelsData?.data?.find(m => m.id === pg.selectedModel)
+  const selectedModelMaxTokens = selectedModelInfo?.max_tokens
+  // SPEC #1003: 画像生成専用モデルでは送信先を images/generations へ切り替える
+  const isImageGenerationMode = isImageGenerationOnlyModel(selectedModelInfo?.capabilities)
   const effectiveMaxTokens = pg.useMaxContext && selectedModelMaxTokens != null ? selectedModelMaxTokens : pg.maxTokens
 
   useEffect(() => {
@@ -298,7 +305,9 @@ export function useLoadBalancerPlaygroundViewModel(initialModel?: string): LoadB
   }, [])
 
   const sendMessage = async () => {
-    if ((!pg.input.trim() && pg.attachments.length === 0) || !pg.selectedModel || pg.isStreaming) return
+    if (!pg.selectedModel || pg.isStreaming) return
+    // 画像生成モードでは入力文（プロンプト）が必須で、添付は使わない
+    if (isImageGenerationMode ? !pg.input.trim() : (!pg.input.trim() && pg.attachments.length === 0)) return
 
     if (pg.input.length > MAX_INPUT_CHARS) {
       toast({
@@ -315,7 +324,8 @@ export function useLoadBalancerPlaygroundViewModel(initialModel?: string): LoadB
     const userMessage: Message = {
       role: 'user',
       content: pg.input.trim(),
-      attachments: pg.attachments.length > 0 ? pg.attachments : undefined,
+      attachments:
+        !isImageGenerationMode && pg.attachments.length > 0 ? pg.attachments : undefined,
     }
     const newMessages = [...pg.messages, userMessage]
 
@@ -327,6 +337,23 @@ export function useLoadBalancerPlaygroundViewModel(initialModel?: string): LoadB
     abortControllerRef.current = new AbortController()
 
     try {
+      if (isImageGenerationMode) {
+        // SPEC #1003: 画像生成は非ストリーミング。入力文を prompt として送り、
+        // 応答 data[] の画像をアシスタントメッセージ内に表示する。
+        // 画像生成リクエストは chat の配信先表示（request distribution）の対象外。
+        const data = await chatApi.generateImage(
+          { model: pg.selectedModel, prompt: userMessage.content },
+          abortControllerRef.current.signal
+        )
+        const attachments = generatedImageAttachments(data.data)
+        pg.setMessages((prev) => [...prev, {
+          role: 'assistant',
+          content: '',
+          attachments: attachments.length > 0 ? attachments : undefined,
+        }])
+        return
+      }
+
       const requestMessages = pg.systemPrompt
         ? ([{ role: 'system', content: pg.systemPrompt } as ChatMessage].concat(
             newMessages.map(transformMessage)
@@ -526,6 +553,21 @@ export function useLoadBalancerPlaygroundViewModel(initialModel?: string): LoadB
   }
 
   const generateCurl = () => {
+    if (isImageGenerationMode) {
+      return `curl -X POST '/api/dashboard/playground/images/generations' \\
+  -H 'Content-Type: application/json' \\
+  -H 'X-CSRF-Token: <llmlb_csrf cookie value>' \\
+  -b 'llmlb_jwt=<dashboard cookie>; llmlb_csrf=<csrf cookie>' \\
+  -d '${JSON.stringify(
+    {
+      model: pg.selectedModel,
+      prompt: pg.input.trim(),
+    },
+    null,
+    2
+  )}'`
+    }
+
     const requestMessages = pg.systemPrompt
       ? ([{ role: 'system', content: pg.systemPrompt } as ChatMessage].concat(pg.messages.map(transformMessage)))
       : pg.messages.map(transformMessage)
@@ -552,7 +594,9 @@ export function useLoadBalancerPlaygroundViewModel(initialModel?: string): LoadB
     [modelsData]
   )
 
-  const canSendChat = (pg.input.trim().length > 0 || pg.attachments.length > 0) && !!pg.selectedModel
+  const canSendChat = isImageGenerationMode
+    ? pg.input.trim().length > 0 && !!pg.selectedModel
+    : (pg.input.trim().length > 0 || pg.attachments.length > 0) && !!pg.selectedModel
   const progressRate =
     loadTestProgress && loadTestProgress.total > 0
       ? Math.round((loadTestProgress.completed / loadTestProgress.total) * 100)
@@ -580,7 +624,7 @@ export function useLoadBalancerPlaygroundViewModel(initialModel?: string): LoadB
     },
     modelOptions, isLoadingModels,
     refetchModels: async () => { await refetchModelsQuery() },
-    selectedModelMaxTokens, canSendChat, progressRate,
+    selectedModelMaxTokens, isImageGenerationMode, canSendChat, progressRate,
     sendMessage, startLoadTest, stopLoadTest,
     curlCommand: generateCurl(),
   }

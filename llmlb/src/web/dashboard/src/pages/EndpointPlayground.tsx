@@ -53,7 +53,8 @@ function getStatusIndicatorColor(status: DashboardEndpoint['status'] | undefined
 export default function EndpointPlayground({ endpointId, onBack }: EndpointPlaygroundProps) {
   const {
     pg, isLoadingEndpoint, endpointName, endpointBaseUrl, endpointStatus, statusLabel,
-    models, isLoadingModels, selectedModelMaxTokens, hasBaseUrl, canSend, sendMessage, curlCommand,
+    models, isLoadingModels, selectedModelMaxTokens, hasBaseUrl, isImageGenerationMode,
+    canSend, sendMessage, curlCommand,
   } = useEndpointPlaygroundViewModel(endpointId)
 
   if (isLoadingEndpoint) {
@@ -132,8 +133,11 @@ export default function EndpointPlayground({ endpointId, onBack }: EndpointPlayg
             {statusLabel}
           </span>
 
-          {pg.streamEnabled && (
+          {pg.streamEnabled && !isImageGenerationMode && (
             <Badge variant="secondary" className="text-xs">Streaming</Badge>
+          )}
+          {isImageGenerationMode && (
+            <Badge variant="secondary" className="text-xs">Image generation</Badge>
           )}
         </div>
       }
@@ -162,13 +166,15 @@ export default function EndpointPlayground({ endpointId, onBack }: EndpointPlayg
       onImageAttach={(file) => void pg.handleFileAttachment(file, 'image')}
       onAudioAttach={(file) => void pg.handleFileAttachment(file, 'audio')}
       sendDisabled={!canSend}
+      showAttachButtons={!isImageGenerationMode}
       formMaxWidth="max-w-3xl"
       settingsOpen={pg.settingsOpen}
       onSettingsOpenChange={pg.setSettingsOpen}
       systemPrompt={pg.systemPrompt}
       onSystemPromptChange={pg.setSystemPrompt}
-      streamEnabled={pg.streamEnabled}
+      streamEnabled={isImageGenerationMode ? false : pg.streamEnabled}
       onStreamEnabledChange={pg.setStreamEnabled}
+      streamDisabled={isImageGenerationMode}
       temperature={pg.temperature}
       onTemperatureChange={pg.setTemperature}
       maxTokens={pg.maxTokens}

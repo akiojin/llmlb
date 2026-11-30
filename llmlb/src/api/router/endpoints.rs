@@ -110,10 +110,16 @@ pub(super) fn routes(state: &AppState) -> Router<AppState> {
         ));
     // Playground用プロキシ（JWT認証のみ、APIキー不可）
     // ダッシュボードにログインしているユーザーのみがエンドポイントに直接リクエストを転送できる
-    let playground_proxy_routes = Router::new().route(
-        "/endpoints/{id}/chat/completions",
-        post(endpoints::proxy_chat_completions),
-    );
+    let playground_proxy_routes = Router::new()
+        .route(
+            "/endpoints/{id}/chat/completions",
+            post(endpoints::proxy_chat_completions),
+        )
+        // SPEC #1003: 画像生成モデル用プロキシ（chat ルートを持たないエンドポイント向け）
+        .route(
+            "/endpoints/{id}/images/generations",
+            post(endpoints::proxy_image_generations),
+        );
     let playground_proxy_routes = playground_proxy_routes
         .layer(middleware::from_fn(
             crate::auth::middleware::require_password_changed_middleware,

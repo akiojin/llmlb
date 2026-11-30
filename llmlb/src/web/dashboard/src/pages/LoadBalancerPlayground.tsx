@@ -41,7 +41,7 @@ export default function LoadBalancerPlayground({ onBack, initialModel }: LoadBal
     loadTestProgressLabel, loadTestOutcomeLabel,
     distributionSummary, distributionError, isRefreshingDistribution, refreshDistribution,
     modelOptions, isLoadingModels, refetchModels,
-    selectedModelMaxTokens, canSendChat, progressRate,
+    selectedModelMaxTokens, isImageGenerationMode, canSendChat, progressRate,
     sendMessage, startLoadTest, stopLoadTest, curlCommand,
   } = useLoadBalancerPlaygroundViewModel(initialModel)
 
@@ -300,8 +300,11 @@ export default function LoadBalancerPlayground({ onBack, initialModel }: LoadBal
             </SelectContent>
           </Select>
 
-          {mode === 'chat' && pg.streamEnabled && (
+          {mode === 'chat' && pg.streamEnabled && !isImageGenerationMode && (
             <Badge variant="secondary" className="text-xs">Streaming</Badge>
+          )}
+          {mode === 'chat' && isImageGenerationMode && (
+            <Badge variant="secondary" className="text-xs">Image generation</Badge>
           )}
         </div>
       }
@@ -327,7 +330,7 @@ export default function LoadBalancerPlayground({ onBack, initialModel }: LoadBal
       attachments={pg.attachments}
       onRemoveAttachment={pg.removeAttachment}
       onPaste={(e) => {
-        if (mode !== 'chat') return
+        if (mode !== 'chat' || isImageGenerationMode) return
         pg.handlePaste(e)
       }}
       inputRef={pg.inputRef}
@@ -341,7 +344,7 @@ export default function LoadBalancerPlayground({ onBack, initialModel }: LoadBal
           ? 'Type a message or attach files...'
           : 'Prompt used for each load test request...'
       }
-      showAttachButtons={mode === 'chat'}
+      showAttachButtons={mode === 'chat' && !isImageGenerationMode}
       formExtraContent={loadTestSettingsPanel}
       sendButton={sendButtonElement}
       inputId="lb-chat-input"
@@ -349,9 +352,9 @@ export default function LoadBalancerPlayground({ onBack, initialModel }: LoadBal
       onSettingsOpenChange={pg.setSettingsOpen}
       systemPrompt={pg.systemPrompt}
       onSystemPromptChange={pg.setSystemPrompt}
-      streamEnabled={pg.streamEnabled}
+      streamEnabled={isImageGenerationMode ? false : pg.streamEnabled}
       onStreamEnabledChange={pg.setStreamEnabled}
-      streamDisabled={mode === 'load_test'}
+      streamDisabled={mode === 'load_test' || isImageGenerationMode}
       temperature={pg.temperature}
       onTemperatureChange={pg.setTemperature}
       maxTokens={pg.maxTokens}

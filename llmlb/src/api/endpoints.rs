@@ -1331,5 +1331,124 @@ async fn proxy_chat_completions_with_idle_timeout(
     }
 }
 
+/// POST /api/endpoints/:id/images/generations - エンドポイントへの画像生成プロキシ
+///
+/// ダッシュボードのPlayground用（SPEC #1003）。画像生成専用エンドポイント
+/// （SDXL サーバー等）は chat ルートを持たないため、画像生成モデルでは
+/// Playground の送信先をこちらへ切り替える。リクエストをそのまま
+/// エンドポイントの `/v1/images/generations` に転送する。
+///
+/// 画像生成は非ストリーミングの単一レスポンスのため、タイムアウト方針
+/// （Issue #978）は chat プロキシの非ストリーミングと同じく総量タイムアウト
+/// （`inference_timeout_secs`）を絶対上限として付与する。
+pub async fn proxy_image_generations(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    body: axum::body::Bytes,
+) -> impl IntoResponse {
+    // エンドポイントを取得
+    let endpoint = match db::get_endpoint(&state.db_pool, id).await {
+        Ok(Some(ep)) => ep,
+        Ok(None) => return AppError(LbError::EndpointNotFound(id)).into_response(),
+        Err(e) => {
+            tracing::error!("Failed to get endpoint for proxy: {}", e);
+            return AppError(LbError::Database("Failed to get endpoint".to_string()))
+                .into_response();
+        }
+    };
+
+    // エンドポイントがオンラインか確認
+    if endpoint.status != EndpointStatus::Online {
+        return AppError(LbError::ServiceUnavailable(format!(
+            "Endpoint is not online (status: {:?})",
+            endpoint.status
+        )))
+        .into_response();
+    }
+
+    // リクエストを転送
+    let url = format!(
+        "{}/v1/images/generations",
+        endpoint.base_url.trim_end_matches('/')
+    );
+
+    let mut request = state
+        .http_client
+        .post(&url)
+        .header("Content-Type", "application/json")
+        .timeout(Duration::from_secs(endpoint.inference_timeout_secs as u64))
+        .body(body.to_vec());
+
+    if let Some(ref api_key) = endpoint.api_key {
+        request = request.header("Authorization", format!("Bearer {}", api_key));
+    }
+
+    let started_at = Instant::now();
+
+    match request.send().await {
+        Ok(response) => {
+            // reqwest::StatusCode -> axum::http::StatusCode
+            let status_code = StatusCode::from_u16(response.status().as_u16())
+                .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+            let latency_ms = u32::try_from(started_at.elapsed().as_millis()).unwrap_or(u32::MAX);
+            if status_code.is_server_error() {
+                let error_msg = format!("HTTP {}", status_code);
+                let _ = state
+                    .balancer
+                    .endpoint_registry
+                    .update_status(endpoint.id, EndpointStatus::Error, None, Some(&error_msg))
+                    .await;
+            } else {
+                let _ = state
+                    .balancer
+                    .endpoint_registry
+                    .update_status(endpoint.id, EndpointStatus::Online, Some(latency_ms), None)
+                    .await;
+            }
+            let content_type = response
+                .headers()
+                .get("content-type")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("application/json")
+                .to_string();
+
+            match response.bytes().await {
+                Ok(bytes) => axum::response::Response::builder()
+                    .status(status_code)
+                    .header("Content-Type", content_type)
+                    .body(axum::body::Body::from(bytes))
+                    .unwrap()
+                    .into_response(),
+                Err(e) => AppError(LbError::Http(format!("Failed to read response: {}", e)))
+                    .into_response(),
+            }
+        }
+        Err(e) => {
+            let classified_error = classify_upstream_request_error(
+                &e,
+                &endpoint.base_url,
+                endpoint.inference_timeout_secs,
+                None,
+            );
+            let _ = state
+                .balancer
+                .endpoint_registry
+                .update_status(
+                    endpoint.id,
+                    EndpointStatus::Error,
+                    None,
+                    Some(&classified_error.record_message),
+                )
+                .await;
+            openai_error_response_with_type(
+                classified_error.client_message,
+                classified_error.error_type,
+                classified_error.status_code,
+            )
+            .into_response()
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;

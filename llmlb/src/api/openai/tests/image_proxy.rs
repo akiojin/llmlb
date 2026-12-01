@@ -301,6 +301,8 @@ async fn image_generations_routes_to_endpoint_serving_the_model() {
 }
 
 // 2. generations: モデル既知だが画像生成の提供先が無い場合は誤配送せず 503
+//    （チャット専用エンドポイントだけが提供するモデルを、別モデルしか提供
+//    しない画像生成エンドポイントへ送ってはならない）
 #[tokio::test]
 #[serial]
 async fn image_generations_known_model_without_image_provider_returns_503() {
@@ -311,21 +313,34 @@ async fn image_generations_known_model_without_image_provider_returns_503() {
     image_success_mock("/v1/images/generations")
         .mount(&chat_server)
         .await;
+    let image_server = MockServer::start().await;
+    image_success_mock("/v1/images/generations")
+        .mount(&image_server)
+        .await;
 
-    // 画像生成 capability は持つが、対象 model はチャット専用としてしか提供していない
-    let endpoint_id = add_image_endpoint(
+    // 対象 model はチャット専用エンドポイント（画像生成 capability なし）だけが提供
+    let chat_endpoint_id = add_image_endpoint(
         &state,
         "chat-backend",
         chat_server.uri(),
         None,
-        vec![EndpointCapability::ImageGeneration],
+        vec![EndpointCapability::ChatCompletion],
     )
     .await;
     add_endpoint_model(
         &state,
-        endpoint_id,
+        chat_endpoint_id,
         "chat-only-model",
         vec![SupportedAPI::ChatCompletions],
+    )
+    .await;
+    // 画像生成エンドポイントは存在するが、対象 model は提供していない
+    add_image_endpoint(
+        &state,
+        "image-backend",
+        image_server.uri(),
+        None,
+        vec![EndpointCapability::ImageGeneration],
     )
     .await;
 
@@ -337,15 +352,67 @@ async fn image_generations_known_model_without_image_provider_returns_503() {
     .await;
 
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
-    let requests = chat_server
+    let image_requests = image_server
         .received_requests()
         .await
         .expect("recorded requests");
     assert_eq!(
-        requests.len(),
+        image_requests.len(),
         0,
-        "request must not be misdelivered to an endpoint not serving the model for image generation"
+        "request must not be misdelivered to an image endpoint not serving the model"
     );
+    let chat_requests = chat_server
+        .received_requests()
+        .await
+        .expect("recorded requests");
+    assert_eq!(chat_requests.len(), 0);
+    std::env::remove_var("LLMLB_DATA_DIR");
+}
+
+// 2. generations: 画像生成 capability を持ち対象 model を提供するエンドポイントは、
+//    モデル同期が supported_apis へ画像生成を記録していない状態でも提供先になる
+//    （モデル名推定で同期される SDXL 等の実態。契約テスト I001 と同じ構成）
+#[tokio::test]
+#[serial]
+async fn image_generations_routes_to_capable_endpoint_serving_the_model() {
+    let _guard = TEST_LOCK.lock().await;
+    let (state, _dir) = create_state_with_tempdir().await;
+
+    let image_server = MockServer::start().await;
+    image_success_mock("/v1/images/generations")
+        .mount(&image_server)
+        .await;
+
+    let endpoint_id = add_image_endpoint(
+        &state,
+        "sdxl-backend",
+        image_server.uri(),
+        None,
+        vec![EndpointCapability::ImageGeneration],
+    )
+    .await;
+    // 同期時のモデル名推定では supported_apis に ChatCompletions だけが残る
+    add_endpoint_model(
+        &state,
+        endpoint_id,
+        "stable-diffusion-xl",
+        vec![SupportedAPI::ChatCompletions],
+    )
+    .await;
+
+    let (status, _bytes) = post_json(
+        image_router(state),
+        "/v1/images/generations",
+        json!({ "model": "stable-diffusion-xl", "prompt": "a chair" }),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK);
+    let requests = image_server
+        .received_requests()
+        .await
+        .expect("recorded requests");
+    assert_eq!(requests.len(), 1);
     std::env::remove_var("LLMLB_DATA_DIR");
 }
 

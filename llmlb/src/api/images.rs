@@ -219,10 +219,14 @@ fn append_extra_fields(
 /// EndpointRegistry経由でのみ検索（NodeRegistryフォールバック廃止）
 ///
 /// 選択は要求 model を軸に行う（Issue #1008）:
-/// 1. 要求 model を画像生成APIで提供するエンドポイントを最優先する
-/// 2. model が既知（どこかのエンドポイントが提供）なのに画像生成の提供先が
-///    無い場合は、無関係なエンドポイントへ誤配送せず利用不可を返す
-/// 3. model が未知の場合のみ、従来どおり capability で選択する
+/// 1. 要求 model を画像生成APIで提供すると申告されたエンドポイントを最優先する
+/// 2. 画像生成 capability を持ち、かつ要求 model を提供するエンドポイント。
+///    モデル同期は supported_apis をモデル名からの推定で記録するため、画像生成
+///    専用エンドポイント（SDXL 等）では申告が付かないことがある。エンドポイント
+///    自身の capability 申告とモデル一覧の組み合わせも提供先として扱う
+/// 3. model が既知（どこかのエンドポイントが提供）なのに 1・2 の提供先が無い
+///    場合は、別モデルしか提供しないエンドポイントへ誤配送せず利用不可を返す
+/// 4. model が未知の場合のみ、従来どおり capability で選択する
 ///    （未登録のクラウドモデル等はエンドポイント側で処理される）
 async fn select_image_backend(state: &AppState, model: &str) -> Result<ImageBackend, LbError> {
     let registry = &state.balancer.endpoint_registry;
@@ -234,18 +238,26 @@ async fn select_image_backend(state: &AppState, model: &str) -> Result<ImageBack
         return Ok(ImageBackend(endpoint));
     }
 
-    if !registry.find_by_model(model).await.is_empty() {
+    let serving = registry.find_by_model(model).await;
+    let capable = registry
+        .list_online_by_capability(EndpointCapability::ImageGeneration)
+        .await;
+
+    if let Some(endpoint) = capable
+        .iter()
+        .find(|candidate| serving.iter().any(|s| s.id == candidate.id))
+    {
+        return Ok(ImageBackend(endpoint.clone()));
+    }
+
+    if !serving.is_empty() {
         return Err(LbError::ServiceUnavailable(format!(
             "No endpoints available for image generation with model '{}'",
             model
         )));
     }
 
-    let endpoints = registry
-        .list_online_by_capability(EndpointCapability::ImageGeneration)
-        .await;
-
-    let endpoint = endpoints.into_iter().next().ok_or_else(|| {
+    let endpoint = capable.into_iter().next().ok_or_else(|| {
         LbError::ServiceUnavailable(
             "No endpoints available with image generation capability".to_string(),
         )

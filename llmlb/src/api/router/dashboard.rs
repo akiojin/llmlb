@@ -117,6 +117,11 @@ pub(super) fn api_routes(state: &AppState) -> Router<AppState> {
             "/dashboard/playground/chat/completions",
             post(openai::dashboard_playground_chat_completions),
         )
+        // SPEC #1003: LB Playground の画像生成モデル用経路
+        .route(
+            "/dashboard/playground/images/generations",
+            post(openai::dashboard_playground_image_generations),
+        )
         .layer(DefaultBodyLimit::max(OPENAI_BODY_LIMIT_BYTES))
         .layer(middleware::from_fn(
             crate::auth::middleware::require_password_changed_middleware,

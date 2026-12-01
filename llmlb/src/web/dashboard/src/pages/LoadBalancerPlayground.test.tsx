@@ -617,4 +617,93 @@ describe('LoadBalancerPlayground', () => {
       expect(await screen.findByRole('button', { name: 'Start Load Test' })).toBeEnabled()
     })
   })
+
+  describe('image generation', () => {
+    const imageCapabilities = {
+      chat_completion: false,
+      completion: false,
+      embeddings: false,
+      fine_tune: false,
+      inference: false,
+      text_to_speech: false,
+      speech_to_text: false,
+      image_generation: true,
+    }
+
+    function stubImageModel() {
+      return vi
+        .spyOn(chatApi, 'getModels')
+        .mockResolvedValue(modelList(model('sdxl-base-1.0', { capabilities: imageCapabilities })))
+    }
+
+    it('sends the prompt to images/generations and renders the generated images', async () => {
+      stubImageModel()
+      stubHistory()
+      const complete = vi.spyOn(chatApi, 'complete')
+      const generateImage = vi.spyOn(chatApi, 'generateImage').mockResolvedValue({
+        created: 1700000000,
+        data: [
+          { url: 'https://example.com/dog.png' },
+          { b64_json: 'REVG' },
+        ],
+      })
+      renderPage(<LoadBalancerPlayground onBack={vi.fn()} />)
+      await waitForSelectedModel('sdxl-base-1.0')
+
+      // 画像生成モードでは chat 専用の添付 UI と Streaming 表示を出さない
+      expect(screen.queryByRole('button', { name: 'Attach image' })).not.toBeInTheDocument()
+      expect(screen.queryByText('Streaming')).not.toBeInTheDocument()
+
+      await sendPrompt('犬の画像を生成して')
+
+      expect(generateImage).toHaveBeenCalledExactlyOnceWith(
+        { model: 'sdxl-base-1.0', prompt: '犬の画像を生成して' },
+        expect.any(AbortSignal),
+      )
+      expect(complete).not.toHaveBeenCalled()
+
+      const urlImage = await screen.findByAltText('generated-image-1')
+      expect(urlImage).toHaveAttribute('src', 'https://example.com/dog.png')
+      const b64Image = await screen.findByAltText('generated-image-2')
+      expect(b64Image).toHaveAttribute('src', 'data:image/png;base64,REVG')
+    })
+
+    it('reports an image generation failure and restores the prompt', async () => {
+      stubImageModel()
+      stubHistory()
+      vi.spyOn(chatApi, 'generateImage').mockRejectedValue(
+        new ApiError(503, 'Service Unavailable'),
+      )
+      renderPage(<LoadBalancerPlayground onBack={vi.fn()} />)
+      await waitForSelectedModel('sdxl-base-1.0')
+
+      await sendPrompt('a dog')
+
+      expect(await screen.findByText('Failed to send message')).toBeInTheDocument()
+      expect(screen.getByText('No available endpoints. Please check endpoint status.')).toBeInTheDocument()
+      expect(promptInput()).toHaveValue('a dog')
+      expect(sendButton()).toBeEnabled()
+    })
+
+    it('keeps using chat/completions for a model that also supports chat', async () => {
+      vi.spyOn(chatApi, 'getModels').mockResolvedValue(
+        modelList(
+          model('hybrid-1', {
+            capabilities: { ...imageCapabilities, chat_completion: true },
+          }),
+        ),
+      )
+      stubHistory()
+      const generateImage = vi.spyOn(chatApi, 'generateImage')
+      const complete = stubStreamedReply('chat answer')
+      renderPage(<LoadBalancerPlayground onBack={vi.fn()} />)
+      await waitForSelectedModel('hybrid-1')
+
+      await sendPrompt('Hello')
+
+      expect(complete).toHaveBeenCalled()
+      expect(generateImage).not.toHaveBeenCalled()
+      expect(await screen.findByText('chat answer')).toBeInTheDocument()
+    })
+  })
 })

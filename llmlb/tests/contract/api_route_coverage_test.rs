@@ -509,6 +509,7 @@ const ROUTE_CONTRACTS: &[RouteContract] = &[
     protected("GET", "/api/catalog/recommend-endpoints/{*repo_id}"),
     protected("GET", "/api/catalog/{*repo_id}"),
     protected("POST", "/api/dashboard/playground/chat/completions"),
+    protected("POST", "/api/dashboard/playground/images/generations"),
     protected(
         "POST",
         "/api/dashboard/playground/load-test/chat/completions",
@@ -542,6 +543,7 @@ const ROUTE_CONTRACTS: &[RouteContract] = &[
     protected("POST", "/api/endpoints/{id}/download"),
     protected("POST", "/api/endpoints/{id}/models/delete"),
     protected("POST", "/api/endpoints/{id}/chat/completions"),
+    protected("POST", "/api/endpoints/{id}/images/generations"),
     // router/models.rs
     protected("POST", "/api/models/register"),
     protected("DELETE", "/api/models/{*model_name}"),

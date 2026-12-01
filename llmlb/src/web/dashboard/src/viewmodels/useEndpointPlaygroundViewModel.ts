@@ -7,7 +7,14 @@ import { toast } from '@/hooks/use-toast'
 import { usePlayground } from '@/hooks/usePlayground'
 import { useEndpointViewModel } from '@/viewmodels/useEndpointViewModel'
 import { splitAssistantMessage } from '@/lib/reasoning'
-import { getErrorMessage, transformMessage, MAX_INPUT_CHARS, type Message } from '@/components/playground/types'
+import {
+  generatedImageAttachments,
+  getErrorMessage,
+  isImageGenerationOnlyCapabilityNames,
+  transformMessage,
+  MAX_INPUT_CHARS,
+  type Message,
+} from '@/components/playground/types'
 
 type EndpointModel = Awaited<ReturnType<typeof endpointsApi.getModels>>['models'][number]
 
@@ -22,6 +29,8 @@ export interface EndpointPlaygroundViewModel {
   isLoadingModels: boolean
   selectedModelMaxTokens: EndpointModel['max_tokens']
   hasBaseUrl: boolean
+  /** SPEC #1003: 選択中モデルが画像生成専用（chat 非対応）のとき true */
+  isImageGenerationMode: boolean
   canSend: boolean
   sendMessage: () => Promise<void>
   curlCommand: string
@@ -90,13 +99,18 @@ export function useEndpointPlaygroundViewModel(endpointId: string): EndpointPlay
   }, [endpointModels, selectedModel, setSelectedModel])
 
   const models = endpointModels?.models || []
-  const selectedModelMaxTokens = models.find(m => m.model_id === pg.selectedModel)?.max_tokens
+  const selectedModelInfo = models.find(m => m.model_id === pg.selectedModel)
+  const selectedModelMaxTokens = selectedModelInfo?.max_tokens
+  // SPEC #1003: 画像生成専用モデルでは送信先を images/generations へ切り替える
+  const isImageGenerationMode = isImageGenerationOnlyCapabilityNames(selectedModelInfo?.capabilities)
   const effectiveMaxTokens = pg.useMaxContext && selectedModelMaxTokens != null ? selectedModelMaxTokens : pg.maxTokens
   const baseUrl = endpoint?.base_url?.replace(/\/$/, '') || ''
   const hasBaseUrl = baseUrl.length > 0
 
   const sendMessage = async () => {
-    if ((!pg.input.trim() && pg.attachments.length === 0) || !pg.selectedModel || pg.isStreaming) return
+    if (!pg.selectedModel || pg.isStreaming) return
+    // 画像生成モードでは入力文（プロンプト）が必須で、添付は使わない
+    if (isImageGenerationMode ? !pg.input.trim() : (!pg.input.trim() && pg.attachments.length === 0)) return
 
     if (pg.input.length > MAX_INPUT_CHARS) {
       toast({
@@ -110,7 +124,8 @@ export function useEndpointPlaygroundViewModel(endpointId: string): EndpointPlay
     const userMessage: Message = {
       role: 'user',
       content: pg.input.trim(),
-      attachments: pg.attachments.length > 0 ? pg.attachments : undefined,
+      attachments:
+        !isImageGenerationMode && pg.attachments.length > 0 ? pg.attachments : undefined,
     }
     const newMessages = [...pg.messages, userMessage]
     pg.setMessages(newMessages)
@@ -120,6 +135,23 @@ export function useEndpointPlaygroundViewModel(endpointId: string): EndpointPlay
     abortControllerRef.current = new AbortController()
 
     try {
+      if (isImageGenerationMode) {
+        // SPEC #1003: 画像生成は非ストリーミング。入力文を prompt として送り、
+        // 応答 data[] の画像をアシスタントメッセージ内に表示する。
+        const data = await endpointsApi.imageGenerations(
+          endpointId,
+          { model: pg.selectedModel, prompt: userMessage.content },
+          abortControllerRef.current.signal
+        )
+        const attachments = generatedImageAttachments(data.data)
+        pg.setMessages((prev) => [...prev, {
+          role: 'assistant',
+          content: '',
+          attachments: attachments.length > 0 ? attachments : undefined,
+        }])
+        return
+      }
+
       const requestMessages = pg.systemPrompt
         ? [{ role: 'system' as const, content: pg.systemPrompt }, ...newMessages.map(transformMessage)]
         : newMessages.map(transformMessage)
@@ -218,6 +250,19 @@ export function useEndpointPlaygroundViewModel(endpointId: string): EndpointPlay
       return '# Error: endpoint base_url is not configured. Please set it in the dashboard.'
     }
 
+    if (isImageGenerationMode) {
+      return `curl -X POST '${baseUrl}/v1/images/generations' \\
+  -H 'Content-Type: application/json' \\
+  -d '${JSON.stringify(
+    {
+      model: pg.selectedModel,
+      prompt: pg.input.trim(),
+    },
+    null,
+    2
+  )}'`
+    }
+
     return `curl -X POST '${baseUrl}/v1/chat/completions' \\
   -H 'Content-Type: application/json' \\
   -d '${JSON.stringify(
@@ -244,7 +289,10 @@ export function useEndpointPlaygroundViewModel(endpointId: string): EndpointPlay
     isLoadingModels,
     selectedModelMaxTokens,
     hasBaseUrl,
-    canSend: !!(pg.input.trim() || pg.attachments.length > 0) && !!pg.selectedModel,
+    isImageGenerationMode,
+    canSend: isImageGenerationMode
+      ? !!pg.input.trim() && !!pg.selectedModel
+      : !!(pg.input.trim() || pg.attachments.length > 0) && !!pg.selectedModel,
     sendMessage,
     curlCommand: generateCurl(),
   }

@@ -20,7 +20,7 @@ use proxy_post::proxy_openai_post;
 
 use crate::common::{
     error::{CommonError, LbError},
-    protocol::RequestType,
+    protocol::{ImageGenerationRequest, RequestType},
 };
 use crate::types::model::ModelCapability;
 use axum::{
@@ -209,6 +209,27 @@ pub async fn dashboard_playground_chat_completions(
     Json(payload): Json<Value>,
 ) -> Result<Response, AppError> {
     chat_completions(
+        ConnectInfo(addr),
+        headers,
+        State(state),
+        None,
+        Json(payload),
+    )
+    .await
+    .map_err(AppError::from)
+}
+
+/// POST /api/dashboard/playground/images/generations - Dashboardセッション用画像生成API
+///
+/// LB Playgroundからの画像生成リクエストを、APIキーではなくJWTセッションで受け付ける。
+/// 本体の`/v1/images/generations`処理へ接続する（SPEC #1003）。
+pub async fn dashboard_playground_image_generations(
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    State(state): State<AppState>,
+    Json(payload): Json<ImageGenerationRequest>,
+) -> Result<Response, AppError> {
+    crate::api::images::generations(
         ConnectInfo(addr),
         headers,
         State(state),

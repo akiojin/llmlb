@@ -437,6 +437,86 @@ curl http://localhost:32768/v1/images/generations \
   }'
 ```
 
+### モデルの capability
+
+登録済みモデルは単一の `type`（`llm` / `embedding` / `speech_to_text` / `text_to_speech` / `image_generation`）と、リストとして保持される capability の集合を持ちます。1つのモデルが複数の capability を持つことも（例：テキスト生成＋画像生成）、1つだけを持つことも（例：画像生成のみ）あります。
+
+| Capability | 対応API |
+|------------|---------|
+| `TextGeneration` | `POST /v1/chat/completions`、`POST /v1/completions` |
+| `ImageGeneration` | `POST /v1/images/generations` |
+| `ImageInput` | `POST /v1/chat/completions` の画像入力（`image_url`） |
+| `TextToSpeech` | `POST /v1/audio/speech` |
+| `SpeechToText` | `POST /v1/audio/transcriptions` |
+| `Embedding` | `POST /v1/embeddings` |
+
+- capability が明示されていない場合は、type からデフォルトの capability が1つ推定されます（例：`llm` → `TextGeneration`、`image_generation` → `ImageGeneration`）。
+- 後方互換のため、capability リストが空のモデルは `TextGeneration` のみ対応とみなされます。
+- 各APIは必要な capability を検証しますが、対象は登録済みモデルだけです。未登録のモデル名はバックエンドへそのまま転送され、成否はバックエンド側の判断になります。
+  - `POST /v1/chat/completions` は `TextGeneration` が必要です（検証エラー：`Model '<name>' does not support text generation`）。画像入力を含むリクエストでは `ImageInput` も必要です（`Model '<name>' does not support image input`）。
+  - `POST /v1/images/generations` は `ImageGeneration` が必要です（`Model '<name>' does not support image generation`）。
+  - `POST /v1/audio/transcriptions` は `SpeechToText`（`Model '<name>' does not support speech-to-text`）、`POST /v1/audio/speech` は `TextToSpeech`（`Model '<name>' does not support text-to-speech`）が必要です。
+- `GET /v1/models` では capability が Azure 形式の真偽値（`chat_completion`、`image_generation`、`image_input` 等）で公開され、`type` / `capability` / `supported_api` で絞り込みできます（「API 仕様」の `GET /v1/models` の説明を参照）。
+- エンドポイント側にも別の capability（`chat_completion` / `embeddings` / `image_generation` / `audio_transcription` / `audio_speech`）があります。画像生成のバックエンド選択はエンドポイント側の capability で行われ、モデル側の検証とは別軸です。
+
+### 画像生成の仕様
+
+llmlb は OpenAI Images API 互換のインターフェースを提供し、画像生成バックエンドのエンドポイントへ転送します。画像生成は非ストリーミングの単一レスポンスで、選択されたエンドポイントの `inference_timeout_secs` が全体のタイムアウト上限になります。
+
+#### エンドポイント
+
+| メソッド | パス | 内容 | 認証 |
+|----------|------|------|------|
+| POST | `/v1/images/generations` | テキストから画像生成（JSON） | APIキー（`openai.inference`） |
+| POST | `/v1/images/edits` | 画像編集・インペインティング（multipart/form-data） | APIキー（`openai.inference`） |
+| POST | `/v1/images/variations` | 画像バリエーション生成（multipart/form-data） | APIキー（`openai.inference`） |
+| POST | `/api/dashboard/playground/images/generations` | LB Playground 用。`/v1/images/generations` と同じ検証・バックエンド選択を行う | JWT（ダッシュボードセッション） |
+| POST | `/api/endpoints/:id/images/generations` | エンドポイント別 Playground 用プロキシ。リクエストボディを指定エンドポイントの `/v1/images/generations` へそのまま転送し、応答を返す（エンドポイントがオンラインでない場合は 503） | JWT のみ |
+
+#### リクエストパラメータ（`/v1/images/generations`、JSON）
+
+| パラメータ | 必須 | デフォルト | 備考 |
+|------------|------|------------|------|
+| `model` | 必須 | — | モデル名。登録済みモデルは `ImageGeneration` capability が必要（「モデルの capability」参照） |
+| `prompt` | 必須 | — | 空文字は不可 |
+| `n` | 任意 | `1` | 生成枚数。1〜10 |
+| `size` | 任意 | `1024x1024` | `256x256` / `512x512` / `1024x1024` / `1792x1024` / `1024x1792` のいずれか |
+| `quality` | 任意 | `standard` | `standard` / `hd` |
+| `style` | 任意 | `vivid` | `vivid` / `natural` |
+| `response_format` | 任意 | `url` | `url` / `b64_json` |
+| `negative_prompt` | 任意 | — | Stable Diffusion 拡張。そのまま転送される |
+| `seed` | 任意 | — | Stable Diffusion 拡張。そのまま転送される |
+| `steps` | 任意 | — | Stable Diffusion 拡張。そのまま転送される |
+
+`POST /v1/images/edits` と `POST /v1/images/variations` は `multipart/form-data` です。
+
+- edits：`image`（必須、PNG、最大4MB）、`prompt`（必須）、`mask`（任意、PNG）、`model`（任意、デフォルトは `stable-diffusion-xl`）、`n`、`size`、`response_format`
+- variations：`image`（必須、PNG、最大4MB）、`model`（任意、デフォルトは `stable-diffusion-xl`）、`n`、`size`、`response_format`
+- generations と異なり、edits と variations では llmlb はモデルの capability を検証せず、選択したバックエンドへそのまま転送します。
+
+#### バックエンド選択
+
+- 転送先は、`image_generation` のエンドポイント capability を持つオンラインのエンドポイントから1つ選ばれます。
+- 既知の制限：現行の選択はエンドポイント capability のみで行われ、要求されたモデルでは絞り込まれていません。そのため、要求モデルを提供していない画像生成対応エンドポイントへ転送されることがあります（Issue #1008 で追跡中）。
+- 既知の制限：`/v1/images/*` の経路では、選択されたエンドポイントの API キーはバックエンドへ転送されません（Issue #1008 で追跡中）。エンドポイント別 Playground プロキシ（`/api/endpoints/:id/images/generations`）では、エンドポイントの API キーが Bearer トークンとして付与されます。
+
+#### エラー仕様
+
+エラーは OpenAI 互換形式 `{"error": {"message": ..., "type": ..., "code": ...}}` で返ります（`code` は HTTP ステータスコード）。
+
+| ステータス | type | 条件 | メッセージ |
+|------------|------|------|------------|
+| 400 | `invalid_request_error` | `prompt` が空（generations） | `Prompt is required` |
+| 400 | `invalid_request_error` | `n` が 1〜10 の範囲外（generations） | `n must be between 1 and 10` |
+| 400 | `invalid_request_error` | 登録済みモデルに `ImageGeneration` capability が無い（generations） | `Model '<name>' does not support image generation` |
+| 400 | `invalid_request_error` | `image` フィールドが無い（edits、variations） | `Missing required field: image` |
+| 400 | `invalid_request_error` | `prompt` フィールドが無い（edits） | `Missing required field: prompt` |
+| 400 | `invalid_request_error` | 画像ファイルが 4MB を超過（edits、variations） | `Image file exceeds maximum size of 4MB` |
+| 503 | `invalid_request_error` | 選択したバックエンドへ接続できない（generations） | `Failed to contact image generation backend: <詳細>` |
+| 503 | `invalid_request_error` | 選択したバックエンドへ接続できない（edits） | `Failed to contact image edit node: <詳細>` |
+| 503 | `invalid_request_error` | 選択したバックエンドへ接続できない（variations） | `Failed to contact image variation node: <詳細>` |
+| 503 | `service_unavailable` | 画像生成 capability を持つオンラインのエンドポイントが無い | `Service temporarily unavailable`（内部エラー詳細：`No endpoints available with image generation capability`） |
+
 ### クラウドモデルプレフィックス
 - 付けるだけでクラウド経路に切替: `openai:`, `google:`, `anthropic:`（`ahtnorpic:` も許容）
 - 例: `model: "openai:gpt-4o"` / `model: "google:gemini-1.5-pro"` / `model: "anthropic:claude-3-opus"`

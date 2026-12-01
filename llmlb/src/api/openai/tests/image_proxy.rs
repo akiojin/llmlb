@@ -20,9 +20,15 @@ use wiremock::matchers::header;
 
 fn image_router(state: AppState) -> Router {
     Router::new()
-        .route("/v1/images/generations", post(crate::api::images::generations))
+        .route(
+            "/v1/images/generations",
+            post(crate::api::images::generations),
+        )
         .route("/v1/images/edits", post(crate::api::images::edits))
-        .route("/v1/images/variations", post(crate::api::images::variations))
+        .route(
+            "/v1/images/variations",
+            post(crate::api::images::variations),
+        )
         .with_state(state)
 }
 
@@ -72,11 +78,7 @@ async fn add_image_endpoint(
     api_key: Option<&str>,
     capabilities: Vec<EndpointCapability>,
 ) -> Uuid {
-    let mut endpoint = Endpoint::new(
-        name.to_string(),
-        base_url,
-        EndpointType::OpenaiCompatible,
-    );
+    let mut endpoint = Endpoint::new(name.to_string(), base_url, EndpointType::OpenaiCompatible);
     endpoint.status = EndpointStatus::Online;
     endpoint.capabilities = capabilities;
     endpoint.api_key = api_key.map(str::to_string);
@@ -350,10 +352,8 @@ async fn image_generations_known_model_without_image_provider_returns_503() {
 const BOUNDARY: &str = "----llmlb-test-boundary";
 
 fn multipart_text_field(name: &str, value: &str) -> Vec<u8> {
-    format!(
-        "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n"
-    )
-    .into_bytes()
+    format!("--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n")
+        .into_bytes()
 }
 
 fn multipart_file_field(name: &str, filename: &str, content_type: &str, data: &[u8]) -> Vec<u8> {
@@ -477,8 +477,7 @@ async fn image_variations_forwards_api_key_and_unknown_fields() {
     body.extend(multipart_text_field("guidance", "7.5"));
     body.extend(multipart_end());
 
-    let (status, _bytes) =
-        post_multipart(image_router(state), "/v1/images/variations", body).await;
+    let (status, _bytes) = post_multipart(image_router(state), "/v1/images/variations", body).await;
 
     assert_eq!(status, StatusCode::OK);
     let requests = image_server

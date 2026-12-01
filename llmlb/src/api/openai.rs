@@ -229,12 +229,20 @@ pub async fn dashboard_playground_image_generations(
     State(state): State<AppState>,
     Json(payload): Json<ImageGenerationRequest>,
 ) -> Result<Response, AppError> {
+    // 本体ハンドラは要求 JSON をそのまま転送する仕様（Issue #1008）のため、
+    // 型付きペイロードを JSON 値へ変換してから渡す
+    let raw_payload = serde_json::to_value(&payload).map_err(|e| {
+        AppError(LbError::Internal(format!(
+            "Failed to serialize image generation request: {}",
+            e
+        )))
+    })?;
     crate::api::images::generations(
         ConnectInfo(addr),
         headers,
         State(state),
         None,
-        Json(payload),
+        Json(raw_payload),
     )
     .await
     .map_err(AppError::from)

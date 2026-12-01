@@ -395,6 +395,8 @@ mock-count|llmlb/src/api/endpoints/tests.rs|1146602957-24|1
 mock-count|llmlb/src/api/endpoints/tests.rs|2515143179-34|1
 # (e) #748/#753: 既存の固定mock path＋I/O回数候補。UUID/同期済みケースも含む保守的検出、FR-005でassert維持。
 mock-count|llmlb/src/api/endpoints/tests.rs|2515143179-34|2
+# #1003: 画像生成プロキシの固定mock path＋転送回数候補。chat プロキシの既存テストと同型で、対象は当該テスト専用 MockServer への POST のみ。
+mock-count|llmlb/src/api/endpoints/tests.rs|589448744-36|1
 # (e) #748/#753: 既存の固定mock path＋I/O回数候補。UUID/同期済みケースも含む保守的検出、FR-005でassert維持。
 mock-count|llmlb/src/health/endpoint_checker.rs|1146602957-24|1
 # (e) #748/#753: 既存の固定mock path＋I/O回数候補。UUID/同期済みケースも含む保守的検出、FR-005でassert維持。

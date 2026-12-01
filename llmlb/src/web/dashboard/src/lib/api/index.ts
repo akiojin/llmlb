@@ -59,6 +59,9 @@ export { chatApi } from './chat'
 export type {
   ChatMessage,
   ChatCompletionRequest,
+  ImageGenerationRequest,
+  GeneratedImage,
+  ImageGenerationResponse,
 } from './chat'
 
 export { systemApi } from './system'

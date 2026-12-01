@@ -1,4 +1,9 @@
-import { ApiError, type ChatMessage } from '@/lib/api'
+import {
+  ApiError,
+  type ChatMessage,
+  type GeneratedImage,
+  type ModelCapabilities,
+} from '@/lib/api'
 
 export const MAX_ATTACHMENT_BYTES = 4 * 1024 * 1024
 
@@ -82,6 +87,54 @@ export function transformMessage(msg: Message): ChatMessage {
   })
 
   return { role: msg.role, content }
+}
+
+/**
+ * SPEC #1003: 画像生成専用モデルかどうか（LB Playground のモデル用）。
+ * capabilities は Azure 形式の boolean object。chat_completion も持つモデルは
+ * 従来どおり chat として扱い、画像生成のみのモデルだけを画像生成モードにする。
+ */
+export function isImageGenerationOnlyModel(capabilities?: ModelCapabilities | null): boolean {
+  return capabilities?.image_generation === true && capabilities?.chat_completion !== true
+}
+
+/**
+ * SPEC #1003: 画像生成専用モデルかどうか（Endpoint Playground のモデル用）。
+ * capabilities は正規化済みの capability 名（"chat" / "image_generation" 等）の配列。
+ */
+export function isImageGenerationOnlyCapabilityNames(capabilities?: string[] | null): boolean {
+  if (!capabilities) return false
+  const hasImageGeneration = capabilities.includes('image_generation')
+  const hasChat = capabilities.includes('chat') || capabilities.includes('chat_completion')
+  return hasImageGeneration && !hasChat
+}
+
+/**
+ * SPEC #1003: 画像生成レスポンスの data[] を、アシスタントメッセージ内の
+ * 画像表示（既存の添付グリッド）で使う添付へ変換する。url / b64_json の
+ * 両形式に対応し、複数枚をそのまま保持する。
+ */
+export function generatedImageAttachments(images?: GeneratedImage[]): MessageAttachment[] {
+  if (!images) return []
+  const attachments: MessageAttachment[] = []
+  images.forEach((image, index) => {
+    if (image.url) {
+      attachments.push({
+        type: 'image',
+        name: `generated-image-${index + 1}`,
+        data: image.url,
+        mimeType: 'image/png',
+      })
+    } else if (image.b64_json) {
+      attachments.push({
+        type: 'image',
+        name: `generated-image-${index + 1}`,
+        data: `data:image/png;base64,${image.b64_json}`,
+        mimeType: 'image/png',
+      })
+    }
+  })
+  return attachments
 }
 
 export function extractMediaFromContent(content: string) {

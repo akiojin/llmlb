@@ -2,6 +2,7 @@
 // SPEC-e8e9326e: Router-Driven Endpoint Registration System
 
 import { createApiErrorFromResponse, fetchWithAuth, getCsrfToken, API_BASE } from './client'
+import type { ImageGenerationRequest, ImageGenerationResponse } from './chat'
 import type { TpsApiKind, TpsSource } from './dashboard'
 import { splitAssistantDelta, type AssistantTextParts } from '../reasoning'
 
@@ -325,6 +326,35 @@ export const endpointsApi = {
       }
 
       return null
+    }
+
+    return response.json()
+  },
+
+  /** Proxy image generations to endpoint (JWT authenticated). Non-streaming. */
+  imageGenerations: async (
+    id: string,
+    request: ImageGenerationRequest,
+    signal?: AbortSignal
+  ): Promise<ImageGenerationResponse> => {
+    const headers: HeadersInit = {
+      'Content-Type': 'application/json',
+    }
+    const csrfToken = getCsrfToken()
+    if (csrfToken) {
+      headers['X-CSRF-Token'] = csrfToken
+    }
+
+    const response = await fetch(`${API_BASE}/api/endpoints/${id}/images/generations`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(request),
+      credentials: 'include',
+      signal,
+    })
+
+    if (!response.ok) {
+      throw await createApiErrorFromResponse(response)
     }
 
     return response.json()

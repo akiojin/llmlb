@@ -20,7 +20,7 @@ use proxy_post::proxy_openai_post;
 
 use crate::common::{
     error::{CommonError, LbError},
-    protocol::{ImageGenerationRequest, RequestType},
+    protocol::RequestType,
 };
 use crate::types::model::ModelCapability;
 use axum::{
@@ -227,22 +227,17 @@ pub async fn dashboard_playground_image_generations(
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     State(state): State<AppState>,
-    Json(payload): Json<ImageGenerationRequest>,
+    Json(payload): Json<Value>,
 ) -> Result<Response, AppError> {
-    // 本体ハンドラは要求 JSON をそのまま転送する仕様（Issue #1008）のため、
-    // 型付きペイロードを JSON 値へ変換してから渡す
-    let raw_payload = serde_json::to_value(&payload).map_err(|e| {
-        AppError(LbError::Internal(format!(
-            "Failed to serialize image generation request: {}",
-            e
-        )))
-    })?;
+    // 本体ハンドラと同じく要求 JSON をそのまま転送する（Issue #1008）。
+    // 型付き構造体へ一旦デシリアライズすると、未知フィールドが落ち、
+    // 省略フィールドへ既定値が追加されてしまうため、生の JSON 値で受け渡す。
     crate::api::images::generations(
         ConnectInfo(addr),
         headers,
         State(state),
         None,
-        Json(raw_payload),
+        Json(payload),
     )
     .await
     .map_err(AppError::from)

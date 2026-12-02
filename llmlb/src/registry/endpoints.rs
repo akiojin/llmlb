@@ -235,6 +235,19 @@ impl EndpointRegistry {
 
     /// モデルIDからエンドポイントを検索
     pub async fn find_by_model(&self, model_id: &str) -> Vec<Endpoint> {
+        self.find_by_model_inner(model_id, true).await
+    }
+
+    /// モデルIDからエンドポイントを検索（ステータスを問わない）
+    ///
+    /// モデルが「登録済みかどうか」の判定用。提供先が全て Offline のモデルは
+    /// `find_by_model` では未登録と区別できないため、こちらで判定する
+    /// （Issue #1008: 画像生成の振り分けで既知モデルを別モデルへ誤配送しない）。
+    pub async fn find_by_model_any_status(&self, model_id: &str) -> Vec<Endpoint> {
+        self.find_by_model_inner(model_id, false).await
+    }
+
+    async fn find_by_model_inner(&self, model_id: &str, online_only: bool) -> Vec<Endpoint> {
         let model_map = self.model_to_endpoints.read().await;
         let endpoints = self.endpoints.read().await;
         let mut seen = HashSet::new();
@@ -247,7 +260,7 @@ impl EndpointRegistry {
                         continue;
                     }
                     if let Some(endpoint) = endpoints.get(id) {
-                        if endpoint.status == EndpointStatus::Online {
+                        if !online_only || endpoint.status == EndpointStatus::Online {
                             resolved.push(endpoint.clone());
                         }
                     }

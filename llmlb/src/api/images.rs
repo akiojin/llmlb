@@ -225,7 +225,9 @@ fn append_extra_fields(
 ///    専用エンドポイント（SDXL 等）では申告が付かないことがある。エンドポイント
 ///    自身の capability 申告とモデル一覧の組み合わせも提供先として扱う
 /// 3. model が既知（どこかのエンドポイントが提供）なのに 1・2 の提供先が無い
-///    場合は、別モデルしか提供しないエンドポイントへ誤配送せず利用不可を返す
+///    場合は、別モデルしか提供しないエンドポイントへ誤配送せず利用不可を返す。
+///    既知の判定はエンドポイントのステータスに依らない: 提供先が全て Offline
+///    のモデルも既知であり、オンラインの別モデル用エンドポイントへ送らない
 /// 4. model が未知の場合のみ、従来どおり capability で選択する
 ///    （未登録のクラウドモデル等はエンドポイント側で処理される）
 async fn select_image_backend(state: &AppState, model: &str) -> Result<ImageBackend, LbError> {
@@ -250,7 +252,11 @@ async fn select_image_backend(state: &AppState, model: &str) -> Result<ImageBack
         return Ok(ImageBackend(endpoint.clone()));
     }
 
-    if !serving.is_empty() {
+    // find_by_model は Online のみ返すため、提供先が全て Offline のモデルは
+    // ここでは serving が空になる。未登録モデルと区別するため、ステータスを
+    // 問わない検索で登録有無を判定する（Issue #1008）
+    let registered = registry.find_by_model_any_status(model).await;
+    if !registered.is_empty() {
         return Err(LbError::ServiceUnavailable(format!(
             "No endpoints available for image generation with model '{}'",
             model

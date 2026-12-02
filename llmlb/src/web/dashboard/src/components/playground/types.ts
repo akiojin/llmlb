@@ -15,6 +15,11 @@ export interface MessageAttachment {
   name: string
   data: string
   mimeType: string
+  /**
+   * 添付の出自。'generated' は画像生成の結果（表示専用）で、チャット送信用の
+   * 履歴には含めない（Issue #1008）。未指定はユーザーのアップロード扱い。
+   */
+  origin?: 'upload' | 'generated'
 }
 
 export interface Message {
@@ -67,7 +72,11 @@ export function getErrorMessage(error: number | ApiError): string {
 }
 
 export function transformMessage(msg: Message): ChatMessage {
-  if (!msg.attachments || msg.attachments.length === 0) {
+  // 生成画像（origin: 'generated'）は表示専用であり、送信用履歴には含めない。
+  // 含めたままテキストモデルへ送ると画像入力非対応のモデルで互換性エラーに
+  // なる（Issue #1008）。
+  const sendableAttachments = msg.attachments?.filter((att) => att.origin !== 'generated')
+  if (!sendableAttachments || sendableAttachments.length === 0) {
     return { role: msg.role, content: msg.content }
   }
 
@@ -76,7 +85,7 @@ export function transformMessage(msg: Message): ChatMessage {
     content.push({ type: 'text', text: msg.content })
   }
 
-  msg.attachments.forEach((att) => {
+  sendableAttachments.forEach((att) => {
     if (att.type === 'image') {
       content.push({ type: 'image_url', image_url: { url: att.data } })
       return
@@ -124,6 +133,7 @@ export function generatedImageAttachments(images?: GeneratedImage[]): MessageAtt
         name: `generated-image-${index + 1}`,
         data: image.url,
         mimeType: 'image/png',
+        origin: 'generated',
       })
     } else if (image.b64_json) {
       attachments.push({
@@ -131,6 +141,7 @@ export function generatedImageAttachments(images?: GeneratedImage[]): MessageAtt
         name: `generated-image-${index + 1}`,
         data: `data:image/png;base64,${image.b64_json}`,
         mimeType: 'image/png',
+        origin: 'generated',
       })
     }
   })

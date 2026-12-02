@@ -21,6 +21,7 @@ use super::*;
 
 mod client_ip;
 mod cloud_prefix;
+mod image_proxy;
 mod list_models;
 mod payload;
 mod playground_images;

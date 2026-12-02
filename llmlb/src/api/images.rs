@@ -4,7 +4,7 @@
 
 use crate::common::{
     error::LbError,
-    protocol::{ImageGenerationRequest, RequestResponseRecord, RequestType},
+    protocol::{RequestResponseRecord, RequestType},
 };
 use crate::types::model::ModelCapability;
 use axum::{
@@ -28,7 +28,7 @@ use crate::{
     },
     auth::middleware::ApiKeyAuthContext,
     common::ip::{normalize_ip, normalize_socket_ip},
-    types::endpoint::{Endpoint, EndpointCapability},
+    types::endpoint::{Endpoint, EndpointCapability, SupportedAPI},
     AppState,
 };
 
@@ -160,19 +160,110 @@ impl ImageBackend {
     fn inference_timeout(&self) -> std::time::Duration {
         std::time::Duration::from_secs(self.0.inference_timeout_secs as u64)
     }
+
+    /// 上流エンドポイントのAPIキー（Issue #1008）
+    ///
+    /// 認証必須のエンドポイントでは Bearer 認証ヘッダーとして上流へ送る。
+    /// エンドポイント個別プロキシ（endpoints::proxy_image_generations）と
+    /// 同じ扱いに揃える。
+    fn api_key(&self) -> Option<&str> {
+        self.0.api_key.as_deref()
+    }
+}
+
+/// multipart の未知フィールドを欠落させず上流へ転送するための保持形式（Issue #1008）
+enum ExtraMultipartField {
+    Text(String),
+    File {
+        file_name: Option<String>,
+        content_type: Option<String>,
+        data: Vec<u8>,
+    },
+}
+
+/// 保持した未知フィールドを上流送信用フォームへ追加する（Issue #1008）
+fn append_extra_fields(
+    mut form: reqwest::multipart::Form,
+    extra_fields: Vec<(String, ExtraMultipartField)>,
+) -> reqwest::multipart::Form {
+    for (name, extra) in extra_fields {
+        match extra {
+            ExtraMultipartField::Text(value) => {
+                form = form.text(name, value);
+            }
+            ExtraMultipartField::File {
+                file_name,
+                content_type,
+                data,
+            } => {
+                let file_name = file_name.unwrap_or_else(|| "file".to_string());
+                let mut part =
+                    reqwest::multipart::Part::bytes(data.clone()).file_name(file_name.clone());
+                if let Some(content_type) = content_type {
+                    match part.mime_str(&content_type) {
+                        Ok(with_mime) => part = with_mime,
+                        Err(_) => {
+                            // 解釈できない Content-Type は付けずに転送する
+                            part = reqwest::multipart::Part::bytes(data).file_name(file_name);
+                        }
+                    }
+                }
+                form = form.part(name, part);
+            }
+        }
+    }
+    form
 }
 
 /// 画像生成対応バックエンドを選択
 /// EndpointRegistry経由でのみ検索（NodeRegistryフォールバック廃止）
-async fn select_image_backend(state: &AppState) -> Result<ImageBackend, LbError> {
-    // EndpointRegistry経由で検索（SPEC-e8e9326e: 新方式のみ）
-    let endpoints = state
-        .balancer
-        .endpoint_registry
+///
+/// 選択は要求 model を軸に行う（Issue #1008）:
+/// 1. 要求 model を画像生成APIで提供すると申告されたエンドポイントを最優先する
+/// 2. 画像生成 capability を持ち、かつ要求 model を提供するエンドポイント。
+///    モデル同期は supported_apis をモデル名からの推定で記録するため、画像生成
+///    専用エンドポイント（SDXL 等）では申告が付かないことがある。エンドポイント
+///    自身の capability 申告とモデル一覧の組み合わせも提供先として扱う
+/// 3. model が既知（どこかのエンドポイントが提供）なのに 1・2 の提供先が無い
+///    場合は、別モデルしか提供しないエンドポイントへ誤配送せず利用不可を返す。
+///    既知の判定はエンドポイントのステータスに依らない: 提供先が全て Offline
+///    のモデルも既知であり、オンラインの別モデル用エンドポイントへ送らない
+/// 4. model が未知の場合のみ、従来どおり capability で選択する
+///    （未登録のクラウドモデル等はエンドポイント側で処理される）
+async fn select_image_backend(state: &AppState, model: &str) -> Result<ImageBackend, LbError> {
+    let registry = &state.balancer.endpoint_registry;
+
+    let by_model = registry
+        .find_by_model_and_supported_api(model, SupportedAPI::ImageGeneration)
+        .await;
+    if let Some(endpoint) = by_model.into_iter().next() {
+        return Ok(ImageBackend(endpoint));
+    }
+
+    let serving = registry.find_by_model(model).await;
+    let capable = registry
         .list_online_by_capability(EndpointCapability::ImageGeneration)
         .await;
 
-    let endpoint = endpoints.into_iter().next().ok_or_else(|| {
+    if let Some(endpoint) = capable
+        .iter()
+        .find(|candidate| serving.iter().any(|s| s.id == candidate.id))
+    {
+        return Ok(ImageBackend(endpoint.clone()));
+    }
+
+    // find_by_model は Online のみ返すため、提供先が全て Offline のモデルは
+    // ここでは serving が空になる。未登録モデルと区別するため、ステータスを
+    // 問わない検索で登録有無を判定する（Issue #1008）
+    let registered = registry.find_by_model_any_status(model).await;
+    if !registered.is_empty() {
+        return Err(LbError::ServiceUnavailable(format!(
+            "No endpoints available for image generation with model '{}'",
+            model
+        )));
+    }
+
+    let endpoint = capable.into_iter().next().ok_or_else(|| {
         LbError::ServiceUnavailable(
             "No endpoints available with image generation capability".to_string(),
         )
@@ -196,7 +287,7 @@ pub async fn generations(
     headers: HeaderMap,
     State(state): State<AppState>,
     auth_ctx: Option<axum::Extension<ApiKeyAuthContext>>,
-    Json(payload): Json<ImageGenerationRequest>,
+    Json(payload): Json<serde_json::Value>,
 ) -> Result<Response, OpenAIError> {
     let client_ip = Some(
         extract_client_ip_from_forwarded_headers(&headers)
@@ -206,21 +297,37 @@ pub async fn generations(
     let start = Instant::now();
     let request_id = Uuid::new_v4();
 
+    // 要求を書き換えないため、生の JSON のまま受け取り、検証だけを行って
+    // そのまま上流へ転送する（Issue #1008）。型付き構造体へ一旦デシリアライズ
+    // すると、未知フィールドが落ち、省略フィールドへ既定値が追加されてしまう。
+    let model = match payload.get("model").and_then(serde_json::Value::as_str) {
+        Some(model) if !model.is_empty() => model.to_string(),
+        _ => return openai_error("Model is required", StatusCode::BAD_REQUEST),
+    };
+
     // プロンプトの検証
-    if payload.prompt.is_empty() {
+    let prompt = payload
+        .get("prompt")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("");
+    if prompt.is_empty() {
         return openai_error("Prompt is required", StatusCode::BAD_REQUEST);
     }
 
-    // 生成枚数の検証（1-10）
-    if payload.n == 0 || payload.n > 10 {
+    // 生成枚数の検証（1-10、省略時は1）
+    let n = match payload.get("n") {
+        None => 1,
+        Some(value) => value.as_u64().unwrap_or(0),
+    };
+    if n == 0 || n > 10 {
         return openai_error("n must be between 1 and 10", StatusCode::BAD_REQUEST);
     }
 
-    let parsed = parse_quantized_model_name(&payload.model).map_err(OpenAIError::from)?;
+    let parsed = parse_quantized_model_name(&model).map_err(OpenAIError::from)?;
     let _lookup_model = parsed.base;
 
     // モデルの ImageGeneration capability を検証
-    let model_info = load_registered_model(&state.db_pool, &payload.model).await?;
+    let model_info = load_registered_model(&state.db_pool, &model).await?;
     if let Some(model_info) = model_info {
         if !model_info.has_capability(ModelCapability::ImageGeneration) {
             return openai_error(
@@ -233,26 +340,28 @@ pub async fn generations(
 
     info!(
         request_id = %request_id,
-        model = %payload.model,
-        prompt_length = payload.prompt.len(),
-        n = payload.n,
+        model = %model,
+        prompt_length = prompt.len(),
+        n = n,
         "Processing image generation request"
     );
 
-    // 画像生成対応バックエンドを選択（EndpointRegistry優先、NodeRegistryフォールバック）
-    let backend = select_image_backend(&state).await?;
+    // 要求 model で絞った画像生成対応バックエンドを選択
+    let backend = select_image_backend(&state, &model).await?;
 
-    // JSON リクエストをプロキシ
+    // JSON リクエストをプロキシ（認証必須エンドポイント向けに Bearer を付与）
     let client = &state.http_client;
     let url = backend.url("/v1/images/generations");
 
-    let response = match client
+    let mut request = client
         .post(&url)
         .json(&payload)
-        .timeout(backend.inference_timeout())
-        .send()
-        .await
-    {
+        .timeout(backend.inference_timeout());
+    if let Some(api_key) = backend.api_key() {
+        request = request.header("Authorization", format!("Bearer {}", api_key));
+    }
+
+    let response = match request.send().await {
         Ok(r) => r,
         Err(e) => {
             return openai_error(
@@ -270,9 +379,9 @@ pub async fn generations(
         backend.id(),
         backend.name(),
         backend.ip(),
-        payload.model.clone(),
+        model.clone(),
         RequestType::ImageGeneration,
-        serde_json::to_value(&payload).unwrap_or(json!({})),
+        payload.clone(),
         status,
         duration,
         client_ip,
@@ -322,6 +431,7 @@ pub async fn edits(
     let mut n: Option<String> = None;
     let mut size: Option<String> = None;
     let mut response_format: Option<String> = None;
+    let mut extra_fields: Vec<(String, ExtraMultipartField)> = Vec::new();
 
     while let Some(field) = match multipart.next_field().await {
         Ok(f) => f,
@@ -405,7 +515,38 @@ pub async fn edits(
                 }
             },
             _ => {
-                // 未知のフィールドは無視
+                // 未知のフィールドは要求を書き換えないため欠落させず保持し、
+                // そのまま上流へ転送する（Issue #1008）
+                let file_name = field.file_name().map(|s| s.to_string());
+                let content_type = field.content_type().map(|s| s.to_string());
+                if file_name.is_some() {
+                    match field.bytes().await {
+                        Ok(bytes) => extra_fields.push((
+                            name,
+                            ExtraMultipartField::File {
+                                file_name,
+                                content_type,
+                                data: bytes.to_vec(),
+                            },
+                        )),
+                        Err(e) => {
+                            return openai_error(
+                                format!("Failed to read field: {}", e),
+                                StatusCode::BAD_REQUEST,
+                            )
+                        }
+                    }
+                } else {
+                    match field.text().await {
+                        Ok(text) => extra_fields.push((name, ExtraMultipartField::Text(text))),
+                        Err(e) => {
+                            return openai_error(
+                                format!("Failed to read field: {}", e),
+                                StatusCode::BAD_REQUEST,
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -438,8 +579,8 @@ pub async fn edits(
         "Processing image edit request"
     );
 
-    // 画像生成対応バックエンドを選択（EndpointRegistry優先、NodeRegistryフォールバック）
-    let backend = select_image_backend(&state).await?;
+    // 要求 model で絞った画像生成対応バックエンドを選択
+    let backend = select_image_backend(&state, &model).await?;
 
     // multipart リクエストを構築してプロキシ
     let client = &state.http_client;
@@ -478,13 +619,18 @@ pub async fn edits(
         form = form.text("response_format", fmt);
     }
 
-    let response = match client
+    // 未知フィールドも欠落させずに転送する（Issue #1008）
+    form = append_extra_fields(form, extra_fields);
+
+    let mut request = client
         .post(&url)
         .multipart(form)
-        .timeout(backend.inference_timeout())
-        .send()
-        .await
-    {
+        .timeout(backend.inference_timeout());
+    if let Some(api_key) = backend.api_key() {
+        request = request.header("Authorization", format!("Bearer {}", api_key));
+    }
+
+    let response = match request.send().await {
         Ok(r) => r,
         Err(e) => {
             return openai_error(
@@ -549,6 +695,7 @@ pub async fn variations(
     let mut n: Option<String> = None;
     let mut size: Option<String> = None;
     let mut response_format: Option<String> = None;
+    let mut extra_fields: Vec<(String, ExtraMultipartField)> = Vec::new();
 
     while let Some(field) = match multipart.next_field().await {
         Ok(f) => f,
@@ -611,7 +758,38 @@ pub async fn variations(
                 }
             },
             _ => {
-                // 未知のフィールドは無視
+                // 未知のフィールドは要求を書き換えないため欠落させず保持し、
+                // そのまま上流へ転送する（Issue #1008）
+                let file_name = field.file_name().map(|s| s.to_string());
+                let content_type = field.content_type().map(|s| s.to_string());
+                if file_name.is_some() {
+                    match field.bytes().await {
+                        Ok(bytes) => extra_fields.push((
+                            name,
+                            ExtraMultipartField::File {
+                                file_name,
+                                content_type,
+                                data: bytes.to_vec(),
+                            },
+                        )),
+                        Err(e) => {
+                            return openai_error(
+                                format!("Failed to read field: {}", e),
+                                StatusCode::BAD_REQUEST,
+                            )
+                        }
+                    }
+                } else {
+                    match field.text().await {
+                        Ok(text) => extra_fields.push((name, ExtraMultipartField::Text(text))),
+                        Err(e) => {
+                            return openai_error(
+                                format!("Failed to read field: {}", e),
+                                StatusCode::BAD_REQUEST,
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -639,8 +817,8 @@ pub async fn variations(
         "Processing image variation request"
     );
 
-    // 画像生成対応バックエンドを選択（EndpointRegistry優先、NodeRegistryフォールバック）
-    let backend = select_image_backend(&state).await?;
+    // 要求 model で絞った画像生成対応バックエンドを選択
+    let backend = select_image_backend(&state, &model).await?;
 
     // multipart リクエストを構築してプロキシ
     let client = &state.http_client;
@@ -668,13 +846,18 @@ pub async fn variations(
         form = form.text("response_format", fmt);
     }
 
-    let response = match client
+    // 未知フィールドも欠落させずに転送する（Issue #1008）
+    form = append_extra_fields(form, extra_fields);
+
+    let mut request = client
         .post(&url)
         .multipart(form)
-        .timeout(backend.inference_timeout())
-        .send()
-        .await
-    {
+        .timeout(backend.inference_timeout());
+    if let Some(api_key) = backend.api_key() {
+        request = request.header("Authorization", format!("Bearer {}", api_key));
+    }
+
+    let response = match request.send().await {
         Ok(r) => r,
         Err(e) => {
             return openai_error(

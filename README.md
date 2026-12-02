@@ -717,6 +717,86 @@ vLLM, xLLM, llama.cpp (`llama-server`), and other OpenAI-compatible endpoints.
      # -H "X-API-Key: sk_your_endpoints_read_key"
    ```
 
+### Model Capabilities
+
+Every registered model has a single `type` (`llm`, `embedding`, `speech_to_text`, `text_to_speech`, or `image_generation`) and a set of capabilities stored as a list. A model can hold several capabilities at once (for example, both text generation and image generation), or only one (for example, image generation only).
+
+| Capability | Used by |
+|------------|---------|
+| `TextGeneration` | `POST /v1/chat/completions`, `POST /v1/completions` |
+| `ImageGeneration` | `POST /v1/images/generations` |
+| `ImageInput` | Image input (`image_url`) in `POST /v1/chat/completions` |
+| `TextToSpeech` | `POST /v1/audio/speech` |
+| `SpeechToText` | `POST /v1/audio/transcriptions` |
+| `Embedding` | `POST /v1/embeddings` |
+
+- When capabilities are not set explicitly, a single default capability is derived from the model type (for example, `llm` → `TextGeneration`, `image_generation` → `ImageGeneration`).
+- For backward compatibility, a model whose capability list is empty is treated as supporting `TextGeneration` only.
+- Each API validates the capability it requires, but only for registered models. Requests for unregistered model names are forwarded to the backend as-is, and the backend decides whether to accept them.
+  - `POST /v1/chat/completions` requires `TextGeneration` (validation error: `Model '<name>' does not support text generation`). If the request contains image input, `ImageInput` is also required (`Model '<name>' does not support image input`).
+  - `POST /v1/images/generations` requires `ImageGeneration` (`Model '<name>' does not support image generation`).
+  - `POST /v1/audio/transcriptions` requires `SpeechToText` (`Model '<name>' does not support speech-to-text`), and `POST /v1/audio/speech` requires `TextToSpeech` (`Model '<name>' does not support text-to-speech`).
+- `GET /v1/models` exposes capabilities as Azure-style boolean flags (such as `chat_completion`, `image_generation`, and `image_input`) and can filter models by `type`, `capability`, and `supported_api` (see [GET /v1/models](#get-v1models)).
+- Endpoints have a separate capability axis (`chat_completion`, `embeddings`, `image_generation`, `audio_transcription`, `audio_speech`). Backend selection for image generation uses the endpoint capabilities, independently of the model-side validation above.
+
+### Image Generation
+
+llmlb provides an OpenAI Images API-compatible surface and forwards requests to an image generation backend endpoint. Image generation returns a single non-streaming response, and the selected endpoint's `inference_timeout_secs` applies as the total timeout.
+
+#### Endpoints
+
+| Method | Path | Description | Auth |
+|--------|------|-------------|------|
+| POST | `/v1/images/generations` | Text-to-image (JSON) | API key (`openai.inference`) |
+| POST | `/v1/images/edits` | Image edit / inpainting (multipart/form-data) | API key (`openai.inference`) |
+| POST | `/v1/images/variations` | Image variations (multipart/form-data) | API key (`openai.inference`) |
+| POST | `/api/dashboard/playground/images/generations` | LB Playground image generation; runs the same validation and backend selection as `/v1/images/generations` | JWT (dashboard session) |
+| POST | `/api/endpoints/:id/images/generations` | Endpoint Playground proxy; forwards the request body as-is to the specified endpoint's `/v1/images/generations` and returns its response (503 when the endpoint is not online) | JWT only |
+
+#### Request parameters (`/v1/images/generations`, JSON)
+
+| Parameter | Required | Default | Notes |
+|-----------|----------|---------|-------|
+| `model` | Yes | — | Model name. Registered models must have the `ImageGeneration` capability (see [Model Capabilities](#model-capabilities)) |
+| `prompt` | Yes | — | Must not be empty |
+| `n` | No | `1` | Number of images, 1–10 |
+| `size` | No | `1024x1024` | One of `256x256`, `512x512`, `1024x1024`, `1792x1024`, `1024x1792` |
+| `quality` | No | `standard` | `standard` or `hd` |
+| `style` | No | `vivid` | `vivid` or `natural` |
+| `response_format` | No | `url` | `url` or `b64_json` |
+| `negative_prompt` | No | — | Stable Diffusion extension; forwarded as-is |
+| `seed` | No | — | Stable Diffusion extension; forwarded as-is |
+| `steps` | No | — | Stable Diffusion extension; forwarded as-is |
+
+`POST /v1/images/edits` and `POST /v1/images/variations` use `multipart/form-data`:
+
+- Edits: `image` (required, PNG, up to 4 MB), `prompt` (required), `mask` (optional, PNG), `model` (optional, defaults to `stable-diffusion-xl`), `n`, `size`, `response_format`
+- Variations: `image` (required, PNG, up to 4 MB), `model` (optional, defaults to `stable-diffusion-xl`), `n`, `size`, `response_format`
+- Unlike generations, edits and variations do not validate the model capability in llmlb; the request is forwarded to the selected backend as-is.
+
+#### Backend selection
+
+- The request is forwarded to one online endpoint that has the `image_generation` endpoint capability.
+- Known limitation: the backend is currently selected by endpoint capability only and is **not** filtered by the requested model, so a request may reach an image-capable endpoint that does not serve the requested model (tracked in Issue #1008).
+- Known limitation: on the `/v1/images/*` routes, the selected endpoint's API key is not forwarded to the backend (tracked in Issue #1008). The endpoint Playground proxy (`/api/endpoints/:id/images/generations`) does attach the endpoint's API key as a Bearer token.
+
+#### Errors
+
+Errors are returned in the OpenAI-compatible format `{"error": {"message": ..., "type": ..., "code": ...}}`, where `code` is the HTTP status code.
+
+| Status | Type | Condition | Message |
+|--------|------|-----------|---------|
+| 400 | `invalid_request_error` | `prompt` is empty (generations) | `Prompt is required` |
+| 400 | `invalid_request_error` | `n` is outside 1–10 (generations) | `n must be between 1 and 10` |
+| 400 | `invalid_request_error` | Registered model without the `ImageGeneration` capability (generations) | `Model '<name>' does not support image generation` |
+| 400 | `invalid_request_error` | `image` field is missing (edits, variations) | `Missing required field: image` |
+| 400 | `invalid_request_error` | `prompt` field is missing (edits) | `Missing required field: prompt` |
+| 400 | `invalid_request_error` | Image file exceeds 4 MB (edits, variations) | `Image file exceeds maximum size of 4MB` |
+| 503 | `invalid_request_error` | The selected backend cannot be reached (generations) | `Failed to contact image generation backend: <detail>` |
+| 503 | `invalid_request_error` | The selected backend cannot be reached (edits) | `Failed to contact image edit node: <detail>` |
+| 503 | `invalid_request_error` | The selected backend cannot be reached (variations) | `Failed to contact image variation node: <detail>` |
+| 503 | `service_unavailable` | No online endpoint has the image generation capability | `Service temporarily unavailable` (internal error detail: `No endpoints available with image generation capability`) |
+
 ### Environment Variables
 
 #### LLM Load Balancer (llmlb)

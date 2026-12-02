@@ -78,8 +78,27 @@ async fn add_image_endpoint(
     api_key: Option<&str>,
     capabilities: Vec<EndpointCapability>,
 ) -> Uuid {
+    add_image_endpoint_with_status(
+        state,
+        name,
+        base_url,
+        api_key,
+        capabilities,
+        EndpointStatus::Online,
+    )
+    .await
+}
+
+async fn add_image_endpoint_with_status(
+    state: &AppState,
+    name: &str,
+    base_url: String,
+    api_key: Option<&str>,
+    capabilities: Vec<EndpointCapability>,
+    status: EndpointStatus,
+) -> Uuid {
     let mut endpoint = Endpoint::new(name.to_string(), base_url, EndpointType::OpenaiCompatible);
-    endpoint.status = EndpointStatus::Online;
+    endpoint.status = status;
     endpoint.capabilities = capabilities;
     endpoint.api_key = api_key.map(str::to_string);
     let endpoint_id = endpoint.id;
@@ -413,6 +432,77 @@ async fn image_generations_routes_to_capable_endpoint_serving_the_model() {
         .await
         .expect("recorded requests");
     assert_eq!(requests.len(), 1);
+    std::env::remove_var("LLMLB_DATA_DIR");
+}
+
+// 2'. generations: 登録済みモデルの提供先が全て Offline の場合は、別モデルしか
+//     提供しないオンラインの画像生成エンドポイントへ誤配送せず 503 を返す
+//     （find_by_model は Online のみ返すため、状態に依らない登録有無で判定する。
+//     PR #1010 CodeRabbit 再レビュー Major 指摘）
+#[tokio::test]
+#[serial]
+async fn image_generations_registered_model_with_only_offline_providers_returns_503() {
+    let _guard = TEST_LOCK.lock().await;
+    let (state, _dir) = create_state_with_tempdir().await;
+
+    let offline_server = MockServer::start().await;
+    image_success_mock("/v1/images/generations")
+        .mount(&offline_server)
+        .await;
+    let decoy_server = MockServer::start().await;
+    image_success_mock("/v1/images/generations")
+        .mount(&decoy_server)
+        .await;
+
+    // 対象 model の提供先は Offline のエンドポイントだけ
+    let offline_id = add_image_endpoint_with_status(
+        &state,
+        "offline-sdxl-backend",
+        offline_server.uri(),
+        None,
+        vec![EndpointCapability::ImageGeneration],
+        EndpointStatus::Offline,
+    )
+    .await;
+    add_endpoint_model(
+        &state,
+        offline_id,
+        "offline-img-model",
+        vec![SupportedAPI::ImageGeneration],
+    )
+    .await;
+    // オンラインの画像生成エンドポイントは存在するが、対象 model は提供していない
+    add_image_endpoint(
+        &state,
+        "online-decoy-backend",
+        decoy_server.uri(),
+        None,
+        vec![EndpointCapability::ImageGeneration],
+    )
+    .await;
+
+    let (status, _bytes) = post_json(
+        image_router(state),
+        "/v1/images/generations",
+        json!({ "model": "offline-img-model", "prompt": "a chair" }),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    let decoy_requests = decoy_server
+        .received_requests()
+        .await
+        .expect("decoy requests");
+    assert_eq!(
+        decoy_requests.len(),
+        0,
+        "request must not be misdelivered to an online endpoint not serving the model"
+    );
+    let offline_requests = offline_server
+        .received_requests()
+        .await
+        .expect("offline requests");
+    assert_eq!(offline_requests.len(), 0);
     std::env::remove_var("LLMLB_DATA_DIR");
 }
 

@@ -51,7 +51,7 @@ base64 = "0.23"
 # lockfile に固定されてしまう（= cargo-audit で到達不能な脆弱性が検出される）ため明示制御する。
 sqlx = { version = "0.8.1", default-features = false, features = ["runtime-tokio-rustls", "sqlite", "macros", "migrate", "chrono", "uuid"] }
 bcrypt = "0.19"
-jsonwebtoken = { version = "11.0", features = ["aws_lc_rs"] }
+jsonwebtoken = { version = "12.0", features = ["aws_lc_rs"] }
 sha2 = "0.11"
 async-trait = "0.1"
 rand = "0.10"
@@ -84,7 +84,7 @@ winresource = "0.1.31"
 
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 # default feature（libappindicator / muda-libxdo）は Linux/BSD 専用で、gtk3 系（glib 0.18）を Cargo.lock に引き込む（Issue #801）
-tray-icon = { version = "0.26.0", default-features = false }
+tray-icon = { version = "0.27.0", default-features = false }
 winit = "0.30"
 image = { version = "0.25", default-features = false, features = ["png"] }
 
@@ -93,7 +93,7 @@ windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Secur
 
 # Unix専用依存関係（シグナル送信用）
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.31", features = ["signal"] }
+nix = { version = "0.32", features = ["signal"] }
 libc = "0.2"
 
 [dev-dependencies]

@@ -1,0 +1,911 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0c1016">
+<title>Dashboard · llmlb</title>
+<style>
+:root {
+  color-scheme: dark;
+  --bg:#0c1016; --panel:#141a22; --raised:#1c2430; --inset:#10151c; --edge:#2a333f; --line:#232c37;
+  --text:#f2f6fa; --dim:#a5b2c3; --sub:#909fb2; --accent:#50e0c1; --blue:#81b5ff;
+  --gold:#ffbd69; --red:#ff8990; --violet:#b4a0ff; --control:#637387;
+  --display:"Instrument Sans","Bahnschrift","Avenir Next",sans-serif;
+  --mono:"JetBrains Mono","Cascadia Mono",Consolas,monospace;
+  font:14px/1.45 Geist,"Segoe UI",Helvetica,sans-serif;
+  font-variant-numeric:tabular-nums;
+  -webkit-tap-highlight-color:rgba(50,190,165,.2);
+}
+:root.light {
+  color-scheme:light;
+  --bg:#f3f6f8; --panel:#fff; --raised:#edf2f6; --inset:#f8fafb; --edge:#d6dfe6; --line:#e2e8ed;
+  --text:#132236; --dim:#465970; --sub:#53657a; --accent:#006e60; --blue:#225bb1;
+  --gold:#925000; --red:#b4223e; --violet:#6546bd; --control:#8290a0;
+}
+* { box-sizing:border-box }
+body,h1,h2,h3,p,dl,dd,ul { margin:0 }
+body { background:var(--bg); color:var(--text); padding-bottom:env(safe-area-inset-bottom) }
+a { color:inherit; text-decoration:none }
+button,input,select { font:inherit; color:inherit; min-width:0; border-radius:7px }
+button,a,select,label,input[type=checkbox] { touch-action:manipulation; cursor:pointer }
+button { padding:0; border:0; background:none }
+button:disabled { opacity:.5; cursor:default }
+a:hover,button:not(:disabled):hover { color:var(--accent) }
+:is(a,button,select,input,[role=slider],main):focus-visible { outline:2px solid var(--accent); outline-offset:3px }
+:target,h1,h2,[tabindex] { scroll-margin-block:18px }
+h1,h2,h3,.figure,.brand { font-family:var(--display); text-wrap:balance; font-weight:600 }
+h1 { font-size:2.05rem; letter-spacing:-.035em; line-height:1.2 }
+h2 { font-size:1.2rem; letter-spacing:-.02em }
+h3 { font-size:1.04rem }
+small,.small { font-size:.88rem; color:var(--dim) }
+.muted { color:var(--dim) }
+.mono,time { font-family:var(--mono); font-size:.9em; letter-spacing:-.025em }
+.nowrap,time,.badge { white-space:nowrap }
+svg { display:block; flex:none; overflow:visible }
+.icon { width:17px; height:17px; vertical-align:middle }
+.row,.btn,.link,.badge,.brand,nav a,.status,.group { display:inline-flex; align-items:center; gap:8px }
+.between,.title,.head,.tools,.bar { display:flex; align-items:center; justify-content:space-between; gap:12px }
+.row,.between,.title,.tools { flex-wrap:wrap }
+.row > *, .between > *, .split > *, .stack > *, .settings > * { min-width:0 }
+.skip { position:absolute; top:-90px; z-index:5; left:16px; padding:10px; background:var(--panel) }
+.skip:focus { top:12px }
+.wrap { margin-inline:auto; width:min(92%,1320px); padding-inline:max(env(safe-area-inset-left),env(safe-area-inset-right)) }
+header { border-bottom:1px solid var(--edge); background:var(--inset) }
+.bar { min-height:66px }
+.brand { gap:10px; font-size:1.68rem; letter-spacing:-.04em; font-weight:700 }
+.brand svg { width:32px; height:32px; color:var(--accent) }
+nav { display:flex; align-self:stretch; margin-right:auto; margin-left:clamp(15px,3vw,50px); gap:clamp(14px,2.2vw,38px) }
+nav a { position:relative; padding:0 2px; font-weight:550; color:var(--dim); min-height:44px }
+nav a[aria-current] { color:var(--accent) }
+nav a[aria-current]::after { content:""; height:2px; background:currentColor; position:absolute; inset:auto 0 -1px }
+.account { display:flex; align-items:center; gap:10px; border-left:1px solid var(--edge); margin-left:6px; padding-left:19px; line-height:1.3 }
+.avatar,.org-symbol { display:grid; place-items:center; font-size:.84rem; font-weight:650; width:32px; height:32px; border-radius:50%;
+  background:color-mix(in srgb,var(--ink,var(--blue)) 12%,var(--panel)); color:var(--ink,var(--blue)) }
+.account small,.secondary { display:block; color:var(--dim); margin-top:2px; font-size:.85rem }
+.account strong { font-size:.94rem; font-weight:600 }
+#theme { padding:10px; color:var(--dim) }
+#theme:hover { background:var(--raised) }
+main { padding-block:28px 44px }
+.title { margin-bottom:22px }
+.title .row { gap:14px }
+.link { font-weight:550; color:var(--accent); font-size:.93rem; gap:6px; min-height:32px }
+.link:hover,.name:hover { text-decoration:underline; text-underline-offset:4px }
+.link .icon,.badge .icon { width:15px; height:15px }
+.btn,select,input:not([type=checkbox]) { border:1px solid var(--control); min-height:37px; padding:7px 12px; background:var(--inset); font-size:.94rem }
+.btn { justify-content:center; background:var(--raised); border-color:var(--edge); font-weight:550 }
+.btn:not(:disabled):hover { border-color:var(--accent); background:var(--inset) }
+.btn.primary { color:var(--bg); background:var(--accent); border-color:transparent; padding-inline:18px }
+.btn.primary:not(:disabled):hover { color:var(--bg); background:color-mix(in srgb,var(--accent) 86%,var(--text)) }
+.btn.primary:disabled { background:var(--raised); color:var(--dim); opacity:1 }
+.btn .icon { width:15px; height:15px }
+.group { padding:3px; border-radius:8px; gap:2px; background:var(--inset); border:1px solid var(--edge) }
+.group button { font-size:.88rem; color:var(--dim); min-height:27px; padding:3px 11px; font-weight:550; border-radius:5px }
+.group button[aria-pressed=true] { background:var(--raised); color:var(--text); box-shadow:0 1px 2px #0001 }
+.good { color:var(--accent) }
+.warn { color:var(--gold) }
+.bad { color:var(--red) }
+.status,.badge { font-size:.91rem; font-weight:550; gap:7px }
+.status::before { content:""; width:7px; height:7px; background:currentColor; border-radius:50%; flex:none }
+.badge { border-radius:6px; background:color-mix(in srgb,currentColor 9%,transparent); padding:4px 8px; font-size:.86rem }
+a.badge:hover { text-decoration:underline }
+.panel { background:var(--panel); border:1px solid var(--edge); border-radius:12px; min-width:0 }
+.head { padding:16px 21px; flex-wrap:wrap }
+.stack { display:grid; gap:18px }
+.metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px }
+.metric { padding:17px 20px 15px; position:relative }
+.metric dt { display:flex; align-items:center; color:var(--dim); font-weight:500; font-size:.96rem; gap:8px }
+.metric dt a { display:inline-flex; align-items:center; gap:6px }
+.metric dt a::after { content:""; position:absolute; inset:0; border-radius:12px }
+.metric:has(a:hover) { border-color:var(--accent) }
+.metric dt a .icon { width:13px; height:13px }
+.metric .icon { color:var(--ink) }
+.metric dt a .icon { color:var(--sub) }
+.metric dd { display:flex; align-items:center; margin-top:12px; justify-content:space-between; gap:7px; flex-wrap:wrap }
+.figure { font-size:2.25rem; font-variant-numeric:tabular-nums; letter-spacing:-.045em; line-height:1.18; white-space:nowrap }
+.unit { margin-left:6px; color:var(--dim); font:500 1rem/1.3 Geist,"Segoe UI",sans-serif; letter-spacing:0 }
+.spark { width:39%; max-width:110px; height:35px; color:var(--ink); flex:0 1 auto; min-width:35px }
+.split { display:grid; gap:18px; grid-template-columns:1.65fr 1fr }
+.chart { padding:17px 22px 18px; display:flex; flex-direction:column; gap:12px }
+.chart .between { gap:8px }
+.chart .figure { font-size:1.95rem }
+.chart-summary { display:flex; align-items:baseline; flex-wrap:wrap; gap:6px 16px; font-size:.91rem }
+.chart-summary b { font-weight:550 }
+.plot { display:flex; flex:1; min-height:142px; margin:5px 8px 0 0; font: .79rem var(--mono); color:var(--sub) }
+.axis { display:flex; flex-direction:column; justify-content:space-between; text-align:right; margin:-6px 12px 14px 0 }
+.graph { position:relative; flex:1; margin-bottom:21px; color:var(--accent); cursor:crosshair; touch-action:pan-y }
+.graph svg { position:absolute; width:100%; height:100% }
+.times { display:flex; position:absolute; top:calc(100% + 9px); width:100%; justify-content:space-between; color:var(--sub) }
+#tip { position:absolute; top:0; padding:5px 9px; color:var(--text); background:var(--raised); border:1px solid var(--control); border-radius:6px; pointer-events:none; transform:translateX(-50%); white-space:nowrap }
+.health { display:flex; flex-direction:column }
+.health .head { padding-bottom:9px }
+.health-list { display:grid; flex:1; grid-template-rows:repeat(5,1fr); padding:0 21px 8px }
+.health-list a { display:grid; align-items:center; gap:10px; grid-template-columns:minmax(0,1fr) auto 74px 14px; min-height:45px; font-size:.96rem }
+.health-list a + a { border-top:1px solid var(--line) }
+.health-list a > .icon,.org-link > .icon { color:var(--sub); width:14px }
+.health-list .row { flex-wrap:nowrap; overflow-wrap:anywhere; gap:10px; font-weight:550 }
+.health-list .row .icon { color:var(--dim) }
+.health-list .status { margin-left:7px }
+.health-list a:hover .icon,.org-link:hover > .icon { color:var(--accent) }
+.right { text-align:right }
+table { width:100%; border-collapse:collapse; text-align:left }
+th,td { padding:12px 21px; border-top:1px solid var(--line); font-weight:400; vertical-align:middle }
+th { padding-block:10px; color:var(--dim); background:var(--inset); font-weight:500; font-size:.88rem }
+td:first-child { font-weight:550 }
+.numeric { font-family:var(--mono); font-size:.94rem; text-align:right }
+tbody tr:hover { background:color-mix(in srgb,var(--raised) 45%,transparent) }
+.org-symbol { border-radius:7px; width:26px; height:26px; flex:none; font-size:.78rem }
+.org-link { display:inline-flex; gap:10px; align-items:center; min-height:30px }
+.meter { display:inline-block; overflow:hidden; width:clamp(60px,7vw,118px); height:6px; border-radius:3px; background:var(--edge); vertical-align:middle; margin-left:14px }
+.meter i { background:currentColor; display:block; height:100%; border-radius:inherit }
+.scope { color:var(--dim); font-size:.9rem; font-weight:400 }
+.count { font:500 1rem var(--mono); color:var(--dim); background:var(--raised); padding:4px 8px; border-radius:6px }
+.tools { padding:16px 20px; align-items:center }
+.search { position:relative; min-width:210px; flex:1; max-width:370px }
+.search .icon { position:absolute; left:12px; top:calc(50% - 9px); color:var(--sub) }
+.search input[type=search] { width:100%; padding-left:37px }
+input::placeholder { color:var(--sub); opacity:1 }
+select { padding-right:8px; min-width:130px }
+.name { display:inline-flex; align-items:center; gap:10px; min-height:33px; font-weight:600; overflow-wrap:anywhere }
+.name > .icon:first-child { color:var(--sub); width:15px }
+.name[aria-expanded=true] { color:var(--accent) }
+.name[aria-expanded=true] .icon:first-child { transform:rotate(90deg) }
+th button { display:inline-flex; align-items:center; gap:5px; min-height:26px }
+th .icon { width:13px; height:13px }
+th[aria-sort] { color:var(--accent) }
+.listing td { padding-block:17px }
+.listing th,.listing td { padding-inline:15px }
+.listing :is(th,td):first-child { padding-left:21px }
+.listing :is(th,td):last-child { padding-right:21px }
+.listing .secondary { padding-left:25px; overflow-wrap:anywhere }
+.listing .spark { width:86px; height:25px; margin-left:auto }
+.expand td { background:var(--inset); font-weight:400; padding:20px 24px 24px }
+.expand .between { justify-content:flex-start; gap:14px 38px; margin:10px 0 0 }
+.expand p { margin-top:12px; overflow-wrap:anywhere }
+.expand .links { display:flex; flex-wrap:wrap; gap:6px 24px; margin-top:12px }
+.empty { padding:55px 20px; text-align:center }
+.panel-foot { border-top:1px solid var(--line); font-size:.9rem; padding:15px 21px; color:var(--dim) }
+.settings { display:grid; grid-template-columns:minmax(0,2.25fr) minmax(290px,1fr); gap:18px; align-items:start }
+.settings:not(:has(.audit)) { grid-template-columns:1fr }
+#limits :is(input,.override) { scroll-margin-bottom:150px }
+.check:has(:disabled),.field:has(input:disabled) > label { cursor:default }
+.settings .panel,.audit { padding:22px }
+.hint { font-size:.93rem; color:var(--dim); margin-top:6px; text-wrap:pretty }
+.defaults { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px; margin-block:20px 12px }
+.field { display:grid; gap:6px; align-content:start }
+.field > label:first-child { font-weight:550; cursor:text }
+.input { display:flex; align-items:center; position:relative }
+.input input[type=number] { width:100%; font-family:var(--mono); font-size:1rem; padding-right:78px; min-height:40px }
+.input span { position:absolute; right:12px; pointer-events:none; color:var(--dim); font-size:.88rem }
+input:disabled { color:var(--dim); border-color:var(--edge); background:var(--raised); opacity:1 }
+input[type=checkbox] { accent-color:var(--accent); width:16px; height:16px; margin:0 }
+.check { display:flex; align-items:center; gap:8px; font-size:.9rem; color:var(--dim); min-height:26px }
+.error { font-size:.9rem; color:var(--red) }
+.error:empty { display:none }
+.field input[aria-invalid=true] { border-color:var(--red) }
+.override { display:grid; grid-template-columns:minmax(130px,.85fr) 1fr 1fr; gap:18px; padding-top:15px; margin-top:15px; border-top:1px solid var(--edge) }
+.override .org { align-self:start; padding-top:5px }
+.override.highlight { outline:1px solid var(--accent); outline-offset:6px; border-radius:5px; border-color:transparent; padding-block:10px }
+.override .secondary { margin-top:5px }
+.save { gap:12px; margin-top:14px; padding:12px 16px; background:var(--panel); border-radius:10px; border:1px solid var(--edge) }
+@media(min-height:510px) {
+  .save { position:sticky; bottom:max(10px,env(safe-area-inset-bottom)); box-shadow:0 6px 22px #0002 }
+  #limits { scroll-padding-bottom:140px }
+}
+.save:has(.primary:enabled) { border-color:var(--accent) }
+.save .row { margin-left:auto }
+.note { display:flex; gap:8px; font-size:.91rem; color:var(--dim); align-items:flex-start; margin:14px 0 0 }
+.note .icon { margin-top:2px }
+.audit ol { list-style:none; padding:0; margin:4px 0 0; max-height:710px; overflow:auto }
+.audit li { display:grid; gap:6px; padding:17px 0; font-size:.94rem; border-bottom:1px solid var(--edge) }
+.audit li:last-child { padding-bottom:0; border-bottom:0 }
+.audit time { color:var(--dim); white-space:normal }
+.audit .mono { line-height:1.7 }
+.audit .change { display:flex; align-items:baseline; flex-wrap:wrap; gap:6px }
+@media(min-width:981px) and (max-height:815px) {
+  main { padding-top:19px }
+  .title { margin-bottom:16px }
+  .health-list a { min-height:38px }
+  .health .panel-foot { padding-block:10px }
+  .stack { gap:14px }
+  .head { padding-block:12px }
+}
+@media(pointer:fine) { html { overscroll-behavior:none } }
+@media(pointer:coarse) { .btn,select,.group button,.link,th button,.name,.check,.org-link { min-height:42px } }
+@media(max-width:1150px) {
+  .wrap { width:94% }
+  .split { grid-template-columns:1.4fr 1fr }
+  .metrics { gap:12px }
+  .metric { padding:15px }
+  .metric .figure { font-size:1.95rem }
+  .metric .spark { max-width:34% }
+  .listing :is(th,td) { padding-inline:10px }
+}
+@media(max-width:980px) {
+  .account > div:last-child { display:none }
+  .split,.settings { grid-template-columns:1fr }
+  .health-list { padding-bottom:10px }
+  .health-list a { grid-template-columns:1fr auto minmax(68px,18%) 14px }
+  .health-list .status { margin-left:10px }
+  .metrics { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .chart { min-height:280px }
+  .listing .spark { width:68px }
+  .listing :is(th,td),th,td { padding-inline:9px }
+  .tools .search { max-width:none }
+}
+@media(max-width:850px) {
+  .bar { flex-wrap:wrap; padding-top:10px; gap:4px }
+  .account > div:last-child { display:block }
+  nav { order:3; width:100%; margin:3px 0 0; justify-content:space-between; gap:5px }
+  .listing thead,.queues thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+  .listing thead { position:static; clip-path:none; width:auto; height:auto; display:block }
+  .listing thead tr { display:flex; flex-wrap:wrap; padding:4px 16px; background:var(--inset) }
+  .listing th { display:none; padding:0 10px 0 0!important; border:0 }
+  .listing th:has(button) { display:block }
+  .listing tbody,.queues tbody { display:block }
+  tbody tr { display:grid; grid-template-columns:1fr 1fr; border-top:1px solid var(--edge); padding:10px 16px; gap:6px 14px }
+  tbody td,.listing tbody td { display:block; border:0; padding:3px 0!important; text-align:left; font-size:.94rem; overflow-wrap:anywhere }
+  tbody td:first-child { grid-column:1/-1 }
+  tbody td[data-label]::before { display:block; content:attr(data-label); color:var(--dim); font: .87rem/1.6 Geist,"Segoe UI",sans-serif }
+  .listing .spark { margin:0 }
+  .meter { margin-left:8px; width:45px }
+  .expand { background:var(--inset) }
+  .expand .between { gap:12px 18px }
+  .tools .search { flex-basis:100% }
+}
+@media(max-width:650px) {
+  .wrap { width:auto; margin-inline:16px }
+  main { padding-block:20px }
+  .stack,.split,.settings,.metrics { gap:12px }
+  h1 { font-size:1.75rem }
+  h2 { font-size:1.12rem }
+  .title { margin-bottom:16px }
+  .title .row { gap:9px }
+  .title .badge { font-size:.82rem }
+  nav a { font-size:.89rem; padding:0 }
+  nav a .icon { display:none }
+  .metric { padding:13px }
+  .metric dd { margin-top:8px; flex-wrap:wrap }
+  .metric .figure { font-size:1.75rem }
+  .unit { font-size:.88rem }
+  .metric dt { font-size:.88rem; gap:6px }
+  .metric .spark { height:22px; width:100%; max-width:none }
+  .head,.tools,.chart,.settings .panel { padding:15px }
+  .head { gap:4px 10px }
+  .health-list { padding-inline:15px }
+  .health-list a { gap:5px; font-size:.9rem }
+  .health-list .row { gap:6px }
+  .health-list .status { font-size:.85rem }
+  .chart-summary { gap:6px 10px }
+  .chart { min-height:250px }
+  .chart .figure { font-size:1.65rem }
+  .defaults,.override { gap:12px; grid-template-columns:1fr 1fr }
+  .override .org { grid-column:1/-1; padding:0 }
+  .override .secondary { margin:0 0 0 8px; display:inline-block }
+  .field,.input span { font-size:.88rem }
+  .input input[type=number] { padding:7px 6px }
+  .input span { position:static; margin-left:6px }
+  .account { padding-left:10px }
+}
+@media(max-width:430px) {
+  .wrap { margin-inline:12px }
+  .title time { font-size:.78rem }
+  .title .btn { padding:6px 8px }
+  .metric dt > .icon { display:none }
+  .health-list .row .icon { display:none }
+  .health-list a { grid-template-columns:minmax(0,1fr) auto 60px 12px }
+  .defaults,.override { grid-template-columns:1fr }
+  .input span { position:absolute }
+  .input input[type=number] { padding:7px 80px 7px 10px }
+  nav { gap:2px }
+  nav a { font-size:.84rem }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header>
+  <div class="bar wrap">
+    <a class="brand" href="#dashboard" translate="no" aria-label="llmlb dashboard">
+      <svg viewBox="0 0 32 32" fill="currentColor" aria-hidden="true">
+        <path d="M1 24 10 4h6L7 24zM9 28 21 2h6L15 28zM18 28l9-20h5l-9 20z"/>
+      </svg>llmlb
+    </a>
+    <nav aria-label="Main"></nav>
+    <div class="row">
+      <button id="theme"></button>
+      <div class="account" id="account"></div>
+    </div>
+  </div>
+</header>
+<main class="wrap" id="content" tabindex="-1"></main>
+<script>
+'use strict'
+const $ = selector => document.querySelector(selector)
+const main = $('#content')
+const paths = {
+  dashboard:'M3 3h7v8H3z M14 3h7v5h-7z M3 15h7v6H3z M14 12h7v9h-7z',
+  endpoints:'M3 4h18v6H3z M3 14h18v6H3z M7 7h.1 M7 17h.1',
+  models:'M12 2 2 7.5 12 13l10-5.5z M2 12l10 5.5L22 12 M2 16.5 12 22l10-5.5',
+  settings:'M10 2h4l.8 2.6 1.8.9 2.6-.5 2 3.4-1.9 2v3.2l1.9 2-2 3.4-2.6-.5-1.8.9L14 22h-4l-.8-2.6-1.8-.9-2.6.5-2-3.4 1.9-2v-3.2l-1.9-2 2-3.4 2.6.5 1.8-.9z M15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0',
+  light:'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0 M12 2v2 M12 20v2 M2 12h2 M20 12h2 M5 5l1.5 1.5 M17.5 17.5 19 19 M19 5l-1.5 1.5 M6.5 17.5 5 19',
+  dark:'M21 13a9 9 0 0 1-10-10A9.2 9.2 0 1 0 21 13z',
+  pulse:'M2 12h5l3.5-9 4 18 3-9H22', queue:'M8 5h13M8 12h13M8 19h13M3 5h.1M3 12h.1M3 19h.1',
+  bolt:'M13.5 2 4 14h7l-.5 8L20 10h-7z', check:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M8 12l3 3 5-6',
+  arrow:'M4 12h16m-6-6 6 6-6 6', chevron:'m9 6 6 6-6 6', paused:'M8 5v14M16 5v14',
+  play:'M6 4v16l13-8z', warning:'M12 3 1.5 21h21z M12 9v5m0 3v.2',
+  search:'M18 10a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0 M15.5 15.5 21 21',
+  sort:'m9 8 3-3 3 3m-6 8 3 3 3-3', asc:'M12 20V4m-6 6 6-6 6 6', desc:'M12 4v16m-6-6 6 6 6-6',
+  shield:'M12 2 3.5 5v6q0 7 8.5 11 8.5-4 8.5-11V5zM8 12l3 3 5-6',
+  info:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 11v5 M12 7.5v.3',
+  log:'M3 11a9 9 0 1 1 2 7 M3 5v6h6 M12 7v5l3 2'
+}
+const icon = key => `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[key]}"/></svg>`
+const num = value => new Intl.NumberFormat('en-US').format(value)
+const clock = new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',timeStyle:'medium'})
+const date = new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',dateStyle:'medium'})
+const timestamp = ms => `<time datetime="${new Date(ms).toISOString()}">${clock.format(ms)} UTC</time>`
+const pages = {dashboard:'Dashboard',endpoints:'Endpoints',models:'Models',settings:'Settings'}
+const readOnly = new URLSearchParams(location.search).get('access') === 'read'
+const who = readOnly ? 'Sam Rivera' : 'Avery Chen'
+const role = readOnly ? 'Read only' : 'Global admin'
+const orgs = [
+  {id:'research',name:'Research',code:'RE',color:'violet',waiting:12,slots:2,avg:4.8,fallbacks:7},
+  {id:'platform',name:'Platform',code:'PL',color:'blue',waiting:5,slots:0,avg:1.2,fallbacks:2},
+  {id:'support',name:'Support',code:'SU',color:'accent',waiting:1,slots:0,avg:0.4,fallbacks:0},
+  {id:'design',name:'Design',code:'DE',color:'gold',waiting:0,slots:0,avg:null,fallbacks:0}
+]
+const visibleOrgs = readOnly ? orgs.slice(0,1) : orgs
+const orgMark = org => `<span class="org-symbol" aria-hidden="true" style="--ink:var(--${org.color})">${org.code}</span>${org.name}`
+const endpoints = [
+  {id:'inference-05',type:'xLLM',host:'10.0.1.25:32769',status:'Offline',active:0,probe:null,requests:8300,failed:128},
+  {id:'inference-01',type:'xLLM',host:'10.0.1.21:32769',status:'Online',active:14,probe:8,requests:65200,failed:76},
+  {id:'inference-02',type:'vLLM',host:'10.0.1.22:8000',status:'Online',active:11,probe:12,requests:53600,failed:65},
+  {id:'inference-03',type:'xLLM',host:'10.0.1.23:32769',status:'Online',active:8,probe:6,requests:28300,failed:24},
+  {id:'inference-04',type:'llama.cpp',host:'10.0.1.24:8080',status:'Online',active:5,probe:18,requests:4600,failed:322}
+]
+const models = [
+  {id:'qwen3-32b',api:'Chat',sources:[1,2,3],requests:62400,state:'Ready',variants:['Q4_K_M','BF16']},
+  {id:'gpt-oss-20b',api:'Chat',sources:[1,2],requests:45700,state:'Ready',variants:['MXFP4']},
+  {id:'llama-3.3-70b',api:'Chat',sources:[0,2],requests:24800,state:'Ready',variants:['Q5_K_M']},
+  {id:'bge-m3',api:'Embeddings',sources:[3,4],requests:15100,state:'Ready',variants:['FP16']},
+  {id:'whisper-large-v3',api:'Transcription',sources:[3],requests:8400,state:'Ready',variants:['FP16']},
+  {id:'flux.1-dev',api:'Image generation',sources:[0],requests:3600,state:'Unavailable',variants:['Q8_0']},
+  {id:'qwen3-8b',api:'Chat',sources:[1],requests:0,state:'Caching',variants:['Q8_0']}
+]
+const total = (list,key) => list.reduce((n,row)=>n+row[key],0)
+const rate = ep => 100*(1-ep.failed/ep.requests)
+const overall = rate({failed:total(endpoints,'failed'),requests:total(endpoints,'requests')})
+const status = text => `<span class="status ${['Online','Ready'].includes(text)?'good':text==='Caching'?'warn':'bad'}">${text}</span>`
+const started = Date.now()
+const initial = {
+  limits:{global:{wait:120,cap:100},research:{wait:60,cap:20},platform:{},support:{wait:90},design:{}},
+  audit:[
+    {when:started-762000,actor:who,scope:'Research',changes:[['Max wait','Global (120 s)','60 s'],['Max queued','Global (100)','20']]},
+    {when:started-3960000,actor:'Jordan Lee',scope:'Support',changes:[['Max wait','Global (120 s)','90 s']]}
+  ]
+}
+let saved = initial
+try { saved = JSON.parse(sessionStorage.getItem('llmlb-queue-v1')) || initial } catch {}
+const effective = (id,key) => saved.limits[id][key] ?? saved.limits.global[key]
+let page, params, currentHash, dirty=false
+const url = (route,entries={}) => {
+  const q = new URLSearchParams(entries).toString()
+  return '#' + route + (q ? '?' + q : '')
+}
+function changeParam(key,value) {
+  if (value) params.set(key,value)
+  else params.delete(key)
+  currentHash = url(page,params)
+  history.replaceState(null,'',currentHash)
+}
+$('nav').innerHTML = Object.keys(pages).filter(key=>!readOnly || key!=='endpoints')
+  .map(key=>`<a href="#${key}">${icon(key)}${pages[key]}</a>`).join('')
+$('#account').innerHTML = `<span class="avatar" aria-hidden="true">${readOnly?'SR':'AC'}</span>
+  <div><strong>${who}</strong><small>${role}</small></div>`
+function theme(light) {
+  document.documentElement.classList.toggle('light',light)
+  $('meta[name=theme-color]').content = light ? '#f3f6f8' : '#0c1016'
+  $('#theme').innerHTML = icon(light?'dark':'light')
+  $('#theme').ariaLabel = `Switch to ${light?'dark':'light'} mode`
+}
+theme(false)
+$('#theme').onclick = ()=>theme(!document.documentElement.classList.contains('light'))
+
+// One second per sample. Keep the fixture independent of wall-clock time.
+const samples = [22,23,22,25,24,26,32,34,31,33,27,29,24,25,22,21,25,27,24,33,32,37,43,39,44,41,36,38,32,34,
+  27,29,28,32,33,39,37,42,50,52,46,48,42,44,39,35,38,33,31,32,27,31,28,36,35,39,43,38,41,42]
+const sample = i => samples[((i%60)+60)%60]
+const series = (count,fn) => Array.from({length:count},(_,i)=>fn(i+1-count))
+function polyline(data,height,min,max) {
+  return data.map((v,i)=>`${(100*i/(data.length-1)).toFixed(2)},${(height*(1-(v-min)/(max-min))).toFixed(2)}`).join(' ')
+}
+function spark(data,id,ink) {
+  const points = polyline(data,32,Math.min(...data)-1,Math.max(...data)+1)
+  return `<svg class="spark" viewBox="0 0 100 36" preserveAspectRatio="none" aria-hidden="true" style="--ink:var(--${ink})">
+    <defs><linearGradient id="${id}" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".26"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
+    <polygon points="0,36 ${points} 100,36" fill="url(#${id})"/>
+    <polyline points="${points}" fill="none" stroke="currentColor" stroke-width="1.65" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
+  </svg>`
+}
+let frozen = null, inspect = null, span = 60, stale = false
+const now = () => stale ? started-90000 : frozen ?? Date.now()
+let chartTime = started
+function queueRows() {
+  let remaining = saved.limits.global.cap
+  return visibleOrgs.map(org=>{
+    const limit = Math.min(effective(org.id,'cap'),saved.limits.global.cap)
+    const off = !effective(org.id,'wait') || !limit
+    const n = off ? 0 : Math.min(org.waiting,limit,remaining)
+    remaining -= n
+    return {...org,n,limit,off}
+  })
+}
+function dashboard() {
+  span = params.get('window')==='30' ? 30 : 60
+  stale = params.get('feed')==='stale'
+  inspect = null
+  const queue = queueRows()
+  const queued = total(queue,'n')
+  const rows = [
+    ['Active requests','pulse',total(endpoints,'active'),'','accent'],
+    [readOnly?'Research queue':'Queued requests','queue',queued,readOnly?'':saved.limits.global.cap?`/ ${num(saved.limits.global.cap)}`:'Off','gold'],
+    ['Output speed','bolt',1284,'tok/s','blue'],
+    ['Success rate · total','check',overall.toFixed(2),'%','violet']
+  ]
+  main.innerHTML = `<div class="title">
+    <div class="row"><h1>Dashboard</h1>${readOnly?'':`<a class="badge warn" href="#endpoints?state=Offline">${icon('warning')}1 endpoint offline</a>`}</div>
+    <div class="row"><span id="live" class="status" role="status"></span><span id="updated" class="muted"></span><button class="btn" id="pause"></button></div>
+  </div>
+  <div class="stack">
+    <dl class="metrics">${rows.map(([label,symbol,n,unit,color],i)=>`
+      <div class="metric panel" style="--ink:var(--${color})">
+        <dt>${icon(symbol)}${i===1?`<a href="#dashboard?view=queue">${label}${icon('chevron')}</a>`:label}</dt>
+        <dd><span class="figure">${num(n)}<span class="unit">${unit}</span></span>
+        ${spark(series(27,t=>i===1 ? Math.min(queued,Math.round(sample(t+8)*queued/47)) : sample(t*(i+1)+i*16)),symbol+'-line',color)}</dd>
+      </div>`).join('')}
+    </dl>
+    <div class="${readOnly?'':'split'}">
+      <section class="panel chart" aria-label="Request rate">
+        <div class="between"><h2>Request Rate</h2>
+          <div class="group" role="group" aria-label="Chart window"><button data-window="30">30s</button><button data-window="60">60s</button></div>
+        </div>
+        <div class="chart-summary" id="summary"></div>
+        <div class="plot">
+          <div class="axis" aria-hidden="true"><span>60</span><span>45</span><span>30</span><span>15</span><span>0</span></div>
+          <div class="graph" role="slider" aria-label="Inspect requests per second" aria-valuemin="0" tabindex="0" id="graph">
+            <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+              <defs><linearGradient id="area" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".31"/><stop offset="1" stop-color="currentColor" stop-opacity=".01"/></linearGradient></defs>
+              ${[0,25,50,75,100].map(y=>`<path d="M0 ${y}H100" stroke="var(--edge)" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>`).join('')}
+              <polygon id="area-fill" fill="url(#area)"/>
+              <polyline id="activity" stroke="currentColor" stroke-width="2.3" vector-effect="non-scaling-stroke" stroke-linejoin="round" fill="none"/>
+            </svg>
+            <span id="dot" style="position:absolute;width:9px;height:9px;border-radius:50%;transform:translate(-50%,-50%);background:currentColor;box-shadow:0 0 0 5px color-mix(in srgb,currentColor 15%,transparent)"></span>
+            <div class="times" aria-hidden="true"></div><span id="tip" hidden></span>
+          </div>
+        </div>
+      </section>
+      ${readOnly?'':`<section class="panel health">
+        <div class="head"><h2>Endpoint Health</h2><a class="link" href="#endpoints">View All ${icon('arrow')}</a></div>
+        <div class="health-list">${endpoints.map(ep=>`<a href="${url('endpoints',{item:ep.id})}">
+          <span class="row" translate="no">${icon('endpoints')}${ep.id}</span>
+          <span class="right ${ep.failed/ep.requests>=.05?'warn':'muted'}">${ep.failed/ep.requests>=.05?'⚠ ':''}${rate(ep).toFixed(1)}%</span>
+          ${status(ep.status)}${icon('chevron')}</a>`).join('')}</div>
+        <div class="panel-foot">4 of 5 online · Inference success since registration</div>
+      </section>`}
+    </div>
+    <section class="panel queues" aria-label="Queue by organization" tabindex="-1">
+      <div class="head"><div class="row"><h2>Queue by Organization</h2><span class="scope">${num(total(queue,'slots'))} waiting for a slot</span></div>
+        <a class="link" href="#settings">${icon('settings')} Queue Settings</a>
+      </div>
+      <table aria-label="Organization queues">
+        <thead><tr><th>Organization</th><th class="right">Queued now / limit</th><th class="right">Slot waiters</th><th class="right">Avg wait · 15 min</th><th class="right">Fallbacks · 15 min</th></tr></thead>
+        <tbody>${queue.map(o=>`<tr>
+          <td><a class="org-link" href="${url('settings',{org:o.id})}">${orgMark(o)}${icon('chevron')}</a></td>
+          <td class="numeric" data-label="Queued now / limit">${o.off?'0 · Off':`${o.n}<span class="muted"> / ${num(o.limit)}</span><span class="meter ${o.n>=o.limit?'warn':'good'}" aria-hidden="true"><i style="width:${100*o.n/o.limit}%"></i></span>`}</td>
+          <td class="numeric" data-label="Slot waiters">${o.slots}</td>
+          <td class="numeric" data-label="Avg wait · 15 min">${o.avg==null?'—':o.avg+'&nbsp;s'}</td>
+          <td class="numeric ${o.fallbacks?'warn':''}" data-label="Fallbacks · 15 min">${o.fallbacks}</td></tr>`).join('')}
+        </tbody>
+      </table>
+      <div class="panel-foot">Slot waiters are outside the queue timeout. Fallbacks route immediately when a queue fills or a wait expires.</div>
+    </section>
+  </div>`
+  $('.metric a').onclick=event=>{
+    if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey) return
+    event.preventDefault()
+    $('.queues').focus({preventScroll:true})
+    $('.queues').scrollIntoView({block:'start'})
+  }
+  $('#pause').onclick = ()=>{
+    if(stale) {
+      stale=false
+      frozen=null
+      changeParam('feed','')
+    } else {
+      frozen = frozen===null ? Date.now() : null
+    }
+    inspect=null
+    updateLive()
+  }
+  document.querySelectorAll('[data-window]').forEach(b=>b.onclick=()=>{
+    span = Number(b.dataset.window)
+    inspect=null
+    changeParam('window',span)
+    draw()
+  })
+  const graph = $('#graph')
+  graph.onpointermove = event=>{
+    const rect=graph.getBoundingClientRect()
+    const next=Math.min(span-1,Math.max(0,Math.round((span-1)*(event.clientX-rect.left)/rect.width)))
+    if(next!==inspect) { inspect=next; draw() }
+  }
+  graph.onpointerdown = graph.onpointermove
+  graph.onpointerleave = graph.onblur = ()=>{ inspect=null; draw() }
+  graph.onkeydown = e=>{
+    const selected=inspect??(span-1)
+    const positions={Home:0,End:span-1,ArrowLeft:selected-1,ArrowRight:selected+1,ArrowDown:selected-1,ArrowUp:selected+1}
+    if (!(e.key in positions)) return
+    e.preventDefault()
+    inspect=Math.min(span-1,Math.max(0,positions[e.key]))
+    draw()
+  }
+  updateLive()
+}
+function updateLive(){
+  $('#live').className='status '+(frozen||stale?'warn':'good')
+  $('#live').textContent=stale?'Update delayed · Last data':frozen?'Paused':'Live'
+  $('#pause').innerHTML=stale?'Retry':frozen?icon('play')+'Resume':icon('paused')+'Pause'
+  draw()
+}
+function draw() {
+  if(inspect===null) chartTime=now()
+  const t=Math.floor((chartTime-started)/1000)
+  const data=series(span,i=>sample(t+i))
+  const points=polyline(data,100,0,60)
+  $('#updated').innerHTML=timestamp(chartTime)
+  $('#activity').setAttribute('points',points)
+  $('#area-fill').setAttribute('points','0,100 '+points+' 100,100')
+  $('#summary').innerHTML=`<span class="figure">${data.at(-1)}<span class="unit">req/s</span></span>
+    <span class="muted">5s avg <b>${(data.slice(-5).reduce((a,b)=>a+b,0)/5).toFixed(1)}</b></span>
+    <span class="muted">Peak <b>${Math.max(...data)}</b></span>`
+  document.querySelectorAll('[data-window]').forEach(b=>b.setAttribute('aria-pressed',Number(b.dataset.window)===span))
+  $('.times').innerHTML=[1,.75,.5,.25,0].map(f=>`<span>${f?'−'+Math.round(f*span)+'s':stale||frozen?'Last':'Now'}</span>`).join('')
+  const pos=inspect??(span-1)
+  const x=pos*100/(span-1)
+  const label=clock.format(chartTime-(span-1-pos)*1000)+' UTC · '+data[pos]+' req/s'
+  $('#graph').setAttribute('aria-valuenow',pos)
+  $('#graph').setAttribute('aria-valuemax',span-1)
+  $('#graph').setAttribute('aria-valuetext',label)
+  $('#tip').hidden=inspect===null
+  $('#tip').textContent=label
+  $('#tip').style.left=`clamp(85px,${x}%,100% - 85px)`
+  $('#dot').style.left=x+'%'
+  $('#dot').style.top=(100-data[pos]*100/60)+'%'
+}
+setInterval(()=>{ if(page==='dashboard' && !stale && !frozen && !document.hidden && inspect===null) draw() },1000)
+
+function select(key,label,options) {
+  return `<select aria-label="${label}" name="${key}" id="${key}" autocomplete="off">
+    <option value="">${label}</option>${[...new Set(options)].map(option=>`<option>${option}</option>`).join('')}
+  </select>`
+}
+function endpointDetails(ep) {
+  const sources=models.filter(m=>m.sources.includes(endpoints.indexOf(ep)))
+  return `<h3 translate="no">${ep.id}</h3>
+    <div class="between">
+      <span>Probe interval &nbsp; <b>30&nbsp;s</b></span>
+      <span>Inference timeout &nbsp; <b>${ep.type==='xLLM'?600:120}&nbsp;s</b></span>
+      <span>Failed requests &nbsp; <b>${num(ep.failed)}</b></span>
+    </div>
+    ${ep.status==='Offline'?'<p class="bad">Last probe failed. Connection refused.</p>':''}
+    ${ep.failed/ep.requests>=.05?'<p class="warn">Inference failures exceed 5%. Last error was an upstream timeout.</p>':''}
+    <div class="links">${sources.map(m=>`<a class="link" translate="no" href="${url('models',{item:m.id})}">${m.id} ${icon('arrow')}</a>`).join('')}</div>`
+}
+function modelDetails(model) {
+  return `<h3 translate="no">${model.id}</h3>
+    <div class="between"><span>Registration &nbsp; <b>${model.state==='Caching'?'Caching':'Registered'}</b></span>
+      <span>Quantization &nbsp; <b translate="no">${model.variants.join(' · ')}</b></span></div>
+    ${model.state==='Unavailable'?'<p class="bad">No online endpoint serves this model.</p>':''}
+    ${readOnly?'':`<div class="links">${model.sources.map(i=>`<a class="link" href="${url('endpoints',{item:endpoints[i].id})}">
+      <span translate="no">${endpoints[i].id}</span> ${status(endpoints[i].status)} ${icon('arrow')}</a>`).join('')}</div>`}`
+}
+function inventory() {
+  const isEp=page==='endpoints'
+  const entries=isEp?endpoints:models
+  const detail=isEp?endpointDetails:modelDetails
+  const title=pages[page]
+  const heading=isEp?'Endpoint':'Model'
+  const attr=isEp?'type':'api'
+  const state=o=>isEp?o.status:o.state
+  const count=ep=>models.filter(m=>m.sources.includes(endpoints.indexOf(ep))).length
+  const online=m=>m.sources.filter(i=>endpoints[i].status==='Online').length
+  const stats=isEp?'4 online · 1 offline':'5 ready · 1 caching · 1 unavailable'
+  const columns=isEp?[
+    ['Endpoint','id'],['Runtime'],['Health','status'],['Active','active'],['Arrivals · 60s'],
+    ['Probe','probe'],['Requests','requests'],['Success','success'],['Models','count']
+  ]:[
+    ['Model','id'],['Availability','state'],['API'],
+    ...readOnly?[]:[['Online / total','online'],['Requests','requests']]
+  ]
+  const keys={success:rate,count,online,status:ep=>ep.status==='Offline'?0:1}
+  const sortable=columns.map(c=>c[1]).filter(Boolean)
+  const searchHint=isEp?'Search by name or URL…':'Search by model ID…'
+  main.innerHTML=`<div class="title"><div class="row"><h1>${title}</h1><span class="count">${entries.length}</span></div>
+    <span class="muted">${stats}</span></div>
+    <section class="panel">
+      <div class="tools">
+        <label class="search">${icon('search')}<input aria-label="Search ${title}" placeholder="${searchHint}" id="search"
+          type="search" name="q" spellcheck="false" autocomplete="off"></label>
+        <div class="row">${select('state',isEp?'All statuses':'All availability',entries.map(state))}
+          ${select(attr,isEp?'All runtimes':'All APIs',entries.map(o=>o[attr]))}
+          <button class="btn" id="clear">Clear Filters</button></div>
+      </div>
+      <table class="listing" aria-label="${title}"><thead><tr>
+        ${columns.map(([name,key],i)=>`<th scope="col" class="${i>=3?'right':''}">${key?
+          `<button data-sort="${key}">${name}<span></span></button>`:name}</th>`).join('')}
+      </tr></thead><tbody></tbody></table>
+      <div id="empty" class="empty" hidden>No matches. Try a different search or clear your filters.</div>
+      <div class="panel-foot between"><span role="status" id="results"></span>
+        <span>${readOnly?'':isEp?'Requests and success rates are cumulative. Probe time measures the health check.':'Endpoint counts include offline sources. Requests are cumulative.'}</span>
+      </div>
+    </section>`
+  const search=$('#search'),filter=$('#state'),type=$('#'+attr)
+  search.value=params.get('q')||''
+  for(const el of [filter,type]) {
+    el.value=params.get(el.name)||''
+    if(el.selectedIndex<0) el.selectedIndex=0
+  }
+  function update() {
+    const q=search.value.trim().toLowerCase()
+    const list=entries.filter(o=>(!filter.value||state(o)===filter.value) && (!type.value||o[attr]===type.value)
+      && (o.id+' '+(isEp?'http://'+o.host:'')).toLowerCase().includes(q))
+    const sort=params.get('sort')
+    const direction=params.get('dir')==='desc'?-1:1
+    if(sortable.includes(sort)) {
+      const get=Object.hasOwn(keys,sort)?keys[sort]:o=>o[sort]
+      list.sort((a,b)=>{
+        const x=get(a),y=get(b)
+        if(x==null||y==null) return x==null?1:-1
+        return direction*(typeof x==='string'?x.localeCompare(y):x-y)
+      })
+    }
+    for(const b of document.querySelectorAll('[data-sort]')) {
+      const active=b.dataset.sort===sort
+      if(active) b.parentElement.setAttribute('aria-sort',direction>0?'ascending':'descending')
+      else b.parentElement.removeAttribute('aria-sort')
+      b.querySelector('span').innerHTML=icon(active?direction>0?'asc':'desc':'sort')
+    }
+    $('#clear').disabled=!search.value&&!filter.value&&!type.value
+    $('#results').textContent=`${list.length} of ${entries.length} ${page}`
+    $('#empty').hidden=!!list.length
+    $('tbody').innerHTML=list.map(o=>{
+      const expanded=params.get('item')===o.id
+      const values=isEp?[
+        o.type,status(o.status),o.probe===null?'—':o.active,
+        o.probe===null?'—':spark(series(60,t=>sample(t+o.active)),o.id+'-line','accent'),
+        o.probe===null?'—':o.probe+'&nbsp;ms',num(o.requests),
+        `<span class="${rate(o)<=95?'warn':''}">${rate(o)<=95?'⚠ ':''}${rate(o).toFixed(1)}%</span>`,count(o)
+      ]:[
+        status(o.state),o.api,...readOnly?[]:[`${online(o)} <span class="muted">/ ${o.sources.length}</span>`,num(o.requests)]
+      ]
+      return `<tr><td>
+        <button class="name" aria-expanded="${expanded}" data-open="${o.id}" translate="no">${icon('chevron')}${o.id}</button>
+        <span class="secondary mono" translate="no">${isEp?'http://'+o.host:o.variants.join(' · ')}</span>
+        </td>${values.map((value,i)=>`<td class="${i>=2?'numeric':''}" data-label="${columns[i+1][0]}">${value}</td>`).join('')}</tr>
+        ${expanded?`<tr class="expand"><td colspan="${columns.length}">${detail(o)}</td></tr>`:''}`
+    }).join('')
+    document.querySelectorAll('[data-open]').forEach(button=>button.onclick=()=>{
+      const id=button.dataset.open
+      changeParam('item',params.get('item')===id?'':id)
+      update()
+      $(`[data-open="${id}"]`).focus({preventScroll:true})
+    })
+  }
+  for(const b of document.querySelectorAll('[data-sort]')) b.onclick=()=>{
+    const key=b.dataset.sort
+    changeParam('dir',params.get('sort')===key && params.get('dir')!=='desc'?'desc':'asc')
+    changeParam('sort',key)
+    update()
+  }
+  function narrow(){
+    for(const el of [filter,type,search]) changeParam(el.name,el.value)
+    changeParam('item','')
+    update()
+  }
+  search.oninput=filter.onchange=type.onchange=narrow
+  $('#clear').onclick=()=>{
+    search.value=filter.value=type.value=''
+    narrow()
+    search.focus()
+  }
+  update()
+}
+
+
+const fields={
+  wait:{title:'Max wait',unit:'seconds',max:600},
+  cap:{title:'Max queued',unit:'requests',max:10000}
+}
+const display = (value,key)=>num(value)+(key==='wait'?' s':'')
+function field(id,key) {
+  const global=id==='global'
+  const meta=fields[key]
+  const name=id+'-'+key
+  const inherited=saved.limits[id][key]==null
+  const label=global?'Global':orgs.find(o=>o.id===id).name
+  return `<div class="field">
+    <label for="${name}">${meta.title}</label>
+    <div class="input">
+      <input type="number" inputmode="numeric" min="0" max="${meta.max}" step="1" required autocomplete="off"
+        name="${name}" id="${name}" value="${effective(id,key)}" ${inherited||readOnly?'disabled':''}
+        aria-label="${meta.title} in ${meta.unit}, ${label}" aria-describedby="${name}-hint ${name}-error">
+      <span>${meta.unit}</span>
+    </div>
+    <div id="${name}-error" class="error" aria-live="polite"></div>
+    <div id="${name}-hint">${global?
+      `<small>0–${num(meta.max)} · Default ${key==='wait'?120:100}</small>`:
+      `<label class="check"><input type="checkbox" id="${name}-inherit" name="${name}-inherit"
+        aria-label="Use global ${meta.title.toLowerCase()} for ${label}" ${inherited?'checked':''} ${readOnly?'disabled':''}>Use global</label>`}
+    </div>
+  </div>`
+}
+function audit() {
+  return `<aside class="audit panel"><h2 class="row">${icon('log')}Queue Audit Log</h2>
+    <ol>${saved.audit.map(entry=>`<li>
+      <div class="between"><strong>${entry.scope}</strong><span class="muted">${entry.actor}</span></div>
+      <time datetime="${new Date(entry.when).toISOString()}">${date.format(entry.when)} · ${clock.format(entry.when)} UTC</time>
+      ${entry.changes.map(([label,from,to])=>`<div class="change">
+        <span class="muted">${label}</span>
+        <span class="mono">${from} → <strong class="good">${to}</strong></span>
+      </div>`).join('')}
+    </li>`).join('')}</ol>
+  </aside>`
+}
+function settings(message='') {
+  dirty=false
+  main.innerHTML=`<div class="title"><div class="row"><h1>Settings</h1>
+      <span class="badge muted">${icon('shield')}${role}</span></div>
+      <a class="link" href="#dashboard">View Queues ${icon('arrow')}</a></div>
+    <div class="settings">
+      <form id="limits" novalidate>
+        <section class="panel">
+          <div class="between"><h2>Global Queue Limits</h2><span id="global-mode" class="small"></span></div>
+          <p class="hint">A wait of 0 skips queueing for organizations using this default. A global queue size of 0 disables all queueing.</p>
+          <div class="defaults">${field('global','wait')}${field('global','cap')}</div>
+          <p class="note">${icon('info')}Requests route immediately when either queue limit is reached. The timeout excludes waits for an organization slot.</p>
+        </section>
+        <section class="panel" style="margin-top:18px">
+          <h2>Organization Overrides</h2>
+          <p class="hint">${readOnly?'Only global admins can change queue limits.':'Clear “Use global” to override a limit. A value of 0 skips queueing. Changes apply from the next request.'}</p>
+          ${visibleOrgs.map(o=>`<div role="group" aria-label="${o.name}" class="override ${params.get('org')===o.id?'highlight':''}" id="org-${o.id}" tabindex="-1">
+            <div class="org"><strong class="row">${orgMark(o)}</strong><span class="secondary" id="${o.id}-mode"></span></div>
+            ${field(o.id,'wait')}${field(o.id,'cap')}
+          </div>`).join('')}
+        </section>
+        ${readOnly?'':`<div class="between save"><span id="feedback" role="status" class="small">${message||'Changes are recorded in the audit log.'}</span>
+          <div class="row"><button type="button" id="discard" class="btn" disabled>Discard</button>
+          <button type="submit" class="btn primary" id="save" disabled>Save Changes</button></div>
+        </div>`}
+      </form>
+      ${readOnly?'':audit()}
+    </div>`
+  function refresh(validate=false) {
+    const next={}
+    let firstInvalid=null
+    dirty=false
+    for(const id of ['global',...visibleOrgs.map(o=>o.id)]) {
+      const global=id==='global'
+      next[id]={}
+      for(const [key,meta] of Object.entries(fields)) {
+        const name='#'+id+'-'+key
+        const el=$(name)
+        const inherit=!global && $(name+'-inherit').checked
+        el.disabled=inherit||readOnly
+        if(inherit) el.value=$('#global-'+key).value
+        const value=el.valueAsNumber
+        const invalid=!inherit && (!Number.isInteger(value)||value<0||value>meta.max)
+        if(!inherit) next[id][key]=value
+        if(next[id][key]!==saved.limits[id][key]) dirty=true
+        if(invalid && validate) {
+          el.setAttribute('aria-invalid','true')
+          $(name+'-error').textContent=`Enter a whole number from 0 to ${num(meta.max)}.`
+          firstInvalid??=el
+        } else if(!invalid) {
+          el.removeAttribute('aria-invalid')
+          $(name+'-error').textContent=''
+        }
+      }
+      const wait=next[id].wait??next.global.wait
+      const cap=Math.min(next[id].cap??next.global.cap,next.global.cap)
+      const mode=$('#'+id+'-mode')
+      mode.textContent=!(Number.isInteger(wait)&&Number.isInteger(cap)) || wait<0 || wait>600 || cap<0 || cap>10000 || next[id].cap>10000 ?
+        'Check limits' : global && !wait && cap ? 'Default wait off' : !wait||!cap ? 'Queueing off' : global?'Queueing on':`${num(wait)} s · Up to ${num(cap)}`
+    }
+    if(!readOnly) {
+      $('#save').disabled=$('#discard').disabled=!dirty
+      if(dirty) $('#feedback').textContent='Unsaved changes'
+    }
+    if(firstInvalid) {
+      $('#feedback').textContent='Correct the highlighted limits before saving.'
+      firstInvalid.focus()
+      return null
+    }
+    return next
+  }
+  refresh()
+  const form=$('#limits')
+  form.onsubmit=event=>{
+    event.preventDefault()
+    if(readOnly || !dirty) return
+    const next=refresh(true)
+    if(!next) return
+    const changes=[]
+    const when=Date.now()
+    for(const [id,limits] of Object.entries(next)) {
+      const scope=id==='global'?'Global':orgs.find(o=>o.id===id).name
+      const diffs=[]
+      for(const [key,meta] of Object.entries(fields)) {
+        const before=saved.limits[id][key], after=limits[key]
+        if(before===after) continue
+        const label=(v,base)=>v==null?'Global ('+display(base,key)+')':display(v,key)
+        diffs.push([meta.title,label(before,saved.limits.global[key]),label(after,next.global[key])])
+      }
+      if(diffs.length) changes.push({scope,when,actor:who,changes:diffs})
+    }
+    saved={limits:next,audit:[...changes,...saved.audit]}
+    try { sessionStorage.setItem('llmlb-queue-v1',JSON.stringify(saved)) } catch {}
+    settings('Saved. New limits apply to the next request.')
+    $('.audit').setAttribute('tabindex','-1')
+    $('.audit').focus()
+  }
+  if(readOnly) return
+  form.oninput=()=>{
+    refresh()
+    if(!dirty) $('#feedback').textContent='No pending changes.'
+  }
+  $('#discard').onclick=()=>{
+    settings('Changes discarded.')
+    $('#global-wait').focus()
+  }
+}
+
+function route() {
+  const navigating=Boolean(page)
+  if (dirty && !confirm('Discard unsaved changes to queue limits?')) {
+    history.replaceState(null,'',currentHash)
+    return
+  }
+  dirty=false
+  const [key,query]=location.hash.slice(1).split('?')
+  page=Object.hasOwn(pages,key) && !(readOnly && key==='endpoints') ? key : 'dashboard'
+  params=new URLSearchParams(query)
+  currentHash=url(page,params)
+  document.title=pages[page]+' · llmlb'
+  document.querySelectorAll('nav a').forEach(a=>{
+    if(a.hash==='#'+page) a.setAttribute('aria-current','page')
+    else a.removeAttribute('aria-current')
+  })
+  if(page==='dashboard') dashboard()
+  else if(page==='settings') settings()
+  else inventory()
+  window.scrollTo(0,0)
+  const target=$('.highlight')||$('[aria-expanded=true]')||(params.get('view')==='queue' && $('.queues'))
+  if(target) {
+    target.focus({preventScroll:true})
+    target.scrollIntoView({block:'center'})
+  } else if(navigating) {
+    $('h1').tabIndex=-1
+    $('h1').focus({preventScroll:true})
+  }
+}
+$('.skip').onclick=event=>{event.preventDefault();main.focus()}
+window.addEventListener('beforeunload',event=>{
+  if(dirty) {event.preventDefault();event.returnValue=true}
+})
+window.addEventListener('hashchange',route)
+route()
+</script>
+</body>
+</html>

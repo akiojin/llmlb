@@ -39,10 +39,13 @@
 - [自席の評価書](../docs/business-architecture/assessment.md)の§10・§11（B番号）と、`work/gui-refresh-claude` の `fb9e0a6c` にある同じパスの評価書§3・§4・§10（F・G・C・X番号）を照合した。両版の `llmlb/` は同じGitツリー `50c6c295`。コードへの相対リンクの行番号は冒頭の評価基準に対応する。
 - [#947](https://github.com/akiojin/llmlb/issues/947#issuecomment-6534004215) の組織・帰属、[#949](https://github.com/akiojin/llmlb/issues/949) の月間上限、[#1005](https://github.com/akiojin/llmlb/issues/1005#issuecomment-7354990181) と [#1011](https://github.com/akiojin/llmlb/issues/1011) の待機設定は、この基準版に一式が実装されていない。既に決定済みの待機値や巡回順は、未決定事項に含めない。
 - 現行の記録欠落、権限の不足、混雑エラー等を将来仕様の要件に自動継承しない。具体的な差異は各仕様の「エッジケースと既存仕様との差異」を参照する。
+- [#947 の現行仕様](https://github.com/akiojin/llmlb/issues/947#issuecomment-6534004215)は単一所属（0または1組織）だが、[2026-12-13 のオーナー決定](https://github.com/akiojin/llmlb/issues/947#issuecomment-7657176749)により GitHub 式の複数所属へ変更予定。組織ごとのロール、選択中の組織に基づく認可と使用量の帰属は to-be 側で扱う（[SPEC-30cb8020](SPEC-30cb8020/spec.md)）。
 
 ## 未決定一覧
 
 全14件。Q番号は仕様をまたいで一意とし、各仕様の要確認箇所と同じ判断を指す。現行挙動から決められない運用条件・契約・仕様の選択だけを列挙する。
+
+複数所属への変更は決定済みのため、未決定件数に含めない。既存の未帰属キーと過去の利用記録の移行は引き続き Q-06 で扱う。
 
 | ID | 担当仕様 | 未決定事項 |
 | --- | --- | --- |

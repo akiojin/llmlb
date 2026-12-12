@@ -10,6 +10,13 @@
 
 サインイン後に運用者が見る /dashboard/ の実画面を記録する。タブとダイアログも画面単位で扱う。docs/gui-refresh の統合モックは対象外。認証5画面、Playgroundの2画面、Audit Logの詳細は末尾の関連仕様に分けた。
 
+## 対象コード
+
+- `llmlb/src/web/dashboard/src/` の [App.tsx](../../llmlb/src/web/dashboard/src/App.tsx)、[pages/Dashboard.tsx](../../llmlb/src/web/dashboard/src/pages/Dashboard.tsx)、`components/dashboard/`、`components/users/`、`components/api-keys/`、`components/notifications/` と関連する `hooks/`、`viewmodels/`、`lib/api/` を扱う。
+- `llmlb/src/api/` の `router/dashboard.rs`、`dashboard/`、`dashboard_ws.rs`、`endpoints.rs`、`logs.rs`、`system.rs` 等は画面から観測できる範囲。通知の配信処理や更新ファイルの差し替え手順は範囲外。
+
+ファイル別の対応と他の仕様との重なりは[コード → SPEC 対応表](../README.md#spec-map)を参照。
+
 ## ユビキタス言語・主要エンティティ
 
 - 概要はロール共通の稼働サマリー。タブはAdminが切り替える詳細領域。初期表示のタブ指定とハッシュによる別画面への遷移は独立する。

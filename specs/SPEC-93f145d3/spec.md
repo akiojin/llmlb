@@ -10,6 +10,13 @@
 
 利用者が待たされる条件、負荷が高い場合の配分、運用者に見える件数を定義する。実行時間や顧客別の保証枠は現行の契約に含まれない。
 
+## 対象コード
+
+- `llmlb/src/` の [api/proxy.rs](../../llmlb/src/api/proxy.rs) と各推論ハンドラーで待機の有無を判定し、[balancer/manager.rs](../../llmlb/src/balancer/manager.rs)、`balancer/lease.rs`、`balancer/activity.rs` の選択・実行・計数を追う。
+- `registry/endpoints.rs`、`health/endpoint_checker.rs`、`db/endpoints.rs` は候補の状態変化、`inference_gate.rs` と `update/apply.rs` は更新時の受付停止に限る。
+
+ファイル別の対応と他の仕様との重なりは[コード → SPEC 対応表](../README.md#spec-map)を参照。
+
 ## ユビキタス言語・主要エンティティ
 
 - 候補は実行先として選べるエンドポイント。待機者はノードの空き通知を待つ要求。実行中件数はllmlbがその先に割り当てて追跡中の件数。

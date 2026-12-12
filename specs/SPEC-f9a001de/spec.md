@@ -10,6 +10,13 @@
 
 ブラウザから特定の接続先で試す操作と、ロードバランサーを経由して試す操作を区別する。どちらも実際の推論を行う。画面上でコピーするコマンドとブラウザの送信先も区別する。
 
+## 対象コード
+
+- `llmlb/src/web/dashboard/src/` の [pages/EndpointPlayground.tsx](../../llmlb/src/web/dashboard/src/pages/EndpointPlayground.tsx)、[pages/LoadBalancerPlayground.tsx](../../llmlb/src/web/dashboard/src/pages/LoadBalancerPlayground.tsx)、両画面の `viewmodels/`、`hooks/usePlayground.ts`、`components/playground/` と `lib/api/` の送信経路を扱う。
+- `llmlb/src/api/router/` の `endpoints.rs` と `dashboard.rs` で直接指定とLB経由を区別する。Load Testはブラウザー側の試行が対象。サーバー側のTPSベンチマークは範囲外。
+
+ファイル別の対応と他の仕様との重なりは[コード → SPEC 対応表](../README.md#spec-map)を参照。
+
 ## ユビキタス言語・主要エンティティ
 
 - Endpoint Playgroundは指定したエンドポイントのモデルを使う画面。LB Playgroundは共通のモデル一覧を使う画面。

@@ -10,6 +10,13 @@
 
 一般利用者、管理者、API利用者が現在使える入口と権限の境界を記録する。通常の永続アカウントを対象とし、開発ビルドの試験用ログインを本番の利用手順には含めない。以下のHTML名は /dashboard/ 配下を表す。
 
+## 対象コード
+
+- `llmlb/src/` の [api/router/auth.rs](../../llmlb/src/api/router/auth.rs)、`api/auth.rs`、`api/users.rs`、`api/registration_requests.rs`、`api/api_keys.rs`、`auth/` と対応する `db/` の認証・権限・永続化を扱う。初回管理者の作成と署名秘密の管理は範囲外。
+- `llmlb/src/web/dashboard/src/` の [pages/Login.tsx](../../llmlb/src/web/dashboard/src/pages/Login.tsx) と同じ階層の `Register.tsx`、`ChangePassword.tsx`、`ForgotPassword.tsx`、`ResetPassword.tsx`、管理画面のユーザー・キー操作が対象。現行に組織管理モジュールはない。
+
+ファイル別の対応と他の仕様との重なりは[コード → SPEC 対応表](../README.md#spec-map)を参照。
+
 ## ユビキタス言語・主要エンティティ
 
 - 未承認の登録申請と、ログインできるユーザーは別の状態。システムのロールはAdminとViewer。

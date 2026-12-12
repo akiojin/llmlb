@@ -10,6 +10,13 @@
 
 API利用者が、指定したモデルと入力に対してどの経路で応答を受け取るかを記録する。対象は公開推論APIとモデル参照。ノード順位と待機条件は配分仕様、ブラウザからの実行はPlayground仕様を参照する。
 
+## 対象コード
+
+- `llmlb/src/` の [api/router/inference.rs](../../llmlb/src/api/router/inference.rs) から `api/openai/`、`api/anthropic.rs`、`api/responses.rs`、`api/images.rs`、`api/audio.rs` への経路を扱う。
+- [api/proxy.rs](../../llmlb/src/api/proxy.rs) の転送・再試行、`api/openai/catalog.rs` の公開一覧、`db/request_history.rs` の記録が対象。登録・配布用のモデル管理APIとクラウド計測の外部出力は範囲外。
+
+ファイル別の対応と他の仕様との重なりは[コード → SPEC 対応表](../README.md#spec-map)を参照。
+
 ## ユビキタス言語・主要エンティティ
 
 - 要求はクライアントからの1回の呼出し。試行は1台への転送1回。複数の試行が一つの要求に属し得る。

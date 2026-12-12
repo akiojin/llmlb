@@ -4,6 +4,8 @@
 
 ## 仕様一覧
 
+ファイルやディレクトリから探す場合は[コード → SPEC 対応表](#spec-map)と検査手順を参照。
+
 全6件に、19件のユーザーシナリオ、65件の機能要件、67件の受け入れ基準、18件の非機能要件がある。受け入れ基準のチェック欄は再現確認用。コード上の根拠と既存テストへの参照を、個々の基準の実行済み判定とは区別する。
 
 | 仕様ID | タイトル | 受け入れ基準 | 関連する既存テストの例 |
@@ -63,3 +65,274 @@
 | Q-12 | [SPEC-f9a001de](SPEC-f9a001de/spec.md) | 接続先直接指定と負荷試験を誰に許し、実推論をどの利用者・組織の枠に帰属させるか。 |
 | Q-13 | [SPEC-f8f85227](SPEC-f8f85227/spec.md) | どの操作について変更前後を必須にし、記録不能時に処理を成立させるか。 |
 | Q-14 | [SPEC-f8f85227](SPEC-f8f85227/spec.md) | 監査とアーカイブの最終保持期限、完全性を証明する対象、検証権限をどう定めるか。 |
+
+<a id="spec-map"></a>
+
+## コード → SPEC 対応表
+
+ファイル名で検索し、左列のディレクトリを確認して仕様IDを開く。例えば `llmlb/src/api/proxy.rs` の再試行は [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、待機条件は [SPEC-93f145d3](SPEC-93f145d3/spec.md) にある。各仕様の「対象コード」からもこの表へ戻れる。
+
+- **一部** は同じファイル内に仕様で扱わない挙動がある。**関連** は共通部品・型・テスト・移行履歴等を、参照先の機能に結び付けたもの。IDの有無だけでファイル中の全機能やテストの網羅性を判断しない。
+- **未仕様** はこの6件に対応する記述がないファイル。実装済みの機能、過去のコード、開発用の設定を含む。右端の列に対象や理由を記した。外部のIssueや過去のSPECの有無とは区別する。
+
+### 検査と登録手順
+
+リポジトリのルートで Node.js を使う。追加パッケージは不要。引数なしで全件検査する。ファイルまたはディレクトリを指定すると、その範囲の仕様IDか「未仕様」と理由を表示する。
+
+```sh
+node scripts/checks/check-spec-map.mjs
+node scripts/checks/check-spec-map.mjs llmlb/src/api/proxy.rs
+node scripts/checks/check-spec-map.mjs llmlb/src/web/dashboard/src/pages
+```
+
+[検証スクリプト](../scripts/checks/check-spec-map.mjs)は作業ツリーから未追跡ファイルを含めて次を列挙する。ディレクトリは配下のファイルで検査するため、新しい階層も既存の階層への追加も検出できる。
+
+- `llmlb/src/` 以下の Rust、TypeScript・JavaScript（JSX、TSX、モジュール形式、型宣言を含む）、HTML、CSS。ソース内のテストも含める。依存物の `node_modules/` と生成済みの `llmlb/src/web/static/` を除く。
+- `llmlb/build.rs` と `llmlb/migrations/` 以下のSQL。別ツリーの統合・E2Eテスト、ベンチ用プログラム、画像、パッケージ定義は本体モジュールの集計外。既存テストの例は冒頭の仕様一覧を参照。
+
+1. **新しいモジュールを追加したら同じ変更で対応表へ登録する。** 表の開始・終了コメント内に、リポジトリ相対のディレクトリ、直下のファイル名、仕様IDの相対リンク、範囲を記す。ディレクトリとファイル名はバッククォートで囲む。複数のファイル名やIDは読点「、」で区切り、1パスにつき1行にまとめる。ワイルドカードは使わない。
+2. 仕様がなければ仕様列に「未仕様」と書き、理由を添える。仕様化時にリンクへ差し替える。改名・移動・削除時は表と本文の根拠リンクを一緒に直す。新しい言語やソースルートを導入するときは検査対象も見直す。
+3. 検査を実行し、警告の種別とパスを確認する。結果は警告のみで、検出によって終了コードを失敗にしない。CIへの組み込みは行っていない。既存ファイル内だけの挙動変更やリンク先の意味の妥当性はレビューで確認する。
+
+| 警告 | 確認すること |
+| --- | --- |
+| `UNREGISTERED` | ソースにあるファイルが表にない。新規追加や移動先を登録する |
+| `NO_SPEC` | 表に登録済みで対応SPECがない。理由と仕様化の要否を確認する |
+| `MISSING_PATH` | 表のパスが消失したか、検査範囲外にある |
+| `MISSING_SPEC` | 参照した仕様IDの `spec.md` がない |
+| `MISSING_REFERENCE`、`UNMAPPED_REFERENCE` | SPEC本文のコードリンクの対象がないか、表からそのSPECに戻れない |
+| `DUPLICATE`、`INVALID_TABLE`、`INVALID_ROW` | パス重複、表の区切り、行やリンクの書式を確認する |
+| `NO_MATCH` | 逆引きで指定したパスが表にない |
+
+<!-- spec-map:start -->
+
+### Rust 本体と起動
+
+| ディレクトリ | ファイル | 仕様 | 範囲・未仕様の理由 |
+| --- | --- | --- | --- |
+| `llmlb` | `build.rs` | 未仕様 | ビルド時の処理は6仕様の範囲外 |
+| `llmlb/src` | `main.rs`、`server.rs`、`shutdown.rs` | 未仕様 | 起動・待受・終了手順 |
+| `llmlb/src` | `bootstrap.rs` | [SPEC-93f145d3](SPEC-93f145d3/spec.md)、[SPEC-f8f85227](SPEC-f8f85227/spec.md) | 一部。死活監視・監査の初期化。起動時のデータ補完は未記載 |
+| `llmlb/src` | `config.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md) | 一部。埋め込みモデルの既定値。設定全般は未記載 |
+| `llmlb/src` | `lib.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-93f145d3](SPEC-93f145d3/spec.md)、[SPEC-30cb8020](SPEC-30cb8020/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md)、[SPEC-f8f85227](SPEC-f8f85227/spec.md) | 関連。AppStateの負荷・認証・画面イベント・監査の共有状態 |
+| `llmlb/src` | `cloud_metrics.rs` | 未仕様 | クラウド計測と外部出力 |
+| `llmlb/src` | `inference_gate.rs` | [SPEC-93f145d3](SPEC-93f145d3/spec.md) | 更新中の受付停止と処理中の要求 |
+| `llmlb/src` | `jwt_secret.rs` | 未仕様 | JWT署名秘密の生成・保存 |
+| `llmlb/src` | `logging.rs` | [SPEC-30cb8020](SPEC-30cb8020/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。認証関連の出力とSystemのログ。保管運用は未記載 |
+| `llmlb/src/cli` | `args.rs`、`mod.rs`、`serve.rs`、`status.rs`、`stop.rs` | 未仕様 | CLIの入力・起動・状態照会・停止 |
+| `llmlb/src/cli` | `assistant.rs`、`internal.rs` | 未仕様 | assistantコマンドと自己更新用の内部コマンド |
+| `llmlb/src/gui` | `mod.rs`、`tray.rs` | 未仕様 | デスクトップのトレイ操作 |
+| `llmlb/src/lock` | `mod.rs`、`server_lock.rs` | 未仕様 | 多重起動防止とプロセスロック |
+| `llmlb/src/common` | `auth.rs` | [SPEC-30cb8020](SPEC-30cb8020/spec.md) | ロール・権限・認証情報 |
+| `llmlb/src/common` | `config.rs` | 未仕様 | サーバー等の共通構成定義 |
+| `llmlb/src/common` | `error.rs`、`mod.rs`、`protocol.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 関連。共通エラー・要求履歴・統計の型 |
+| `llmlb/src/common` | `ip.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 関連。推論履歴に使う送信元IPの正規化 |
+| `llmlb/src/common` | `log.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 関連。ログ表示用データ |
+| `llmlb/src/common/protocol` | `tests.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 関連。プロトコルのテスト |
+| `llmlb/src/types` | `endpoint.rs`、`health.rs` | [SPEC-93f145d3](SPEC-93f145d3/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 状態と候補判定・表示 |
+| `llmlb/src/types` | `media.rs`、`mod.rs`、`model.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 関連。モデル能力とメディアの型 |
+| `llmlb/src/types/endpoint` | `tests.rs` | [SPEC-93f145d3](SPEC-93f145d3/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 関連。接続先の型のテスト |
+
+### Rust のルートと API
+
+| ディレクトリ | ファイル | 仕様 | 範囲・未仕様の理由 |
+| --- | --- | --- | --- |
+| `llmlb/src/api` | `mod.rs`、`router.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-f8f85227](SPEC-f8f85227/spec.md) | 一部。推論経路と全体の監査層 |
+| `llmlb/src/api/router` | `auth.rs` | [SPEC-30cb8020](SPEC-30cb8020/spec.md) | 認証・アカウント・キー |
+| `llmlb/src/api/router` | `dashboard.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md)、[SPEC-f9a001de](SPEC-f9a001de/spec.md)、[SPEC-f8f85227](SPEC-f8f85227/spec.md) | 一部。画面・LB経由の試行・監査。TPSベンチマークは未記載 |
+| `llmlb/src/api/router` | `endpoints.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md)、[SPEC-f9a001de](SPEC-f9a001de/spec.md) | 一部。接続先管理・直接試行。上流ログや個別モデル情報のAPIは未記載 |
+| `llmlb/src/api/router` | `inference.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-93f145d3](SPEC-93f145d3/spec.md) | 推論経路と受付制御 |
+| `llmlb/src/api/router` | `metrics.rs` | 未仕様 | クラウド計測の出力権限・経路 |
+| `llmlb/src/api/router` | `models.rs` | 未仕様 | 登録・削除・同期用一覧・配布マニフェストの経路と権限 |
+| `llmlb/src/api/router` | `system.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。更新画面からの操作。認証不要の版・状態照会の条件は未記載 |
+| `llmlb/src/api/router` | `tests.rs` | [SPEC-30cb8020](SPEC-30cb8020/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md)、[SPEC-f8f85227](SPEC-f8f85227/spec.md) | 関連。認証・ルートのテスト |
+| `llmlb/src/api` | `anthropic.rs`、`audio.rs`、`images.rs`、`proxy.rs`、`responses.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-93f145d3](SPEC-93f145d3/spec.md) | 推論の転送・候補選択・待機経路の違い |
+| `llmlb/src/api` | `api_keys.rs`、`auth.rs`、`registration_requests.rs`、`users.rs` | [SPEC-30cb8020](SPEC-30cb8020/spec.md) | キー・セッション・登録申請・ユーザー管理 |
+| `llmlb/src/api` | `audit_log.rs` | [SPEC-f8f85227](SPEC-f8f85227/spec.md) | 監査の検索・統計・検証 |
+| `llmlb/src/api` | `benchmarks.rs` | 未仕様 | サーバー側のTPSベンチマークAPI |
+| `llmlb/src/api` | `catalog.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。モデル追加時の検索。キャッシュ制御は未記載 |
+| `llmlb/src/api` | `cloud_models.rs`、`cloud_proxy.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md) | 一部。クラウドモデルの列挙と転送。プロバイダー別の詳細は未記載 |
+| `llmlb/src/api` | `dashboard.rs`、`dashboard_ws.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。監視データと更新。イベント契約全般は未記載 |
+| `llmlb/src/api` | `endpoints.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md)、[SPEC-f9a001de](SPEC-f9a001de/spec.md) | 一部。接続先の管理・直接指定 |
+| `llmlb/src/api` | `error.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-30cb8020](SPEC-30cb8020/spec.md) | 関連。APIエラーの応答 |
+| `llmlb/src/api` | `health.rs` | 未仕様 | 廃止済みのプッシュ型監視の説明だけが残る |
+| `llmlb/src/api` | `logs.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。SystemのLBログ。上流ログの取得は未記載 |
+| `llmlb/src/api` | `model_name.rs`、`openai_util.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md) | モデル名の解決と転送時の補助処理 |
+| `llmlb/src/api` | `models.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。公開一覧が参照する登録情報。登録・配布APIは未記載 |
+| `llmlb/src/api` | `openai.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-f9a001de](SPEC-f9a001de/spec.md) | 互換APIとブラウザー経由の試行 |
+| `llmlb/src/api` | `system.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。更新の状態・予約・適用操作 |
+| `llmlb/src/api/anthropic` | `convert.rs`、`streaming.rs`、`tests.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md) | Messagesの変換とストリーミング |
+| `llmlb/src/api/dashboard` | `clients.rs`、`endpoint_stats.rs`、`model_catalog.rs`、`notifications.rs`、`overview.rs`、`settings.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。監視・管理画面の取得と設定 |
+| `llmlb/src/api/dashboard` | `tests.rs`、`token_stats.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。監視・管理画面の取得と設定 |
+| `llmlb/src/api/dashboard` | `request_history.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md)、[SPEC-f9a001de](SPEC-f9a001de/spec.md) | 一部。Requestsの履歴とLBの試行照合。エクスポートは未記載 |
+| `llmlb/src/api/dashboard/tests` | `history_query.rs`、`ip_alert_threshold.rs`、`overview_stats.rs`、`stats_query.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 関連。履歴・閾値・統計のテスト |
+| `llmlb/src/api/endpoints` | `model_management.rs`、`tests.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。モデル配備・削除と接続先テスト。個別モデル情報の取得APIは未記載 |
+| `llmlb/src/api/models` | `tests.rs` | 未仕様 | 登録・配布APIのテスト |
+| `llmlb/src/api/models/tests` | `artifacts.rs`、`hf_client.rs`、`manifest.rs`、`model_name.rs`、`status_types.rs` | 未仕様 | 登録名・配布資材・マニフェスト・状態型のテスト |
+| `llmlb/src/api/openai` | `catalog.rs`、`model_filter.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。公開モデル一覧と絞り込み |
+| `llmlb/src/api/openai` | `cloud.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md) | クラウドへの分岐 |
+| `llmlb/src/api/openai` | `proxy_post.rs`、`tests.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-93f145d3](SPEC-93f145d3/spec.md) | POSTの候補選択・転送とテスト |
+| `llmlb/src/api/openai/tests` | `client_ip.rs`、`cloud_prefix.rs`、`image_proxy.rs`、`list_models.rs`、`payload.rs`、`routing.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md) | 関連。推論APIのテスト |
+| `llmlb/src/api/openai/tests` | `streaming_tps.rs`、`timeout_policy.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md) | 関連。推論APIのテスト |
+| `llmlb/src/api/openai/tests` | `playground_images.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-f9a001de](SPEC-f9a001de/spec.md) | 関連。Playgroundの画像要求のテスト |
+| `llmlb/src/api/proxy/tests` | `cloud_streaming_timeouts.rs`、`stream_outcome.rs`、`streaming_timeouts.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md) | 関連。ストリーム終端と時間切れのテスト |
+
+### Rust の配分・接続先・モデル
+
+| ディレクトリ | ファイル | 仕様 | 範囲・未仕様の理由 |
+| --- | --- | --- | --- |
+| `llmlb/src/balancer` | `lease.rs`、`manager.rs`、`mod.rs`、`types.rs` | [SPEC-93f145d3](SPEC-93f145d3/spec.md) | 順位・待機・実行権の管理 |
+| `llmlb/src/balancer` | `activity.rs` | [SPEC-93f145d3](SPEC-93f145d3/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 活動件数と表示 |
+| `llmlb/src/balancer/manager` | `tests.rs` | [SPEC-93f145d3](SPEC-93f145d3/spec.md) | 関連。負荷分散のテスト |
+| `llmlb/src/balancer/manager/tests` | `history.rs`、`load_state.rs`、`model_tps.rs`、`request_activity.rs`、`request_lifecycle.rs`、`selection.rs` | [SPEC-93f145d3](SPEC-93f145d3/spec.md) | 関連。TPS・選択・実行の追跡と履歴のテスト |
+| `llmlb/src/balancer/manager/tests` | `snapshots.rs` | [SPEC-93f145d3](SPEC-93f145d3/spec.md) | 関連。TPS・選択・実行の追跡と履歴のテスト |
+| `llmlb/src/registry` | `endpoints.rs`、`mod.rs` | [SPEC-93f145d3](SPEC-93f145d3/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。接続先・失敗時の状態・同期 |
+| `llmlb/src/registry` | `models.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。公開一覧のモデル情報。配布元の管理は未記載 |
+| `llmlb/src/registry/endpoints` | `tests.rs` | [SPEC-93f145d3](SPEC-93f145d3/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 関連。接続先のテスト |
+| `llmlb/src/registry/endpoints/tests` | `model_sync.rs`、`request_outcome.rs` | [SPEC-93f145d3](SPEC-93f145d3/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 関連。同期と推論結果のテスト |
+| `llmlb/src/health` | `endpoint_checker.rs`、`mod.rs` | [SPEC-93f145d3](SPEC-93f145d3/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。死活監視と復帰。巡回の詳細は未記載 |
+| `llmlb/src/detection` | `detect.rs`、`engines.rs`、`llama_cpp.rs`、`lm_studio.rs`、`mod.rs`、`models_response.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。登録時の種別検出。エンジン別の判定規則は未記載 |
+| `llmlb/src/detection` | `ollama.rs`、`strata.rs`、`vllm.rs`、`xllm.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。登録時の種別検出。エンジン別の判定規則は未記載 |
+| `llmlb/src/sync` | `capabilities.rs`、`mod.rs`、`model_sync.rs`、`parser.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-93f145d3](SPEC-93f145d3/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。選択に使うモデル・能力と画面での同期 |
+| `llmlb/src/system_info` | `fetch.rs`、`llamacpp.rs`、`mod.rs`、`xllm.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。デバイス情報表示 |
+| `llmlb/src/models` | `mapping.rs`、`mod.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 正規名・モデル一覧・転送名の対応 |
+| `llmlb/src/models/mapping` | `tests.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 関連。モデル名のテスト |
+| `llmlb/src/token` | `mod.rs`、`usage.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。推論使用量と集計の入力 |
+| `llmlb/src/download` | `dispatch.rs`、`lm_studio.rs`、`mod.rs`、`ollama.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。モデル配備の依頼。エンジン別の完了条件は未記載 |
+| `llmlb/src/delete` | `dispatch.rs`、`mod.rs`、`ollama.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。接続先モデルの削除操作 |
+| `llmlb/src/xllm` | `download.rs`、`mod.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。xLLMへの配備依頼 |
+| `llmlb/src/metadata` | `dispatch.rs`、`lm_studio.rs`、`mod.rs`、`ollama.rs`、`xllm.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。同期時のモデル情報。エンジンごとの取得規則は未記載 |
+
+### Rust の認証・監査・永続化
+
+| ディレクトリ | ファイル | 仕様 | 範囲・未仕様の理由 |
+| --- | --- | --- | --- |
+| `llmlb/src/auth` | `cookie.rs`、`email.rs`、`jwt.rs`、`middleware.rs`、`mod.rs`、`password.rs` | [SPEC-30cb8020](SPEC-30cb8020/spec.md) | 本人確認・セッション・権限・パスワード |
+| `llmlb/src/auth` | `bootstrap.rs` | 未仕様 | 初回管理者を環境変数や対話で作成する手順 |
+| `llmlb/src/auth/middleware` | `tests.rs` | [SPEC-30cb8020](SPEC-30cb8020/spec.md) | 関連。認証・認可のテスト |
+| `llmlb/src/audit` | `hash_chain.rs`、`middleware.rs`、`mod.rs`、`types.rs`、`writer.rs` | [SPEC-f8f85227](SPEC-f8f85227/spec.md) | 除外経路・記録・非同期書込・ハッシュ鎖 |
+| `llmlb/src/db` | `api_keys.rs`、`password_reset_tokens.rs`、`registration_requests.rs`、`users.rs` | [SPEC-30cb8020](SPEC-30cb8020/spec.md) | キー・再設定・登録申請・利用者 |
+| `llmlb/src/db` | `audit_log.rs` | [SPEC-f8f85227](SPEC-f8f85227/spec.md) | 監査の保存・検索 |
+| `llmlb/src/db` | `cloud_metrics.rs` | 未仕様 | クラウド計測の日次集計 |
+| `llmlb/src/db` | `download_tasks.rs`、`endpoint_daily_stats.rs`、`settings.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。ダウンロード・接続先統計・画面設定 |
+| `llmlb/src/db` | `endpoints.rs` | [SPEC-93f145d3](SPEC-93f145d3/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 状態・負荷・一覧 |
+| `llmlb/src/db` | `migrations.rs` | 未仕様 | DB初期化・移行・既存データの補完手順 |
+| `llmlb/src/db` | `mod.rs`、`traits.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-30cb8020](SPEC-30cb8020/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 関連。履歴・ユーザー・接続先の永続化境界 |
+| `llmlb/src/db` | `models.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。登録済みモデルの参照。登録情報の変更手順は未記載 |
+| `llmlb/src/db` | `request_history.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 推論履歴の記録・表示 |
+| `llmlb/src/db/audit_log` | `archive.rs`、`batch_hash.rs`、`statistics.rs`、`tests.rs` | [SPEC-f8f85227](SPEC-f8f85227/spec.md) | 退避・検証・統計 |
+| `llmlb/src/db/audit_log/tests` | `archive_pool.rs`、`archive_run.rs`、`batch_hashes.rs`、`client_ip_filter.rs`、`fts.rs`、`migration.rs` | [SPEC-f8f85227](SPEC-f8f85227/spec.md) | 関連。監査DBのテスト |
+| `llmlb/src/db/audit_log/tests` | `query.rs`、`row_mapping.rs`、`token_statistics.rs`、`where_clause.rs` | [SPEC-f8f85227](SPEC-f8f85227/spec.md) | 関連。監査DBのテスト |
+| `llmlb/src/db/endpoints` | `tests.rs` | [SPEC-93f145d3](SPEC-93f145d3/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 関連。接続先DBのテスト |
+| `llmlb/src/db/request_history` | `clients.rs`、`statistics.rs`、`tests.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。TrafficとUsageの集計 |
+| `llmlb/src/db/traits` | `tests.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-30cb8020](SPEC-30cb8020/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 関連。リポジトリのテスト |
+
+### Rust の通知・イベント・自己更新
+
+| ディレクトリ | ファイル | 仕様 | 範囲・未仕様の理由 |
+| --- | --- | --- | --- |
+| `llmlb/src/events` | `bus.rs`、`mod.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。画面への変更通知 |
+| `llmlb/src/notifications` | `config.rs`、`mod.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。宛先と送信設定・状態 |
+| `llmlb/src/notifications` | `daily_digest.rs`、`digest.rs`、`mailer.rs`、`offline_alert.rs`、`registration.rs`、`schedule.rs` | 未仕様 | 日次・障害・登録通知の配信処理と本文 |
+| `llmlb/src/notifications` | `smtp.rs`、`template.rs` | 未仕様 | 日次・障害・登録通知の配信処理と本文 |
+| `llmlb/src/update` | `dto.rs`、`history.rs`、`mod.rs`、`schedule.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。更新状態・履歴・予約の表示と操作 |
+| `llmlb/src/update` | `apply.rs`、`manager.rs` | [SPEC-93f145d3](SPEC-93f145d3/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。更新の画面操作と受付停止。復旧手順は未記載 |
+| `llmlb/src/update` | `cache.rs`、`check.rs`、`download.rs`、`file_replace.rs`、`github.rs`、`helper.rs` | 未仕様 | リリース確認・取得・適用・再起動とトレイ通知 |
+| `llmlb/src/update` | `helper_log.rs`、`installer_preflight.rs`、`macos_installer.rs`、`notifier.rs`、`payload.rs`、`platform.rs` | 未仕様 | リリース確認・取得・適用・再起動とトレイ通知 |
+| `llmlb/src/update` | `tray.rs`、`windows_installer.rs` | 未仕様 | リリース確認・取得・適用・再起動とトレイ通知 |
+| `llmlb/src/update` | `tests.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 関連。更新管理のテスト入口 |
+| `llmlb/src/update/tests` | `manager_state.rs`、`scheduling.rs`、`state_serialization.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 関連。状態・予約のテスト |
+| `llmlb/src/update/tests` | `payload_download.rs`、`platform_assets.rs`、`restart_helper.rs`、`version.rs` | 未仕様 | 取得・配布物選択・再起動・版判定のテスト |
+
+### Dashboard の入口・画面と部品
+
+| ディレクトリ | ファイル | 仕様 | 範囲・未仕様の理由 |
+| --- | --- | --- | --- |
+| `llmlb/src/web/dashboard` | `change-password.html`、`forgot-password.html`、`login.html`、`register.html`、`reset-password.html` | [SPEC-30cb8020](SPEC-30cb8020/spec.md) | 認証の独立した入口 |
+| `llmlb/src/web/dashboard` | `index.html` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md)、[SPEC-f9a001de](SPEC-f9a001de/spec.md)、[SPEC-f8f85227](SPEC-f8f85227/spec.md) | Dashboard・Playground・監査の入口 |
+| `llmlb/src/web/dashboard` | `vite.config.ts` | [SPEC-30cb8020](SPEC-30cb8020/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md)、[SPEC-f9a001de](SPEC-f9a001de/spec.md)、[SPEC-f8f85227](SPEC-f8f85227/spec.md) | 一部。認証を含む画面のビルド入口 |
+| `llmlb/src/web/dashboard` | `eslint.config.js`、`postcss.config.js`、`tailwind.config.js`、`vitest.config.ts` | 未仕様 | 静的検査・スタイル生成・テストの設定 |
+| `llmlb/src/web/dashboard/src` | `change-password.tsx`、`forgot-password.tsx`、`login.tsx`、`register.tsx`、`reset-password.tsx` | [SPEC-30cb8020](SPEC-30cb8020/spec.md) | 認証ページの描画 |
+| `llmlb/src/web/dashboard/src` | `App.tsx`、`App.test.tsx`、`main.tsx` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md)、[SPEC-f9a001de](SPEC-f9a001de/spec.md)、[SPEC-f8f85227](SPEC-f8f85227/spec.md) | 認証確認とハッシュによる画面選択 |
+| `llmlb/src/web/dashboard/src` | `index.css` | [SPEC-30cb8020](SPEC-30cb8020/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md)、[SPEC-f9a001de](SPEC-f9a001de/spec.md)、[SPEC-f8f85227](SPEC-f8f85227/spec.md) | 関連。共通スタイル |
+| `llmlb/src/web/dashboard/src` | `vite-env.d.ts` | 未仕様 | ビルド環境の型宣言 |
+| `llmlb/src/web/dashboard/src/pages` | `ChangePassword.test.tsx`、`ChangePassword.tsx`、`ForgotPassword.tsx`、`Login.test.tsx`、`Login.tsx`、`Register.test.tsx` | [SPEC-30cb8020](SPEC-30cb8020/spec.md) | ログイン・登録・パスワード変更と再設定 |
+| `llmlb/src/web/dashboard/src/pages` | `Register.tsx`、`ResetPassword.tsx` | [SPEC-30cb8020](SPEC-30cb8020/spec.md) | ログイン・登録・パスワード変更と再設定 |
+| `llmlb/src/web/dashboard/src/pages` | `Dashboard.test.tsx`、`Dashboard.tsx`、`Dashboard.update-banner.test.tsx` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 概要・各タブ・管理モーダル・更新 |
+| `llmlb/src/web/dashboard/src/pages` | `EndpointPlayground.test.tsx`、`EndpointPlayground.tsx`、`LoadBalancerPlayground.test.tsx`、`LoadBalancerPlayground.tsx` | [SPEC-f9a001de](SPEC-f9a001de/spec.md) | 指定先・LB経由の会話と負荷試験 |
+| `llmlb/src/web/dashboard/src/pages` | `AuditLog.test.tsx`、`AuditLog.tsx` | [SPEC-f8f85227](SPEC-f8f85227/spec.md) | 監査一覧・検証 |
+| `llmlb/src/web/dashboard/src/components` | `ManagementModals.test.ts` | [SPEC-30cb8020](SPEC-30cb8020/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 関連。管理モーダルのテスト |
+| `llmlb/src/web/dashboard/src/components/api-keys` | `ApiKeyModal.tsx` | [SPEC-30cb8020](SPEC-30cb8020/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | キー発行・表示・削除 |
+| `llmlb/src/web/dashboard/src/components/auth` | `AuthLayout.tsx`、`PasswordStrengthMeter.tsx` | [SPEC-30cb8020](SPEC-30cb8020/spec.md) | 認証画面の枠とパスワード強度 |
+| `llmlb/src/web/dashboard/src/components/users` | `UserModal.test.tsx`、`UserModal.tsx` | [SPEC-30cb8020](SPEC-30cb8020/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | ユーザー・登録申請 |
+| `llmlb/src/web/dashboard/src/components/audit` | `AuditLogFilters.tsx`、`AuditLogTable.tsx`、`HashChainStatus.tsx` | [SPEC-f8f85227](SPEC-f8f85227/spec.md) | 絞り込み・一覧・ハッシュ鎖の状態 |
+| `llmlb/src/web/dashboard/src/components/dashboard` | `Header.test.tsx`、`Header.tsx`、`OperationsOverview.activity.test.tsx`、`OperationsOverview.tsx`、`ActivityConnectionStatus.test.tsx`、`ActivityConnectionStatus.tsx` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。概要・活動・接続状態とナビゲーション。チャートのキー操作は未記載 |
+| `llmlb/src/web/dashboard/src/components/dashboard` | `ActivityIndicator.test.tsx`、`ActivityIndicator.tsx` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。概要・活動・接続状態とナビゲーション。チャートのキー操作は未記載 |
+| `llmlb/src/web/dashboard/src/components/dashboard` | `EndpointDetailModal.tsx`、`EndpointDetails.test.tsx`、`EndpointModelsTable.tsx`、`EndpointRequestChart.tsx`、`EndpointTable.test.tsx`、`EndpointTable.tsx` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 接続先一覧・詳細・並べ替え |
+| `llmlb/src/web/dashboard/src/components/dashboard` | `endpointSorting.ts` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 接続先一覧・詳細・並べ替え |
+| `llmlb/src/web/dashboard/src/components/dashboard` | `ModelAddWizard.tsx`、`ModelDeleteDialog.tsx`、`ModelDownloadDialog.tsx`、`ModelIdentity.tsx`、`ModelOperations.test.ts`、`ModelsTable.test.tsx` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | Models・追加・削除・配備 |
+| `llmlb/src/web/dashboard/src/components/dashboard` | `ModelsTable.tsx` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | Models・追加・削除・配備 |
+| `llmlb/src/web/dashboard/src/components/dashboard` | `RequestHistoryTable.test.tsx`、`RequestHistoryTable.tsx`、`TokenStatsSection.test.tsx`、`TokenStatsSection.tsx` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | UsageとRequests |
+| `llmlb/src/web/dashboard/src/components/dashboard` | `AlertThresholdSettings.tsx`、`ClientBarChart.tsx`、`ClientDrilldown.tsx`、`ClientRankingTable.tsx`、`ClientViewModels.test.ts`、`ClientsTab.test.tsx` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | Traffic・IPごとの内訳と閾値 |
+| `llmlb/src/web/dashboard/src/components/dashboard` | `ClientsTab.tsx`、`ModelDistributionPie.tsx`、`RequestHeatmap.tsx`、`UniqueIpTimeline.tsx` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | Traffic・IPごとの内訳と閾値 |
+| `llmlb/src/web/dashboard/src/components/dashboard` | `LogViewer.test.tsx`、`LogViewer.tsx` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | Systemのログ |
+| `llmlb/src/web/dashboard/src/components/notifications` | `NotificationSettingsModal.test.tsx`、`NotificationSettingsModal.tsx` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 通知設定 |
+| `llmlb/src/web/dashboard/src/components/playground` | `ChatForm.tsx`、`CurlDialog.tsx`、`MarkdownMessage.tsx`、`MessageList.tsx`、`PlaygroundBase.tsx`、`SettingsDialog.tsx` | [SPEC-f9a001de](SPEC-f9a001de/spec.md) | 一部。チャット・設定・添付・cURL。推論文の折り畳みや回答のコピーは未記載 |
+| `llmlb/src/web/dashboard/src/components/playground` | `index.ts`、`types.test.ts`、`types.ts` | [SPEC-f9a001de](SPEC-f9a001de/spec.md) | 一部。チャット・設定・添付・cURL。推論文の折り畳みや回答のコピーは未記載 |
+| `llmlb/src/web/dashboard/src/components/ui` | `table-pagination.tsx` | [SPEC-f8f85227](SPEC-f8f85227/spec.md) | 監査ログのページ切替 |
+| `llmlb/src/web/dashboard/src/components/ui` | `alert-dialog.tsx`、`badge.tsx`、`button.tsx`、`card.tsx`、`checkbox.tsx`、`dialog.tsx` | [SPEC-30cb8020](SPEC-30cb8020/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md)、[SPEC-f9a001de](SPEC-f9a001de/spec.md)、[SPEC-f8f85227](SPEC-f8f85227/spec.md) | 関連。画面の共通部品。部品単体の挙動は未記載 |
+| `llmlb/src/web/dashboard/src/components/ui` | `dropdown-menu.tsx`、`empty-state.tsx`、`input.tsx`、`label.tsx`、`progress.tsx`、`scroll-area.tsx` | [SPEC-30cb8020](SPEC-30cb8020/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md)、[SPEC-f9a001de](SPEC-f9a001de/spec.md)、[SPEC-f8f85227](SPEC-f8f85227/spec.md) | 関連。画面の共通部品。部品単体の挙動は未記載 |
+| `llmlb/src/web/dashboard/src/components/ui` | `select.tsx`、`separator.tsx`、`skeleton.tsx`、`switch.tsx`、`table.tsx`、`tabs.tsx` | [SPEC-30cb8020](SPEC-30cb8020/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md)、[SPEC-f9a001de](SPEC-f9a001de/spec.md)、[SPEC-f8f85227](SPEC-f8f85227/spec.md) | 関連。画面の共通部品。部品単体の挙動は未記載 |
+| `llmlb/src/web/dashboard/src/components/ui` | `textarea.tsx`、`toast.tsx`、`toaster.tsx`、`tooltip.tsx` | [SPEC-30cb8020](SPEC-30cb8020/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md)、[SPEC-f9a001de](SPEC-f9a001de/spec.md)、[SPEC-f8f85227](SPEC-f8f85227/spec.md) | 関連。画面の共通部品。部品単体の挙動は未記載 |
+
+### Dashboard の状態管理と通信
+
+| ディレクトリ | ファイル | 仕様 | 範囲・未仕様の理由 |
+| --- | --- | --- | --- |
+| `llmlb/src/web/dashboard/src/hooks` | `useAuth.tsx` | [SPEC-30cb8020](SPEC-30cb8020/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | セッション確認と画面遷移 |
+| `llmlb/src/web/dashboard/src/hooks` | `dashboardSubscriptions.test.ts`、`dashboardSubscriptions.ts`、`useInvalidateOn.test.tsx`、`useInvalidateOn.ts`、`useWebSocket.test.tsx`、`useWebSocket.ts` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。活動の更新と接続状態。再接続・再取得の条件は未記載 |
+| `llmlb/src/web/dashboard/src/hooks` | `useNotificationSettingsViewModel.ts`、`useTheme.ts` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 通知設定とテーマ |
+| `llmlb/src/web/dashboard/src/hooks` | `usePlayground.ts` | [SPEC-f9a001de](SPEC-f9a001de/spec.md) | 会話・停止・画像生成 |
+| `llmlb/src/web/dashboard/src/hooks` | `use-toast.ts` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md)、[SPEC-f9a001de](SPEC-f9a001de/spec.md)、[SPEC-f8f85227](SPEC-f8f85227/spec.md) | 関連。操作結果の通知 |
+| `llmlb/src/web/dashboard/src/lib` | `dashboardResources.ts`、`dashboardResources.type-test.ts`、`endpoint-errors.ts` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | ダッシュボードの取得対象と接続先エラー |
+| `llmlb/src/web/dashboard/src/lib` | `queryKeys.ts` | [SPEC-30cb8020](SPEC-30cb8020/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md)、[SPEC-f9a001de](SPEC-f9a001de/spec.md)、[SPEC-f8f85227](SPEC-f8f85227/spec.md) | 関連。ユーザー管理・監視・試行・監査の取得キー |
+| `llmlb/src/web/dashboard/src/lib` | `reasoning.ts` | 未仕様 | Playgroundの推論文と最終回答の分離 |
+| `llmlb/src/web/dashboard/src/lib` | `utils.ts` | [SPEC-30cb8020](SPEC-30cb8020/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md)、[SPEC-f9a001de](SPEC-f9a001de/spec.md)、[SPEC-f8f85227](SPEC-f8f85227/spec.md) | 関連。共通の表示補助 |
+| `llmlb/src/web/dashboard/src/lib/api` | `api-keys.ts`、`registration-requests.ts`、`users.ts` | [SPEC-30cb8020](SPEC-30cb8020/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | キー・申請・ユーザー管理 |
+| `llmlb/src/web/dashboard/src/lib/api` | `auth.ts` | [SPEC-30cb8020](SPEC-30cb8020/spec.md) | 認証・パスワード |
+| `llmlb/src/web/dashboard/src/lib/api` | `audit-log.ts` | [SPEC-f8f85227](SPEC-f8f85227/spec.md) | 監査検索・検証 |
+| `llmlb/src/web/dashboard/src/lib/api` | `catalog.ts`、`clients.ts`、`dashboard.ts`、`notifications.ts`、`system.ts` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 監視・カタログ・通知と更新設定 |
+| `llmlb/src/web/dashboard/src/lib/api` | `endpoints.ts`、`models.ts` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md)、[SPEC-f9a001de](SPEC-f9a001de/spec.md) | 接続先・モデルと試行 |
+| `llmlb/src/web/dashboard/src/lib/api` | `chat.ts` | [SPEC-f9a001de](SPEC-f9a001de/spec.md) | 会話の送信 |
+| `llmlb/src/web/dashboard/src/lib/api` | `client.ts`、`index.ts` | [SPEC-30cb8020](SPEC-30cb8020/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md)、[SPEC-f9a001de](SPEC-f9a001de/spec.md)、[SPEC-f8f85227](SPEC-f8f85227/spec.md) | 関連。共通のAPI呼び出しと公開窓口 |
+| `llmlb/src/web/dashboard/src/viewmodels` | `useApiKeyModalViewModel.ts`、`useManagementModalsViewModel.test.tsx`、`useRegistrationRequestsViewModel.ts`、`useUserModalViewModel.ts` | [SPEC-30cb8020](SPEC-30cb8020/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | キー・ユーザーと申請 |
+| `llmlb/src/web/dashboard/src/viewmodels` | `dashboardResourceCoverage.test.tsx`、`useDashboardDataViewModel.activity.test.tsx`、`useDashboardDataViewModel.ts`、`useDashboardViewModel.ts` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 概要・活動・各タブ |
+| `llmlb/src/web/dashboard/src/viewmodels` | `useEndpointDetailViewModel.ts`、`useEndpointDetailsViewModel.test.tsx`、`useEndpointModelTpsViewModel.test.tsx`、`useEndpointModelTpsViewModel.ts`、`useEndpointModelsTableViewModel.ts`、`useEndpointRequestChartViewModel.ts` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。接続先の一覧と詳細。TPSの集約規則は未記載 |
+| `llmlb/src/web/dashboard/src/viewmodels` | `useEndpointTableViewModel.test.tsx`、`useEndpointTableViewModel.ts`、`useEndpointViewModel.ts` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。接続先の一覧と詳細。TPSの集約規則は未記載 |
+| `llmlb/src/web/dashboard/src/viewmodels` | `useModelAddWizardViewModel.ts`、`useModelDeleteDialogViewModel.ts`、`useModelDownloadDialogViewModel.structure.test.ts`、`useModelDownloadDialogViewModel.test.tsx`、`useModelDownloadDialogViewModel.ts`、`useModelEndpointStatsViewModel.ts` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。Modelsと配備。API別の集計条件は未記載 |
+| `llmlb/src/web/dashboard/src/viewmodels` | `useModelOperationsViewModel.test.tsx`、`useModelsTableViewModel.ts` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。Modelsと配備。API別の集計条件は未記載 |
+| `llmlb/src/web/dashboard/src/viewmodels` | `useTokenStatsViewModel.structure.test.ts`、`useTokenStatsViewModel.test.tsx`、`useTokenStatsViewModel.ts` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | Usageのトークン統計 |
+| `llmlb/src/web/dashboard/src/viewmodels` | `useAlertThresholdSettingsViewModel.test.tsx`、`useAlertThresholdSettingsViewModel.ts`、`useClientDrilldownViewModel.ts`、`useClientsTabViewModel.ts`、`useClientsViewModels.test.tsx` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | Trafficと閾値 |
+| `llmlb/src/web/dashboard/src/viewmodels` | `logsThresholdViews.test.ts`、`useLogViewerViewModel.test.tsx`、`useLogViewerViewModel.ts`、`useSystemUpdateViewModel.ts` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | ログと本体更新・関連テスト |
+| `llmlb/src/web/dashboard/src/viewmodels` | `useEndpointPlaygroundViewModel.ts`、`useLoadBalancerPlaygroundViewModel.ts` | [SPEC-f9a001de](SPEC-f9a001de/spec.md) | 指定先・LB経由の試行 |
+| `llmlb/src/web/dashboard/src/viewmodels` | `useAuditLogViewModel.test.tsx`、`useAuditLogViewModel.ts` | [SPEC-f8f85227](SPEC-f8f85227/spec.md) | 監査画面の状態と取得 |
+| `llmlb/src/web/dashboard/src/test` | `fake-websocket.ts`、`render.tsx`、`setup.ts` | 未仕様 | テスト環境・描画補助・通信の代替 |
+
+### SQLite のスキーマ
+
+| ディレクトリ | ファイル | 仕様 | 範囲・未仕様の理由 |
+| --- | --- | --- | --- |
+| `llmlb/migrations` | `001_init.sql` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-30cb8020](SPEC-30cb8020/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。アカウントと履歴の初期定義 |
+| `llmlb/migrations` | `002_invitations.sql`、`027_add_invitation_keys.sql` | [SPEC-30cb8020](SPEC-30cb8020/spec.md) | 関連。過去の招待用テーブル。現行登録での招待を意味しない |
+| `llmlb/migrations` | `003_api_key_scopes.sql`、`009_add_api_key_prefix.sql`、`012_add_api_key_permissions.sql`、`017_invalidate_legacy_api_keys.sql`、`021_add_must_change_password.sql`、`023_add_api_key_name_uniqueness.sql` | [SPEC-30cb8020](SPEC-30cb8020/spec.md) | 関連。キー・パスワード・メール・登録申請 |
+| `llmlb/migrations` | `024_allow_legacy_duplicate_api_key_updates.sql`、`029_add_password_changed_at.sql`、`032_add_password_reset_tokens.sql`、`20261001043458_add_users_email.sql`、`20261014154501_registration_requests.sql` | [SPEC-30cb8020](SPEC-30cb8020/spec.md) | 関連。キー・パスワード・メール・登録申請 |
+| `llmlb/migrations` | `004_add_token_statistics.sql`、`018_add_client_ip_tracking.sql`、`020_rename_node_to_endpoint_in_request_history.sql` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 関連。要求履歴・トークン・IP |
+| `llmlb/migrations` | `005_add_endpoints.sql`、`008_add_device_info.sql`、`010_add_endpoint_type.sql`、`011_add_endpoint_type_metadata.sql`、`014_add_endpoint_request_stats.sql`、`015_remove_endpoint_type_metadata.sql` | [SPEC-93f145d3](SPEC-93f145d3/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 関連。接続先と負荷・統計 |
+| `llmlb/migrations` | `016_add_tps_columns.sql`、`022_add_api_kind_to_daily_stats.sql` | [SPEC-93f145d3](SPEC-93f145d3/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 関連。接続先と負荷・統計 |
+| `llmlb/migrations` | `006_add_responses_api_support.sql`、`007_add_endpoint_capabilities.sql`、`013_remove_responses_api_support.sql` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-93f145d3](SPEC-93f145d3/spec.md) | 関連。対応API・能力の定義と変更履歴 |
+| `llmlb/migrations` | `019_audit_log.sql`、`026_rebuild_audit_log_fts.sql`、`030_add_audit_hash_chain_version.sql` | [SPEC-f8f85227](SPEC-f8f85227/spec.md) | 監査行・全文検索・ハッシュ鎖 |
+| `llmlb/migrations` | `025_add_canonical_name.sql` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 関連。モデルの正規名 |
+| `llmlb/migrations` | `028_reset_dashboard_operational_metrics.sql` | 未仕様 | 運用メトリクスの一括リセット移行 |
+| `llmlb/migrations` | `031_add_cloud_request_metrics.sql` | 未仕様 | クラウド計測用テーブル |
+
+<!-- spec-map:end -->

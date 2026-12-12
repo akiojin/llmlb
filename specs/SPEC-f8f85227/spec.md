@@ -10,6 +10,13 @@
 
 管理者がHTTP操作の履歴を検索し、保存済みバッチの整合性を確認する範囲を記録する。Audit Log、推論の要求・応答履歴、Systemの運用ログは別の記録である。監査の成功判定は推論ストリームの完走判定を兼ねない。
 
+## 対象コード
+
+- `llmlb/src/` の [audit/middleware.rs](../../llmlb/src/audit/middleware.rs)、`audit/writer.rs`、`audit/hash_chain.rs`、`db/audit_log.rs` と `db/audit_log/`、`api/audit_log.rs` の記録・保存・検索・検証、および `llmlb/migrations/` の監査関連SQLを扱う。
+- `llmlb/src/web/dashboard/src/` の [pages/AuditLog.tsx](../../llmlb/src/web/dashboard/src/pages/AuditLog.tsx)、`viewmodels/useAuditLogViewModel.ts`、`components/audit/`、`lib/api/audit-log.ts` が画面側の対象。SystemのLBログとは保存先と用途が異なる。
+
+ファイル別の対応と他の仕様との重なりは[コード → SPEC 対応表](../README.md#spec-map)を参照。
+
 ## ユビキタス言語・主要エンティティ
 
 - 監査行は対象HTTP要求への応答生成時に作られる記録。バッチは後からまとめてハッシュ鎖に組み込まれた単位。未割当行と移行行は区別する。

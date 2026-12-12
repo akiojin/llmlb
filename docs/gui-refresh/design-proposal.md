@@ -88,7 +88,7 @@ llmlb のダッシュボードを「エンドポイントの監視画面」か�
 | Operate | Endpoints | `#endpoints?status=&runtime=&q=` | 一覧、詳細ドロワー、追加・テスト・同期・削除 |
 | Operate | Models | `#models?q=&cap=&avail=` | 一覧、提供エンドポイントの展開 |
 | Tenants | Organizations | `#orgs?archived=` | 顧客テナント、契約同時実行数、プール、月次利用量、作成・編集・アーカイブ |
-| Tenants | Users | `#users?org=&q=` | 登録申請の承認、所属・ロール変更、未所属アカウント |
+| Tenants | Users | `#users?org=&q=` | 登録申請の承認、所属組織と組織ごとのロールの変更、未所属アカウント |
 | Tenants | API Keys | `#keys?org=&inactive=` | 利用者（アカウント・組織）と発行者を分けた一覧、発行・失効 |
 | Administer | Audit Log | `#audit?cat=&q=` | 全変更の履歴、変更前後、ハッシュチェーン検証 |
 | Administer | Settings | `#settings/queue`、`#settings/updates` | キュー設定、更新 |
@@ -98,6 +98,12 @@ Requests、Usage（トークン統計・クライアント別）、System（ロ�
 Playground はナビ項目にせず、対象から開く画面としてモックに含める（§5.4）。
 配置は Requests / Usage を Operate、System を Administer、Notifications を Settings の一節とする。
 
+所属は複数所属とする（2026-12-13 オーナー決定、#947 にコメント。SPEC 骨子の TEN-001 FR-20〜FR-27）。
+組織管理者・メンバーの画面は「選択中の組織コンテキスト」で表示し、2 つ以上の組織に所属するアカウントには、
+サイドバー上部に組織の切替（`Organization` と現在の組織名、開くと所属組織とそれぞれのロール）を出す。
+所属が 1 件なら切替は出さない。全体管理者は所属に依らず全組織を扱うため、切替は出さない。
+切替は URL の `?org=` に保持し、所属していない組織を指定した場合は既定の組織で開く（指定した組織の存在も示さない）。
+
 ### 4.2 ロール別の出し分け
 
 | 画面 | 全体管理者 | 組織管理者（#947） | メンバー |
@@ -105,14 +111,15 @@ Playground はナビ項目にせず、対象から開く画面としてモック
 | Overview | 全体 | 自組織だけの KPI・キュー・要対応 | 自分の利用状況（Usage で提供） |
 | Endpoints | 編集可 | 表示しない | 表示しない |
 | Models | 全体 | 閲覧のみ（エンドポイント詳細へは遷移しない） | 閲覧のみ |
-| Organizations | 全組織、編集可 | `Organization`（単数）として自組織のみ、閲覧のみ | 表示しない |
-| Users | 全員、編集可 | `Members` として自組織のみ、閲覧のみ | 表示しない |
+| Organizations | 全組織、編集可 | `Organization`（単数）。所属組織の一覧（Your organizations: 組織ごとのロールと切替）と、選択中の組織だけの詳細。閲覧のみ | 表示しない |
+| Users | 全員、編集可。所属組織と組織ごとのロールを一覧 | `Members` として選択中の組織のメンバーと、その組織でのロールだけ。他の所属は出さない。閲覧のみ | 表示しない |
 | API Keys | 全キー、発行・失効 | 自組織のキー、閲覧のみ | 自分のキー |
 | Audit Log | 全件 | 表示しない（設定画面の履歴は自組織分のみ） | 表示しない |
 | Settings | 編集可 | Request queue を読み取り専用、Updates は表示しない | 表示しない |
 | Endpoint Playground | 利用可 | 導線を出さない（直接 URL は Overview へ戻す） | 導線を出さない |
 | LB Playground | 利用可。組織を選んで実行、ルーティング候補まで表示 | 自組織に固定。振り分け先の名前と待機ヘッダーのみ表示 | 未定義（モックにメンバーロールなし。§5.4） |
 
+- 組織管理者・メンバーの列は、選択中の組織でのロールで決まる。同じアカウントでも組織を切り替えるとロールが変わりうる。
 - 許可されない画面はナビに出さず、直接 URL を開いても Overview へ戻す。
 - 権限がない操作は無効ボタンで見せず、出さない（例: 組織管理者に `Add Endpoint` を出さない）。
 - 現行の `Viewer` ロールに全組織や全体設定の参照権限を自動付与しない（Codex 案の方針）。
@@ -280,25 +287,32 @@ Needs attention は自組織に関係するもの（枠到達、キュー逼迫�
   （`Global` / `Override` と実効値）。フッターに Unattributed 行。`Show archived` でアーカイブ済みも表示。
 - 詳細ドロワー: 指標 4 個（Running、Queued now、Requests · month、Token coverage）、
   契約とルーティング（同時実行数、プール、キュー上限の出所と `Change` リンク、入出力トークン）、
-  メンバー（最大 6 名 + `View all members`）、API キーへのリンク。
+  メンバー（最大 6 名と、その組織でのロール + `View all members`）、API キーへのリンク。
+- 組織管理者には、一覧の上に `Your organizations`（所属組織、各組織での自分のロール、`Current` または `Switch to …`）を置く。
+  下の一覧と詳細は選択中の組織だけを出す。
 - 作成・編集: 名前（一意）と同時実行数（1–256）。変更は監査に記録する。
-- アーカイブ: メンバーが残っている間は無効にし、理由（`Move 3 members out first.`）を隣に表示する（#947）。
+- アーカイブ: メンバーが残っている間は無効にし、理由（`Remove 3 members first.`）を隣に表示する（#947）。
   確認ダイアログで「履歴と監査は保持」を明記する。
 
 ### 6.4 Users
 
 - 登録申請（Registration requests）を最上部に置き、`Approve` で組織とロールを選ばせる。`Reject` は確認付き。
 - 未所属アカウントがあれば警告バナー（推論できない理由）と `Show Unassigned`。
-- 一覧: アカウント（サービスアカウントは `Service`）、組織、ロール（Global admin / Org admin / Member）、最終サインイン。
-- 編集: 組織、組織内ロール、Global admin。最後の全体管理者は降格できない（理由をヒントに表示、#947）。
-  組織を移すと旧組織のキーは失効し、過去の利用は記録時の組織に残る（説明文に明記）。
+- 一覧: アカウント（サービスアカウントは `Service`）、`Organizations and roles`（所属組織ごとに組織名とロール。
+  全体管理者は `Global admin`、所属 0 件は `Unassigned`）、最終サインイン。組織の絞り込みは「その組織に所属するアカウント」。
+- 組織管理者の `Members` は、選択中の組織でのロールだけを `Role` 列に出し、メンバーが他に所属する組織は出さない。
+- 編集: 組織ごとに `Not a member` / `Member` / `Org admin` を選ぶ（所属の追加・解除・ロール変更）。Global admin は別項目。
+  最後の全体管理者は降格できない（理由をヒントに表示、#947）。所属を外すと、その組織に帰属するキーだけが失効し、
+  過去の利用は記録時の組織に残る（説明文に明記）。変更は組織ごとに `Membership · <組織>` として監査に記録する。
+- 承認: 最初の所属組織とロールを選ぶ。2 件目以降の所属は編集から追加する。
 
 ### 6.5 API Keys
 
 - 一覧: キー名とプレフィックス、Used by（アカウントと組織）、Issued by、Created、Expires、Last used、Status。
   利用の帰属は「発行者」ではなく「利用アカウントとその組織」（#947）。
 - 状態: Active / Expires soon（14 日以内）/ Unattributed（組織導入前のキー）/ Revoked / Expired。
-- 発行: キー名、利用アカウント（組織所属者のみ）、有効期限。発行後に 1 度だけ全文を表示し、コピーさせる。
+- 発行: キー名、利用アカウントと帰属組織の組（`hsato · Kestrel Logistics` のように、アカウントが所属する組織だけを並べる）、有効期限。
+  使用量は選んだ組織に計上する（TEN-001 FR-24・FR-25）。発行後に 1 度だけ全文を表示し、コピーさせる。
 - 失効: 確認ダイアログで影響（以後のリクエストは拒否）を明記する。
 
 ### 6.6 Audit Log
@@ -487,7 +501,8 @@ Codex 案の Instrument Sans / Geist はモックで読み込まれず比較で�
 | URL | 表示 |
 |-----|------|
 | `index.html` | 全体管理者。8 画面 |
-| `index.html?role=org-admin` | 組織管理者（Northwind Health の hsato）。6 画面と LB Playground。Endpoint Playground の導線は出ない |
+| `index.html?role=org-admin` | 組織管理者（hsato。Northwind Health と Kestrel Logistics の 2 組織に所属し、既定は Northwind Health）。6 画面と LB Playground。Endpoint Playground の導線は出ない |
+| `index.html?role=org-admin&org=kestrel` | 同じ hsato を Kestrel Logistics の組織コンテキストで開いた状態。所属していない組織を指定すると既定の組織で開く |
 | `index.html?scenario=empty` | エンドポイント未登録の空状態 |
 | `index.html?scenario=stale` | ライブ更新が遅延した状態（Retry で復帰） |
 | `#settings/queue?org=harbor` | 該当組織の上書き行を強調 |
@@ -502,7 +517,8 @@ Codex 案の Instrument Sans / Geist はモックで読み込まれず比較で�
 - Endpoint Playground（`#playground/ep1`）: モデル・システムプロンプト・温度・最大トークンの指定、送信と逐次表示、停止、消去。Offline の `#playground/ep7` は送信不可の状態表示
 - LB Playground（`#lb-playground?model=qwen3-32b`）: 組織の切替、振り分け先と候補・待機ヘッダーの表示、セッション内の振り分け履歴
 - Organizations: 作成・編集（検証付き）、アーカイブ（メンバー残存時は不可）、アーカイブ済みの表示
-- Users: 登録申請の承認・却下、所属とロールの変更（キー失効、最後の全体管理者の保護）
+- Users: 登録申請の承認・却下、組織ごとの所属とロールの変更（解除した組織のキーだけ失効、最後の全体管理者の保護）
+- 組織の切替（組織管理者）: サイドバー上部、または Organization 画面の `Switch to …` から
 - API Keys: 発行（1 度だけの全文表示とコピー）、失効、組織・状態の絞り込み
 - Audit Log: カテゴリと検索、ハッシュチェーン検証。上記すべての操作がここに記録される
 - Settings: キュー設定の編集（`Use global`、範囲外エラー、保存、監査追記、未保存の離脱確認）、更新の予約と取消

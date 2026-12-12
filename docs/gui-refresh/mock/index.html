@@ -437,6 +437,27 @@ table.t .sub-table th { font: 600 10px/1 var(--font-cond); letter-spacing: .06em
 @media (prefers-reduced-motion: no-preference) { .toast { animation: popin .18s var(--ease); } }
 body[data-stale="true"] [data-live] { opacity: .55; }
 
+/* organization context and memberships */
+.ctx { margin: 0 4px 14px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel-2); }
+.ctx summary { list-style: none; cursor: pointer; display: grid; gap: 6px; padding: 8px 10px; border-radius: var(--r-md); }
+.ctx summary::-webkit-details-marker { display: none; }
+.ctx summary:hover { background: var(--panel-3); }
+.ctx summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ctx-cur { display: flex; align-items: center; gap: 8px; min-width: 0; font-weight: 600; font-size: 13px; }
+.ctx-cur .ctx-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctx-cur svg { width: 14px; height: 14px; color: var(--muted); flex: none; transition: transform .12s var(--ease); }
+.ctx[open] .ctx-cur svg { transform: rotate(180deg); }
+.ctx-list { list-style: none; margin: 0; padding: 4px; border-top: 1px solid var(--line); display: grid; gap: 2px; }
+.ctx-list a { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: var(--r-sm); color: var(--text); text-decoration: none; font-size: 13px; }
+.ctx-list a:hover { background: var(--panel-3); }
+.ctx-list a[aria-current="true"] { background: var(--accent-soft); }
+.ctx-list .grow { flex: 1; min-width: 0; display: grid; }
+.ctx-list .ctx-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctx-list .ctx-role { font-size: 11px; color: var(--muted); }
+.ctx-list svg { width: 14px; height: 14px; color: var(--accent); flex: none; }
+.ms-list { display: grid; gap: 6px; justify-items: start; }
+.ms-row { display: inline-flex; align-items: center; gap: 8px; }
+
 /* playground */
 .pg-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 14px 16px; margin-bottom: 16px; }
 .pg-head .target { min-width: 0; display: grid; gap: 4px; }
@@ -593,6 +614,7 @@ body[data-stale="true"] [data-live] { opacity: .55; }
       </svg>
       <div><div class="brand-name" translate="no">llmlb</div><div class="brand-sub">Load Balancer</div></div>
     </div>
+    <div id="ctx"></div>
     <div class="navs" id="navs"></div>
     <div class="sidebar-foot">
       <div class="version-row">Version <span class="mono" translate="no">v6.6.1</span></div>
@@ -659,7 +681,8 @@ const boot = new URLSearchParams(location.search);
 const ROLE = boot.get('role') === 'org-admin' ? 'org-admin' : 'admin';
 const SCENARIO = ['empty', 'stale'].includes(boot.get('scenario')) ? boot.get('scenario') : 'normal';
 const IS_ADMIN = ROLE === 'admin';
-const MY_ORG = 'northwind';
+/* Organization context of the signed-in org admin. `?org=` selects among the account's memberships. */
+let MY_ORG = 'northwind';
 
 /* ═════════════ Data ═════════════ */
 const now = Date.now();
@@ -703,18 +726,18 @@ const S = {
     { id: 'ep8', name: 'sglang-trial', url: 'http://10.0.8.50:30000', type: 'SGLang', status: 'pending', slots: 4, inflight: 0, tps: 0, probe: null, ok24: null, req24: 0, models: [], seen: null, registered: now - 600000, timeout: 600, interval: 30 },
   ],
   users: [
-    { id: 'u1', name: 'admin', email: 'ops@llmlb.internal', org: null, orgRole: null, sys: true, status: 'active', last: now - 300000 },
-    { id: 'u2', name: 'kmori', email: 'k.mori@llmlb.internal', org: null, orgRole: null, sys: true, status: 'active', last: now - 2 * D },
-    { id: 'u3', name: 'rkato', email: 'r.kato@llmlb.internal', org: 'internal', orgRole: 'admin', sys: false, status: 'active', last: now - 3 * H },
-    { id: 'u4', name: 'mtanaka', email: 'm.tanaka@llmlb.internal', org: 'internal', orgRole: 'member', sys: false, status: 'active', last: now - 20 * 60000 },
-    { id: 'u5', name: 'hsato', email: 'h.sato@northwind.example', org: 'northwind', orgRole: 'admin', sys: false, status: 'active', last: now - 40 * 60000 },
-    { id: 'u6', name: 'tnakamura', email: 't.nakamura@northwind.example', org: 'northwind', orgRole: 'member', sys: false, status: 'active', last: now - 5 * H },
-    { id: 'u7', name: 'svc-northwind-crm', email: '', org: 'northwind', orgRole: 'member', sys: false, status: 'active', last: now - 60000, service: true },
-    { id: 'u8', name: 'jlee', email: 'j.lee@kestrel.example', org: 'kestrel', orgRole: 'admin', sys: false, status: 'active', last: now - D },
-    { id: 'u9', name: 'pwong', email: 'p.wong@kestrel.example', org: 'kestrel', orgRole: 'member', sys: false, status: 'active', last: now - 6 * D },
-    { id: 'u10', name: 'ayamada', email: 'a.yamada@harbor.example', org: 'harbor', orgRole: 'admin', sys: false, status: 'active', last: now - 4 * H },
-    { id: 'u11', name: 'emori', email: 'e.mori@mori-design.example', org: 'mori', orgRole: 'admin', sys: false, status: 'active', last: now - 9 * D },
-    { id: 'u12', name: 'ychen', email: 'y.chen@llmlb.internal', org: null, orgRole: null, sys: false, status: 'active', last: now - 12 * D },
+    { id: 'u1', name: 'admin', email: 'ops@llmlb.internal', ms: [], sys: true, status: 'active', last: now - 300000 },
+    { id: 'u2', name: 'kmori', email: 'k.mori@llmlb.internal', ms: [], sys: true, status: 'active', last: now - 2 * D },
+    { id: 'u3', name: 'rkato', email: 'r.kato@llmlb.internal', ms: [{ org: 'internal', role: 'admin' }, { org: 'harbor', role: 'member' }], sys: false, status: 'active', last: now - 3 * H },
+    { id: 'u4', name: 'mtanaka', email: 'm.tanaka@llmlb.internal', ms: [{ org: 'internal', role: 'member' }], sys: false, status: 'active', last: now - 20 * 60000 },
+    { id: 'u5', name: 'hsato', email: 'h.sato@northwind.example', ms: [{ org: 'northwind', role: 'admin' }, { org: 'kestrel', role: 'admin' }], sys: false, status: 'active', last: now - 40 * 60000 },
+    { id: 'u6', name: 'tnakamura', email: 't.nakamura@northwind.example', ms: [{ org: 'northwind', role: 'member' }], sys: false, status: 'active', last: now - 5 * H },
+    { id: 'u7', name: 'svc-northwind-crm', email: '', ms: [{ org: 'northwind', role: 'member' }], sys: false, status: 'active', last: now - 60000, service: true },
+    { id: 'u8', name: 'jlee', email: 'j.lee@kestrel.example', ms: [{ org: 'kestrel', role: 'admin' }], sys: false, status: 'active', last: now - D },
+    { id: 'u9', name: 'pwong', email: 'p.wong@kestrel.example', ms: [{ org: 'kestrel', role: 'member' }, { org: 'northwind', role: 'member' }], sys: false, status: 'active', last: now - 6 * D },
+    { id: 'u10', name: 'ayamada', email: 'a.yamada@harbor.example', ms: [{ org: 'harbor', role: 'admin' }], sys: false, status: 'active', last: now - 4 * H },
+    { id: 'u11', name: 'emori', email: 'e.mori@mori-design.example', ms: [{ org: 'mori', role: 'admin' }], sys: false, status: 'active', last: now - 9 * D },
+    { id: 'u12', name: 'ychen', email: 'y.chen@llmlb.internal', ms: [], sys: false, status: 'active', last: now - 12 * D },
   ],
   requests: [
     { id: 'r1', name: 'dkimura', email: 'd.kimura@kestrel.example', at: now - 3 * H, note: 'Kestrel operations team' },
@@ -769,6 +792,9 @@ function seed() {
   S.endpoints.forEach(e => { S.epSeries[e.id] = Array.from({ length: 60 }, (_, i) => e.status === 'online' ? Math.max(0, +(e.tps / 60 + Math.sin(i / 6) * .4 + rnd(-.3, .3)).toFixed(2)) : 0); });
 }
 seed();
+/* Signed-in account. Users hold memberships (`ms`): several organizations, with a role in each. */
+const ME = S.users.find(u => u.id === (IS_ADMIN ? 'u1' : 'u5'));
+if (!IS_ADMIN && ME.ms.some(m => m.org === boot.get('org'))) MY_ORG = boot.get('org');
 
 /* ═════════════ Derived ═════════════ */
 const orgById = (id) => S.orgs.find(o => o.id === id);
@@ -785,7 +811,10 @@ function effective(orgId, q = S.queue) {
   return { wait, cap: Math.min(cap, g.cap), ownCap: cap, waitSrc: o.wait != null ? 'override' : 'global', capSrc: o.cap != null ? 'override' : 'global' };
 }
 const totalQueued = () => Object.values(S.orgStats).reduce((a, s) => a + s.queued, 0);
-const orgUsers = (id) => S.users.filter(u => u.org === id);
+const roleIn = (u, orgId) => u.ms.find(m => m.org === orgId)?.role || null;
+const orgUsers = (id) => S.users.filter(u => roleIn(u, id));
+const roleLabel = (r) => r === 'admin' ? 'Org admin' : 'Member';
+const roleBadge = (r) => `<span class="badge ${r === 'admin' ? 'accent' : 'outline'} sm">${roleLabel(r)}</span>`;
 const orgKeys = (id) => S.keys.filter(k => k.org === id && k.status === 'active');
 
 function attention() {
@@ -885,6 +914,20 @@ $('#retry-btn').addEventListener('click', async () => {
   toast('ok', 'Live updates restored', 'Showing current figures.');
 });
 
+function ctxHref(orgId) {
+  const p = new URLSearchParams(location.search); p.set('org', orgId);
+  return `${location.pathname}?${p.toString()}#overview`;
+}
+/* Organization context switcher. Shown only to accounts that belong to more than one organization. */
+function renderContext() {
+  const el = $('#ctx');
+  if (IS_ADMIN || ME.ms.length < 2) { el.innerHTML = ''; return; }
+  const cur = orgById(MY_ORG);
+  el.innerHTML = `<details class="ctx">
+    <summary><span class="eyebrow">Organization</span><span class="ctx-cur">${orgSym(cur)}<span class="ctx-name">${esc(cur.name)}</span>${icon('down')}</span></summary>
+    <ul class="ctx-list" aria-label="Switch organization">${ME.ms.map(m => { const o = orgById(m.org); return `<li><a href="${ctxHref(o.id)}" ${o.id === MY_ORG ? 'aria-current="true"' : ''}>${orgSym(o)}<span class="grow"><span class="ctx-name">${esc(o.name)}</span><span class="ctx-role">${roleLabel(m.role)}</span></span>${o.id === MY_ORG ? icon('check') : ''}</a></li>`; }).join('')}</ul>
+  </details>`;
+}
 function renderNav(route) {
   const bad = S.endpoints.filter(e => e.status === 'offline' || e.status === 'error').length;
   const counts = { endpoints: bad ? `<span class="count crit" title="${bad} offline">${bad}</span>` : '', users: IS_ADMIN && S.requests.length ? `<span class="count warn" title="${S.requests.length} registration requests">${S.requests.length}</span>` : '' };
@@ -895,7 +938,8 @@ function renderNav(route) {
   }).join('');
   $('#update-pill').hidden = !IS_ADMIN || !!S.update.schedule;
   const pg = $('#pg-btn'); pg.hidden = !CAN.lbPlayground; if (route === 'lb-playground') pg.setAttribute('aria-current', 'page'); else pg.removeAttribute('aria-current');
-  const me = IS_ADMIN ? { n: 'admin', r: 'Global admin' } : { n: 'hsato', r: 'Org admin · Northwind Health' };
+  const me = IS_ADMIN ? { n: 'admin', r: 'Global admin' } : { n: 'hsato', r: `${roleLabel(roleIn(ME, MY_ORG))} · ${orgById(MY_ORG).name}` };
+  renderContext();
   $('#user-name').textContent = me.n; $('#user-initial').textContent = me.n[0].toUpperCase(); $('#user-role').textContent = me.r;
 }
 
@@ -1537,6 +1581,9 @@ function renderOrgs(root, params) {
       ${IS_ADMIN ? `<label class="check"><input type="checkbox" id="show-arch" ${showArchived ? 'checked' : ''}>Show archived</label>` : ''}
       <div class="right">${IS_ADMIN ? `<button class="btn primary" type="button" data-new-org>${icon('plus')}New Organization</button>` : ''}</div>
     </div>
+    ${IS_ADMIN ? '' : `<section class="panel" style="margin-bottom:16px" aria-labelledby="my-orgs-h"><div class="panel-head"><h2 id="my-orgs-h">Your organizations</h2><span class="sub">${ME.ms.length} membership${ME.ms.length > 1 ? 's' : ''}</span></div>
+      <div class="table-wrap" style="margin-top:8px"><table class="t"><thead><tr><th scope="col">Organization</th><th scope="col">Your role</th><th scope="col"><span class="sr-only">Context</span></th></tr></thead>
+      <tbody>${ME.ms.map(m => { const o = orgById(m.org); return `<tr><th scope="row"><span class="org-cell">${orgSym(o)}<span style="font-weight:600">${esc(o.name)}</span></span></th><td>${roleBadge(m.role)}</td><td class="r">${o.id === MY_ORG ? `<span class="badge ok sm">${icon('check')}Current</span>` : `<a class="btn sm" href="${ctxHref(o.id)}">Switch to ${esc(o.name)}</a>`}</td></tr>`; }).join('')}</tbody></table></div></section>`}
     <section class="panel" aria-label="Organizations"><div class="table-wrap"><table class="t">
       <thead><tr><th scope="col">Organization</th><th scope="col">Pool</th><th scope="col">Running / limit</th><th scope="col" class="r">Members</th><th scope="col" class="r">Keys</th><th scope="col" class="r">Requests · month</th><th scope="col" class="r">Tokens · month</th><th scope="col">Queue limits</th></tr></thead>
       <tbody>${list.map(o => { const st = S.orgStats[o.id]; const ef = effective(o.id); return `<tr>
@@ -1574,11 +1621,11 @@ function openOrgDrawer(id) {
         <dt>Queue limits</dt><dd>${ef.wait} s wait (${ef.waitSrc === 'override' ? 'override' : 'global'}) · ${ef.ownCap} queued (${ef.capSrc === 'override' ? 'override' : 'global'})${IS_ADMIN ? ` · <a class="text-link" href="#settings/queue?org=${o.id}">Change</a>` : ''}</dd>
         <dt>Tokens · month</dt><dd class="mono">${compact.format(o.inTok)} in · ${compact.format(o.outTok)} out</dd>
       </dl></div>
-      <div><div class="section-title">Members · ${members.length}</div>${members.length ? `<ul class="mini-list">${members.slice(0, 6).map(u => `<li><span class="avatar" aria-hidden="true">${esc(u.name[0].toUpperCase())}</span><div class="grow"><b>${esc(u.name)}</b>${u.service ? ' <span class="tag">Service</span>' : ''}<div class="cell-sub sans">${esc(u.email || 'No email')}</div></div><span class="badge ${u.orgRole === 'admin' ? 'accent' : 'outline'} sm">${u.orgRole === 'admin' ? 'Org admin' : 'Member'}</span></li>`).join('')}</ul><a class="text-link" style="display:inline-block;margin-top:8px;font-size:13px" href="#users?org=${o.id}">View all members</a>` : '<p class="muted" style="font-size:13px">No members.</p>'}</div>
+      <div><div class="section-title">Members · ${members.length}</div>${members.length ? `<ul class="mini-list">${members.slice(0, 6).map(u => `<li><span class="avatar" aria-hidden="true">${esc(u.name[0].toUpperCase())}</span><div class="grow"><b>${esc(u.name)}</b>${u.service ? ' <span class="tag">Service</span>' : ''}<div class="cell-sub sans">${esc(u.email || 'No email')}</div></div>${roleBadge(roleIn(u, o.id))}</li>`).join('')}</ul><a class="text-link" style="display:inline-block;margin-top:8px;font-size:13px" href="#users?org=${o.id}">View all members</a>` : '<p class="muted" style="font-size:13px">No members.</p>'}</div>
       <div><div class="section-title">API keys · ${keys.length} active</div><a class="text-link" style="font-size:13px" href="#keys?org=${o.id}">View keys for ${esc(o.name)}</a></div>
     </div>
     ${IS_ADMIN ? `<div class="dlg-foot" style="justify-content:space-between;align-items:center">
-      ${o.status === 'active' ? `<div style="display:flex;align-items:center;gap:10px;min-width:0"><button class="btn text-crit" type="button" data-archive-org="${o.id}" ${members.length ? 'disabled aria-describedby="arch-why"' : ''}>${icon('archive')}Archive</button>${members.length ? `<span class="hint" id="arch-why">Move ${members.length} member${members.length > 1 ? 's' : ''} out first.</span>` : ''}</div>` : '<span></span>'}
+      ${o.status === 'active' ? `<div style="display:flex;align-items:center;gap:10px;min-width:0"><button class="btn text-crit" type="button" data-archive-org="${o.id}" ${members.length ? 'disabled aria-describedby="arch-why"' : ''}>${icon('archive')}Archive</button>${members.length ? `<span class="hint" id="arch-why">Remove ${members.length} member${members.length > 1 ? 's' : ''} first.</span>` : ''}</div>` : '<span></span>'}
       ${o.status === 'active' ? `<button class="btn primary" type="button" data-edit-org="${o.id}">${icon('edit')}Edit Organization</button>` : ''}
     </div>` : ''}`);
 }
@@ -1613,8 +1660,8 @@ function orgForm(o) {
 function renderUsers(root, params) {
   const orgF = IS_ADMIN ? (params.get('org') || '') : MY_ORG;
   const q = (params.get('q') || '').toLowerCase();
-  const list = S.users.filter(u => (!orgF || (orgF === 'none' ? !u.org : u.org === orgF)) && (!q || u.name.includes(q) || u.email.toLowerCase().includes(q)));
-  const unassigned = S.users.filter(u => !u.org && !u.sys).length;
+  const list = S.users.filter(u => (!orgF || (orgF === 'none' ? !u.ms.length : roleIn(u, orgF))) && (!q || u.name.includes(q) || u.email.toLowerCase().includes(q)));
+  const unassigned = S.users.filter(u => !u.ms.length && !u.sys).length;
   root.innerHTML = `
     ${IS_ADMIN && S.requests.length ? `<section class="panel" style="margin-bottom:16px" aria-labelledby="req-h"><div class="panel-head"><h2 id="req-h">Registration requests</h2><span class="sub">Approving assigns the account to an organization.</span></div>
       <div class="table-wrap" style="margin-top:8px"><table class="t"><thead><tr><th scope="col">Account</th><th scope="col">Note</th><th scope="col">Requested</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
@@ -1624,19 +1671,25 @@ function renderUsers(root, params) {
       <div class="search">${icon('search')}<label class="sr-only" for="u-q">Search users</label><input class="input" id="u-q" name="user_search" type="search" autocomplete="off" spellcheck="false" placeholder="Search name or email…" value="${esc(params.get('q') || '')}"></div>
       ${IS_ADMIN ? `<label class="sr-only" for="u-org">Organization</label><select class="select inline" id="u-org" name="user_org"><option value="">All organizations</option>${activeOrgs().map(o => `<option value="${o.id}" ${orgF === o.id ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}<option value="none" ${orgF === 'none' ? 'selected' : ''}>Unassigned</option></select>` : ''}
     </div>
-    <section class="panel" aria-label="Users"><div class="table-wrap">${list.length ? `<table class="t"><thead><tr><th scope="col">Account</th><th scope="col">Organization</th><th scope="col">Role</th><th scope="col">Last sign-in</th>${IS_ADMIN ? '<th scope="col"><span class="sr-only">Actions</span></th>' : ''}</tr></thead>
-      <tbody>${list.map(u => { const o = u.org && orgById(u.org); return `<tr>
+    <section class="panel" aria-label="Users"><div class="table-wrap">${list.length ? `<table class="t"><thead><tr><th scope="col">Account</th><th scope="col">${IS_ADMIN ? 'Organizations and roles' : 'Role'}</th><th scope="col">Last sign-in</th>${IS_ADMIN ? '<th scope="col"><span class="sr-only">Actions</span></th>' : ''}</tr></thead>
+      <tbody>${list.map(u => { return `<tr>
         <th scope="row"><span class="org-cell"><span class="avatar" aria-hidden="true">${esc(u.name[0].toUpperCase())}</span><span>${esc(u.name)}${u.service ? ' <span class="tag">Service</span>' : ''}<div class="cell-sub sans">${esc(u.email || 'No email')}</div></span></span></th>
-        <td>${o ? orgCell(o, IS_ADMIN || o.id === MY_ORG) : u.sys ? '<span class="muted">—</span>' : `<span class="badge warn">${icon('alert')}Unassigned</span>`}</td>
-        <td>${u.sys ? '<span class="badge info sm">Global admin</span>' : u.orgRole === 'admin' ? '<span class="badge accent sm">Org admin</span>' : u.org ? '<span class="badge outline sm">Member</span>' : '<span class="dim">—</span>'}</td>
+        <td>${IS_ADMIN ? membershipCell(u) : roleBadge(roleIn(u, MY_ORG))}</td>
         <td class="num" style="color:var(--text-2)">${shortAgo(u.last)}</td>
         ${IS_ADMIN ? `<td><div class="row-actions"><button class="btn sm ghost" type="button" data-edit-user="${u.id}" aria-label="Edit ${esc(u.name)}">${icon('edit')}Edit</button></div></td>` : ''}
       </tr>`; }).join('')}</tbody></table>
-      <div class="panel-foot"><span>${list.length} of ${IS_ADMIN ? S.users.length : list.length} accounts</span><span>${IS_ADMIN ? 'Global admins manage every organization and are not members of one.' : 'Only global admins can change membership or roles.'}</span></div>` : emptyMatch('accounts', 'u-clear')}</div></section>`;
+      <div class="panel-foot"><span>${list.length} of ${IS_ADMIN ? S.users.length : list.length} accounts</span><span>${IS_ADMIN ? 'An account can belong to several organizations, with a role in each.' : 'Only global admins can change membership or roles.'}</span></div>` : emptyMatch('accounts', 'u-clear')}</div></section>`;
   $('#u-q').addEventListener('input', e => { syncParams({ q: e.target.value }); rerenderKeepFocus('u-q'); });
   $('#u-org')?.addEventListener('change', e => { syncParams({ org: e.target.value }); route(true); });
   $('#u-clear')?.addEventListener('click', () => { syncParams({ q: null, org: null }); route(true); });
   $('[data-filter-unassigned]')?.addEventListener('click', () => { syncParams({ org: 'none' }); route(true); });
+}
+function membershipCell(u) {
+  const parts = [];
+  if (u.sys) parts.push('<span class="badge info sm">Global admin</span>');
+  u.ms.forEach(m => { const o = orgById(m.org); parts.push(`<span class="ms-row">${orgCell(o)}${roleBadge(m.role)}</span>`); });
+  if (!u.ms.length && !u.sys) parts.push(`<span class="badge warn">${icon('alert')}Unassigned</span>`);
+  return `<div class="ms-list">${parts.join('')}</div>`;
 }
 function rerenderKeepFocus(id) { const el = document.getElementById(id); const pos = el.selectionStart; route(true); const n = document.getElementById(id); n.focus(); n.setSelectionRange(pos, pos); }
 const orgOptions = (withNone) => [...(withNone ? [['', 'Unassigned']] : [['', 'Choose an organization…']]), ...activeOrgs().map(o => [o.id, o.name])];
@@ -1650,7 +1703,7 @@ function approveForm(r) {
     onSubmit: async (v) => {
       await sleep(600);
       S.requests = S.requests.filter(x => x !== r);
-      S.users.push({ id: 'u' + (++S.seq), name: r.name, email: r.email, org: v.org, orgRole: v.role, sys: false, status: 'active', last: Date.now() });
+      S.users.push({ id: 'u' + (++S.seq), name: r.name, email: r.email, ms: [{ org: v.org, role: v.role }], sys: false, status: 'active', last: Date.now() });
       logAudit('User', v.org, r.name, 'Registration', 'Pending', `${orgById(v.org).name} · ${v.role === 'admin' ? 'Org admin' : 'Member'}`);
       toast('ok', `${r.name} approved`, `Added to ${orgById(v.org).name}.`); route(true);
     },
@@ -1659,25 +1712,29 @@ function approveForm(r) {
 function userForm(u) {
   const admins = S.users.filter(x => x.sys).length;
   const lastAdmin = u.sys && admins === 1;
+  const orgs = S.orgs.filter(o => o.status === 'active' || roleIn(u, o.id));
   openForm({
-    title: `Edit ${u.name}`, desc: 'Moving an account revokes its keys in the old organization. Past usage stays with the organization it was recorded under.', submit: 'Save Account',
+    title: `Edit ${u.name}`, desc: 'Removing a membership revokes the account’s keys for that organization. Past usage stays with the organization it was recorded under.', submit: 'Save Account',
     fields: [
-      { name: 'org', label: 'Organization', type: 'select', options: orgOptions(true), value: u.org || '', hint: u.sys ? 'Global admins usually stay unassigned.' : 'Unassigned accounts cannot run inference.' },
-      { name: 'role', label: 'Role in organization', type: 'select', options: [['member', 'Member'], ['admin', 'Org admin']], value: u.orgRole || 'member' },
+      ...orgs.map((o, i) => ({ name: 'm_' + o.id, label: o.name, type: 'select', options: [['', 'Not a member'], ['member', 'Member'], ['admin', 'Org admin']], value: roleIn(u, o.id) || '', hint: i === orgs.length - 1 ? (u.sys ? 'Global admins can manage every organization without being a member.' : 'Accounts with no membership cannot run inference.') : '' })),
       { name: 'sys', label: 'Global admin', type: 'checkbox', value: u.sys, text: 'Can manage every organization, endpoint and setting', disabled: lastAdmin, hint: lastAdmin ? 'This is the last global admin and cannot be demoted.' : '' },
     ],
     onSubmit: async (v) => {
       await sleep(600);
-      const fromOrg = u.org ? orgById(u.org).name : 'Unassigned', toOrg = v.org ? orgById(v.org).name : 'Unassigned';
-      if ((u.org || '') !== v.org) {
-        const revoked = S.keys.filter(k => k.account === u.id && k.status === 'active' && k.org === u.org);
-        revoked.forEach(k => { k.status = 'revoked'; logAudit('API key', k.org, `${k.name} (${k.prefix}…)`, 'Status', 'Active', 'Revoked (account moved)'); });
-        logAudit('User', v.org || u.org, u.name, 'Organization', fromOrg, toOrg);
-      }
-      if ((u.orgRole || 'member') !== v.role && v.org) logAudit('User', v.org, u.name, 'Role', u.orgRole === 'admin' ? 'Org admin' : 'Member', v.role === 'admin' ? 'Org admin' : 'Member');
+      const changes = [];
+      orgs.forEach(o => {
+        const before = roleIn(u, o.id), after = v['m_' + o.id] || null;
+        if (before === after) return;
+        if (!after) {
+          S.keys.filter(k => k.account === u.id && k.status === 'active' && k.org === o.id).forEach(k => { k.status = 'revoked'; logAudit('API key', k.org, `${k.name} (${k.prefix}…)`, 'Status', 'Active', 'Revoked (membership removed)'); });
+        }
+        logAudit('User', o.id, u.name, `Membership · ${o.name}`, before ? roleLabel(before) : 'Not a member', after ? roleLabel(after) : 'Not a member');
+        changes.push(`${o.name}: ${after ? roleLabel(after) : 'removed'}`);
+      });
+      u.ms = orgs.filter(o => v['m_' + o.id]).map(o => ({ org: o.id, role: v['m_' + o.id] }));
       if (u.sys !== v.sys) logAudit('User', null, u.name, 'Global admin', u.sys ? 'Yes' : 'No', v.sys ? 'Yes' : 'No');
-      u.org = v.org || null; u.orgRole = v.org ? v.role : null; u.sys = v.sys;
-      toast('ok', `${u.name} saved`, (u.org ? `${toOrg} · ${u.orgRole === 'admin' ? 'Org admin' : 'Member'}` : 'Unassigned'));
+      u.sys = v.sys;
+      toast('ok', `${u.name} saved`, changes.length ? changes.join(' · ') : (u.ms.length ? `${u.ms.length} organization${u.ms.length > 1 ? 's' : ''}` : 'Unassigned'));
       route(true);
     },
   });
@@ -1710,23 +1767,23 @@ function renderKeys(root, params) {
   $('#k-inactive').addEventListener('change', e => { syncParams({ inactive: e.target.checked ? '1' : null }); route(true); });
 }
 function issueKeyForm() {
-  const accounts = S.users.filter(u => u.org);
+  const pairs = S.users.flatMap(u => u.ms.filter(m => orgById(m.org).status === 'active').map(m => [`${u.id}|${m.org}`, `${u.name} · ${orgById(m.org).name}`]));
   openForm({
     title: 'Issue API Key', desc: 'The key is shown once. Usage is attributed to the account and its organization.', submit: 'Issue Key',
     fields: [
       { name: 'name', label: 'Key name', placeholder: 'e.g. Support chatbot…', validate: v => v ? '' : 'Enter a name that says what the key is for.' },
-      { name: 'account', label: 'Used by', type: 'select', options: [['', 'Choose an account…'], ...accounts.map(u => [u.id, `${u.name} · ${orgById(u.org).name}`])], validate: v => v ? '' : 'Choose the account that will use this key.', hint: 'Only accounts in an organization can hold keys.' },
+      { name: 'account', label: 'Used by', type: 'select', options: [['', 'Choose an account and organization…'], ...pairs], validate: v => v ? '' : 'Choose the account that will use this key.', hint: 'Usage is attributed to the chosen organization. Only organizations the account belongs to are listed.' },
       { name: 'exp', label: 'Expires', type: 'select', options: [['90', 'In 90 days'], ['30', 'In 30 days'], ['365', 'In 1 year'], ['0', 'Never']] },
     ],
     onSubmit: async (v) => {
       await sleep(600);
-      const u = userById(v.account);
+      const [uid, keyOrg] = v.account.split('|'); const u = userById(uid);
       const prefix = 'sk_live_' + Math.random().toString(36).slice(2, 6);
       const secret = prefix + Math.random().toString(36).slice(2, 14) + Math.random().toString(36).slice(2, 14);
-      S.keys.unshift({ id: 'k' + (++S.seq), name: v.name, prefix, account: u.id, org: u.org, issuer: 'admin', created: Date.now(), expires: +v.exp ? Date.now() + +v.exp * D : null, last: null, status: 'active' });
-      logAudit('API key', u.org, `${v.name} (${prefix}…)`, 'Issued', '—', `${u.name} · ${orgById(u.org).name}`);
+      S.keys.unshift({ id: 'k' + (++S.seq), name: v.name, prefix, account: u.id, org: keyOrg, issuer: 'admin', created: Date.now(), expires: +v.exp ? Date.now() + +v.exp * D : null, last: null, status: 'active' });
+      logAudit('API key', keyOrg, `${v.name} (${prefix}…)`, 'Issued', '—', `${u.name} · ${orgById(keyOrg).name}`);
       route(true);
-      return { info: { title: 'Copy your new key', html: `<p style="font-size:13px;color:var(--text-2)">This is the only time the full key is shown. Store it in the application’s secret store.</p><div class="secret"><code id="secret-val" translate="no">${esc(secret)}</code><button class="btn sm" type="button" id="copy-secret">${icon('copy')}Copy</button></div><p class="hint">Issued for ${esc(u.name)} · ${esc(orgById(u.org).name)}.</p>`, done: 'Done' } };
+      return { info: { title: 'Copy your new key', html: `<p style="font-size:13px;color:var(--text-2)">This is the only time the full key is shown. Store it in the application’s secret store.</p><div class="secret"><code id="secret-val" translate="no">${esc(secret)}</code><button class="btn sm" type="button" id="copy-secret">${icon('copy')}Copy</button></div><p class="hint">Issued for ${esc(u.name)} · ${esc(orgById(keyOrg).name)}.</p>`, done: 'Done' } };
     },
   });
 }

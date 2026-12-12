@@ -4,7 +4,7 @@
 
 | 仕様ID | 状態 | 版 | コード基準 | 作成日 |
 | --- | --- | --- | --- | --- |
-| SPEC-93f145d3 | 下書き（as-is） | 1 | `b2b0dff7` | 2026-12-13 |
+| SPEC-93f145d3 | 下書き（as-is） | 2 | `b2b0dff7` | 2026-12-13 |
 
 ## 背景と範囲
 
@@ -62,7 +62,7 @@
 | ID | 観測できる制約・確認範囲 | 根拠 |
 | --- | --- | --- |
 | NFR-001 | 待機数と通知は単一プロセス内の共通状態。通知は待機者を一斉に起こす。待機処理の破棄時はカウンターを戻す。永続順序・FIFO・顧客別の公平性は保証されない。 | [manager.rs L42](../../llmlb/src/balancer/manager.rs#L42-L74)、[manager.rs L523](../../llmlb/src/balancer/manager.rs#L523-L546)、[manager.rs L610](../../llmlb/src/balancer/manager.rs#L610-L618) |
-| NFR-002 | 死活確認は起動時に並列、その後は逐次。全体の既定30秒は設定可能。ノード別の保存値から定期巡回を個別に刻む処理は確認できない。 | [bootstrap.rs L108](../../llmlb/src/bootstrap.rs#L108-L114)、[endpoint_checker.rs L96](../../llmlb/src/health/endpoint_checker.rs#L96-L148)、[endpoints.rs L656](../../llmlb/src/db/endpoints.rs#L656-L667) |
+| NFR-002 | 死活確認は起動時に並列、その後は逐次。全体の既定30秒は設定可能。ノード別の保存値から定期巡回を個別に刻む処理は確認できない。死活確認の履歴はUTCの確認時刻・成否・前後の状態等を保存し、30日より古い行を削除対象とする。推論要求の成功率とは母集団が異なる。 | [bootstrap.rs L108](../../llmlb/src/bootstrap.rs#L108-L114)、[endpoint_checker.rs L96](../../llmlb/src/health/endpoint_checker.rs#L96-L148)、[endpoints.rs L656](../../llmlb/src/db/endpoints.rs#L656-L667)、[確認結果の記録](../../llmlb/src/health/endpoint_checker.rs#L381-L393)、[履歴の取得と削除](../../llmlb/src/db/endpoints.rs#L566-L598) |
 | NFR-003 | 実行権の破棄は非同期実行環境が必要。再起動をまたぐ実行中件数の保存・復元を保証しない。 | [lease.rs L72](../../llmlb/src/balancer/lease.rs#L72-L99) |
 
 ## 成功基準

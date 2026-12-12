@@ -4,7 +4,7 @@
 
 | 仕様ID | 状態 | 版 | コード基準 | 作成日 |
 | --- | --- | --- | --- | --- |
-| SPEC-0287c2d1 | 下書き（as-is） | 1 | `b2b0dff7` | 2026-12-13 |
+| SPEC-0287c2d1 | 下書き（as-is） | 2 | `b2b0dff7` | 2026-12-13 |
 
 ## 背景と範囲
 
@@ -42,7 +42,7 @@ API利用者が、指定したモデルと入力に対してどの経路で応�
 | FR-007 | `/v1/responses` はモデル指定を検査し、単一の提供先を選ぶ。`/v1/messages` は対応するAnthropicクラウド指定を分岐し、それ以外はローカルでOpenAI形式への変換と応答の変換を行う。いずれもローカルで3候補を巡回しない。 | [responses.rs L98](../../llmlb/src/api/responses.rs#L98-L158)、[anthropic.rs L82](../../llmlb/src/api/anthropic.rs#L82-L122)、[anthropic.rs L313](../../llmlb/src/api/anthropic.rs#L313-L384) |
 | FR-008 | `/v1/images/generations`、`/v1/images/edits`、`/v1/images/variations` は画像生成APIとモデル、次にモデルと画像生成能力の一致を調べる。登録先が全て停止中なら別モデルへ流さない。未登録時には画像生成能力だけで候補を選ぶ分岐もある。 | [inference.rs L23](../../llmlb/src/api/router/inference.rs#L23-L30)、[images.rs L233](../../llmlb/src/api/images.rs#L233-L272)、[images.rs L409](../../llmlb/src/api/images.rs#L409-L424)、[images.rs L676](../../llmlb/src/api/images.rs#L676-L692) |
 | FR-009 | `/v1/audio/transcriptions` と `/v1/audio/speech` はそれぞれ文字起こし・音声合成能力を持つオンライン先の先頭を選ぶ。該当先がなければサービス利用不可となる。 | [audio.rs L169](../../llmlb/src/api/audio.rs#L169-L205)、[audio.rs L321](../../llmlb/src/api/audio.rs#L321-L330)、[audio.rs L446](../../llmlb/src/api/audio.rs#L446-L456) |
-| FR-010 | 推論履歴はキーID・トークン量を持ち得る。OpenAI系の試行ごとの保存、ストリーム2xx開始時の履歴作成、終端時の負荷・統計更新は別々に進む。本文中の一部データは置換されるが通常の文章は残る。 | [protocol.rs L63](../../llmlb/src/common/protocol.rs#L63-L103)、[proxy_post.rs L223](../../llmlb/src/api/openai/proxy_post.rs#L223-L230)、[proxy_post.rs L412](../../llmlb/src/api/openai/proxy_post.rs#L412-L449)、[proxy.rs L436](../../llmlb/src/api/proxy.rs#L436-L483)、[openai_util.rs L206](../../llmlb/src/api/openai_util.rs#L206-L248) |
+| FR-010 | 推論履歴はキーID・トークン量を持ち得る。OpenAI系の試行ごとの保存、ストリーム2xx開始時の履歴作成、終端時の負荷・統計更新は別々に進む。OpenAI系の履歴IDとUTC時刻は履歴行の生成時に付く。ストリームでは完走前にも記録され、接続先の日次統計にはサーバーの現地日付を使う。本文中の一部データは置換されるが通常の文章は残る。 | [protocol.rs L63](../../llmlb/src/common/protocol.rs#L63-L103)、[proxy_post.rs L223](../../llmlb/src/api/openai/proxy_post.rs#L223-L230)、[proxy_post.rs L412](../../llmlb/src/api/openai/proxy_post.rs#L412-L449)、[proxy.rs L436](../../llmlb/src/api/proxy.rs#L436-L483)、[openai_util.rs L206](../../llmlb/src/api/openai_util.rs#L206-L248)、[履歴行の生成](../../llmlb/src/common/protocol.rs#L387-L421)、[日次統計](../../llmlb/src/api/proxy.rs#L605-L624) |
 
 ## 受け入れ基準
 

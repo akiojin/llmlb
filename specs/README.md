@@ -6,6 +6,8 @@
 
 ファイルやディレクトリから探す場合は[コード → SPEC 対応表](#spec-map)と検査手順を参照。
 
+第2版は[再設計骨子との相互レビュー第1ラウンド](../docs/business-architecture/spec-review-round-1.md)で確認した現行挙動を補足した。初版 `36dbc520` と同じコードを対象に、仕様ID・受け入れ基準IDを維持した。骨子の `SPEC-TEN-001` 等は将来仕様の仮IDで、現行の実装済み機能には数えていない。
+
 全6件に、19件のユーザーシナリオ、65件の機能要件、67件の受け入れ基準、18件の非機能要件がある。受け入れ基準のチェック欄は再現確認用。コード上の根拠と既存テストへの参照を、個々の基準の実行済み判定とは区別する。
 
 | 仕様ID | タイトル | 受け入れ基準 | 関連する既存テストの例 |
@@ -47,7 +49,7 @@
 
 全14件。Q番号は仕様をまたいで一意とし、各仕様の要確認箇所と同じ判断を指す。現行挙動から決められない運用条件・契約・仕様の選択だけを列挙する。
 
-複数所属への変更は決定済みのため、未決定件数に含めない。既存の未帰属キーと過去の利用記録の移行は引き続き Q-06 で扱う。
+複数所属への変更は決定済みのため、未決定件数に含めない。組織情報を持たないアカウント、未帰属キー、過去の利用記録の移行は引き続き Q-06 で扱う。
 
 | ID | 担当仕様 | 未決定事項 |
 | --- | --- | --- |
@@ -56,7 +58,7 @@
 | Q-03 | [SPEC-93f145d3](SPEC-93f145d3/spec.md) | 同時接続と同時実行のどちらを何単位で制限し、再送やストリームをどう数えるか。 |
 | Q-04 | [SPEC-93f145d3](SPEC-93f145d3/spec.md) | 専有・共有の許可範囲、CCS優先と公平利用をどの容量に適用するか。 |
 | Q-05 | [SPEC-93f145d3](SPEC-93f145d3/spec.md) | ノードごとの実効容量と混雑の基準を何で測り、要求側の失敗とノード障害をどう分けるか。 |
-| Q-06 | [SPEC-30cb8020](SPEC-30cb8020/spec.md) | 既存の未帰属キーと過去の利用記録をどの時点でどう移行し、誰が管理するか。 |
+| Q-06 | [SPEC-30cb8020](SPEC-30cb8020/spec.md) | 組織情報を持たない現行アカウントとシステムロール、未帰属キー、過去の利用記録を、誰がいつどの根拠で移行するか。 |
 | Q-07 | [SPEC-30cb8020](SPEC-30cb8020/spec.md) | 失効情報を確認できない場合の扱いと、降格時に既存キーへ変更を反映する期限をどう定めるか。 |
 | Q-08 | [SPEC-30cb8020](SPEC-30cb8020/spec.md) | 再設定情報の本人への引渡し、既存ログの保護、管理者の本人確認に何を要求するか。 |
 | Q-09 | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | Viewerに許す履歴・ログ・統計の閲覧範囲と本文へのアクセスをどう定めるか。 |
@@ -86,6 +88,8 @@ node scripts/checks/check-spec-map.mjs llmlb/src/web/dashboard/src/pages
 ```
 
 [検証スクリプト](../scripts/checks/check-spec-map.mjs)は作業ツリーから未追跡ファイルを含めて次を列挙する。ディレクトリは配下のファイルで検査するため、新しい階層も既存の階層への追加も検出できる。
+
+この表が扱うIDは `SPEC-` と16進8桁。骨子の領域名と連番を使う案は検査対象外で、同じ表に書くと `INVALID_ROW` になる。将来仕様の割付と現行コードの有無は別に確認する。
 
 - `llmlb/src/` 以下の Rust、TypeScript・JavaScript（JSX、TSX、モジュール形式、型宣言を含む）、HTML、CSS。ソース内のテストも含める。依存物の `node_modules/` と生成済みの `llmlb/src/web/static/` を除く。
 - `llmlb/build.rs` と `llmlb/migrations/` 以下のSQL。別ツリーの統合・E2Eテスト、ベンチ用プログラム、画像、パッケージ定義は本体モジュールの集計外。既存テストの例は冒頭の仕様一覧を参照。
@@ -149,7 +153,7 @@ node scripts/checks/check-spec-map.mjs llmlb/src/web/dashboard/src/pages
 | `llmlb/src/api` | `anthropic.rs`、`audio.rs`、`images.rs`、`proxy.rs`、`responses.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-93f145d3](SPEC-93f145d3/spec.md) | 推論の転送・候補選択・待機経路の違い |
 | `llmlb/src/api` | `api_keys.rs`、`auth.rs`、`registration_requests.rs`、`users.rs` | [SPEC-30cb8020](SPEC-30cb8020/spec.md) | キー・セッション・登録申請・ユーザー管理 |
 | `llmlb/src/api` | `audit_log.rs` | [SPEC-f8f85227](SPEC-f8f85227/spec.md) | 監査の検索・統計・検証 |
-| `llmlb/src/api` | `benchmarks.rs` | 未仕様 | サーバー側のTPSベンチマークAPI |
+| `llmlb/src/api` | `benchmarks.rs` | 未仕様 | サーバー側で実推論を送るTPSベンチマーク。PlaygroundのLoad Testとは別経路 |
 | `llmlb/src/api` | `catalog.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。モデル追加時の検索。キャッシュ制御は未記載 |
 | `llmlb/src/api` | `cloud_models.rs`、`cloud_proxy.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md) | 一部。クラウドモデルの列挙と転送。プロバイダー別の詳細は未記載 |
 | `llmlb/src/api` | `dashboard.rs`、`dashboard_ws.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。監視データと更新。イベント契約全般は未記載 |
@@ -190,7 +194,7 @@ node scripts/checks/check-spec-map.mjs llmlb/src/web/dashboard/src/pages
 | `llmlb/src/registry` | `models.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。公開一覧のモデル情報。配布元の管理は未記載 |
 | `llmlb/src/registry/endpoints` | `tests.rs` | [SPEC-93f145d3](SPEC-93f145d3/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 関連。接続先のテスト |
 | `llmlb/src/registry/endpoints/tests` | `model_sync.rs`、`request_outcome.rs` | [SPEC-93f145d3](SPEC-93f145d3/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 関連。同期と推論結果のテスト |
-| `llmlb/src/health` | `endpoint_checker.rs`、`mod.rs` | [SPEC-93f145d3](SPEC-93f145d3/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。死活監視と復帰。巡回の詳細は未記載 |
+| `llmlb/src/health` | `endpoint_checker.rs`、`mod.rs` | [SPEC-93f145d3](SPEC-93f145d3/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。死活監視・復帰・観測履歴。24時間の表示用集計は含まない |
 | `llmlb/src/detection` | `detect.rs`、`engines.rs`、`llama_cpp.rs`、`lm_studio.rs`、`mod.rs`、`models_response.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。登録時の種別検出。エンジン別の判定規則は未記載 |
 | `llmlb/src/detection` | `ollama.rs`、`strata.rs`、`vllm.rs`、`xllm.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。登録時の種別検出。エンジン別の判定規則は未記載 |
 | `llmlb/src/sync` | `capabilities.rs`、`mod.rs`、`model_sync.rs`、`parser.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-93f145d3](SPEC-93f145d3/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。選択に使うモデル・能力と画面での同期 |

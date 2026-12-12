@@ -4,7 +4,7 @@
 
 | 仕様ID | 状態 | 版 | コード基準 | 作成日 |
 | --- | --- | --- | --- | --- |
-| SPEC-f8f85227 | 下書き（as-is） | 1 | `b2b0dff7` | 2026-12-13 |
+| SPEC-f8f85227 | 下書き（as-is） | 2 | `b2b0dff7` | 2026-12-13 |
 
 ## 背景と範囲
 
@@ -41,7 +41,7 @@
 | FR-007 | 通常は主DBだけを検索。include_archive=trueかつ利用可能な別DBがある場合に主DBと統合し、時刻順でページを切り出す。別DBが利用できない場合は主DBのみ。 | [audit_log.rs L151](../../llmlb/src/api/audit_log.rs#L151-L232) |
 | FR-008 | 同じAPI配下のGET stats は主DBの総数、直近24時間、メソッド別、主体別を返す。POST verify は主DBのバッチ鎖を検証。画面は進行中、検証済みバッチ数、整合しないバッチ、検証処理のエラーを区別する。 | [audit_log.rs L235](../../llmlb/src/api/audit_log.rs#L235-L272)、[HashChainStatus.tsx L11](../../llmlb/src/web/dashboard/src/components/audit/HashChainStatus.tsx#L11-L39)、[useAuditLogViewModel.ts L80](../../llmlb/src/web/dashboard/src/viewmodels/useAuditLogViewModel.ts#L80-L96) |
 | FR-009 | 通常の記録は非同期で、残件のある書込周期にまとめて保存。前回からバッチ周期を経過した場合に鎖を作る。送信側が閉じて未処理分が残る場合も保存とバッチ生成を試みる。移行行は通常の未割当分に含めない。 | [writer.rs L62](../../llmlb/src/audit/writer.rs#L62-L152)、[audit_log.rs L330](../../llmlb/src/db/audit_log.rs#L330-L337)、[019_audit_log.sql L73](../../llmlb/migrations/019_audit_log.sql#L73-L95) |
-| FR-010 | ハッシュの対象は時刻、メソッド、パス、状態、主体種別・IDとIP等。バッチは前のハッシュに連結する。全項目や未記録の操作を検証する機能ではない。バッチ0件でも整合判定は有効になり得る。 | [hash_chain.rs L33](../../llmlb/src/audit/hash_chain.rs#L33-L51)、[hash_chain.rs L75](../../llmlb/src/audit/hash_chain.rs#L75-L102)、[hash_chain.rs L145](../../llmlb/src/audit/hash_chain.rs#L145-L219) |
+| FR-010 | ハッシュの対象は時刻、メソッド、パス、状態、主体種別・IDとIP。詳細欄や管理変更の前後値を個別に検証しない。バッチは前のハッシュに連結する。全項目や未記録の操作を検証する機能ではない。バッチ0件でも整合判定は有効になり得る。 | [hash_chain.rs L33](../../llmlb/src/audit/hash_chain.rs#L33-L51)、[hash_chain.rs L75](../../llmlb/src/audit/hash_chain.rs#L75-L102)、[hash_chain.rs L145](../../llmlb/src/audit/hash_chain.rs#L145-L219) |
 | FR-011 | アーカイブ初期化成功時は、保持期間より古い完結バッチと該当する未割当行を別DBへ移す。バッチの時期は終了時刻で判定。主DBに残る鎖を再計算する。 | [bootstrap.rs L269](../../llmlb/src/bootstrap.rs#L269-L319)、[archive.rs L166](../../llmlb/src/db/audit_log/archive.rs#L166-L220)、[archive.rs L230](../../llmlb/src/db/audit_log/archive.rs#L230-L353) |
 
 ## 受け入れ基準

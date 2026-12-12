@@ -233,7 +233,7 @@ Queue by organization（#1011 の可観測性要件を満たす表）:
 | エンドポイント詳細ドロワーの `Open Playground` | Endpoint Playground | 全体管理者、かつエンドポイントが Online |
 | Models の行の `Try` | LB Playground（そのモデルを選択済み） | 利用できるロール、Ready、Chat 対応、かつ実行者の組織のプールで提供されている |
 | 共通ヘッダーの `Playground` | LB Playground | LB Playground を利用できるロール |
-| 負荷試験 | LB 経由 | 全体管理者のみ（モック対象外） |
+| 負荷試験 | LB 経由 | 全体管理者のみ。帰属先に選べるのは内部組織だけで、外部組織の枠を消費させない（SPEC 骨子 ALC-003/AC-05、O-18 の推奨案）。モック対象外 |
 
 **Endpoint Playground（接続先固定）**
 

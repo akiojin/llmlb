@@ -93,8 +93,9 @@ llmlb のダッシュボードを「エンドポイントの監視画面」か�
 | Administer | Audit Log | `#audit?cat=&q=` | 全変更の履歴、変更前後、ハッシュチェーン検証 |
 | Administer | Settings | `#settings/queue`、`#settings/updates` | キュー設定、更新 |
 
-Requests、Usage（トークン統計・クライアント別）、System（ログ）、Notifications、Playground は
+Requests、Usage（トークン統計・クライアント別）、System（ログ）、Notifications は
 既存機能をそのまま移す画面で、本モックには置いていない（押しても遷移先がない項目を作らないため）。
+Playground はナビ項目にせず、対象から開く画面としてモックに含める（§5.4）。
 配置は Requests / Usage を Operate、System を Administer、Notifications を Settings の一節とする。
 
 ### 4.2 ロール別の出し分け
@@ -109,6 +110,8 @@ Requests、Usage（トークン統計・クライアント別）、System（ロ�
 | API Keys | 全キー、発行・失効 | 自組織のキー、閲覧のみ | 自分のキー |
 | Audit Log | 全件 | 表示しない（設定画面の履歴は自組織分のみ） | 表示しない |
 | Settings | 編集可 | Request queue を読み取り専用、Updates は表示しない | 表示しない |
+| Endpoint Playground | 利用可 | 導線を出さない（直接 URL は Overview へ戻す） | 導線を出さない |
+| LB Playground | 利用可。組織を選んで実行、ルーティング候補まで表示 | 自組織に固定。振り分け先の名前と待機ヘッダーのみ表示 | 未定義（モックにメンバーロールなし。§5.4） |
 
 - 許可されない画面はナビに出さず、直接 URL を開いても Overview へ戻す。
 - 権限がない操作は無効ボタンで見せず、出さない（例: 組織管理者に `Add Endpoint` を出さない）。
@@ -125,6 +128,10 @@ Organizations ─ 行 ─▶ 組織詳細 ─ Change ─▶ Settings › Request
                               ─ View all members / View keys ─▶ Users?org= / API Keys?org=
 Endpoints ─ 行 ─▶ 詳細 ─ モデル名 ─▶ Models?q=（該当行を展開）
 Models ─ 展開行のエンドポイント名 ─▶ 詳細ドロワー
+       ─ Try（Ready かつ Chat 対応）─▶ LB Playground?model=<id>
+Endpoints ─ 詳細 ─ Open Playground（Online のとき）─▶ Endpoint Playground（#playground/<id>）
+共通ヘッダー ─ Playground ─▶ LB Playground
+Endpoint Playground ─ Endpoint details ─▶ 詳細ドロワー
 Settings › Recent changes ─ Open Audit Log ─▶ Audit Log?cat=Queue
 ```
 
@@ -211,13 +218,41 @@ Queue by organization（#1011 の可観測性要件を満たす表）:
 
 ### 5.4 Playground の置き場
 
-独立したナビ項目にはせず、対象から起動する（Codex 案の起動条件を採用）。
+現行製品の Endpoint Playground と LoadBalancer Playground は再設計でも両方を残す（Codex 案の機能処遇）。
+独立したナビ項目にはせず、対象から起動する。URL は現行と同じ `#playground/<id>` と `#lb-playground?model=` を保つ。
 
-| 起動元 | 種類 | 条件 |
-|-------|------|------|
-| Models の行操作 | LB 経由（`#lb-playground?model=`） | Availability が Ready のときだけ |
-| エンドポイント詳細 | 接続先直指定（`#playground/<id>`） | Online のときだけ |
-| 負荷試験 | LB 経由 | 全体管理者のみ |
+| 起動元 | 開く画面 | 表示条件 |
+|-------|---------|---------|
+| エンドポイント詳細ドロワーの `Open Playground` | Endpoint Playground | 全体管理者、かつエンドポイントが Online |
+| Models の行の `Try` | LB Playground（そのモデルを選択済み） | 利用できるロール、Ready、Chat 対応、かつ実行者の組織のプールで提供されている |
+| 共通ヘッダーの `Playground` | LB Playground | LB Playground を利用できるロール |
+| 負荷試験 | LB 経由 | 全体管理者のみ（モック対象外） |
+
+**Endpoint Playground（接続先固定）**
+
+- 画面上部の Target endpoint 帯に名前・URL・状態・Runtime・プールと `Fixed endpoint · no load balancing` を常に出し、
+  送信先が固定されていることを画面だけで分かるようにする。送信先を変える操作は置かない。
+- モデルの選択肢はそのエンドポイントが報告する Chat 対応モデルだけ。右列に実行中件数 / スロット、出力 TPS、直近の応答を出す。
+- Online でないエンドポイントや存在しない ID を直接開いた場合は、送信欄を出さずに状態と Endpoints への導線を出す。
+
+**LB Playground（ロードバランサー経由）**
+
+- Target 帯に `Load balanced`、実行する組織、組織のプール（専有 / 共有と Online 台数）を出す。
+- 全体管理者は Organization を選んで実行する。選んだ組織のプールの中で振り分け、その組織の同時実行枠を消費する
+  （運用者の検証用推論をどの枠で数えるかは SPEC 骨子の O-18 で未決定。モックは「選んだ組織」で表した）。組織管理者は自組織に固定。
+- 応答ごとに振り分け先（`via <endpoint>`）、待機時間、所要時間、TTFT、出力トークン数、tok/s を出す。
+- 右列の Routing に直近の振り分け先、即時 / 待機（待機ミリ秒）、`x-queue-status` と `x-queue-wait-ms` を出し、
+  Recent requests にこのセッションの振り分け履歴を残す。
+- 全体管理者だけに候補一覧（実行中 / スロット、TPS、スコア、選ばれた先）を出す。スコアは現行の TPS ÷ (実行中 + 1)。
+  選択方式は SPEC 骨子の O-01 で未決定のため、方式が決まれば列を差し替える。
+- 組織管理者には振り分け先の名前だけを出し、URL・候補・スコアは出さない（基盤情報の開示範囲は U-01 で未決定）。
+- 対応するエンドポイントが無い場合は、混雑とは区別した正規のエラー（503 `no_capable_nodes`）を応答欄に出す。
+
+**共通**
+
+- 送信は Ctrl + Enter でもでき、生成中は Send が Stop に替わる。Max output tokens は 1〜32,768 を検証する。
+- 画面の出し分けは補助で、実際の可否はサーバーの認可で決める（SPEC 骨子 UI-001 の範囲外）。
+- メンバーロールの Playground 可否はモックに当該ロールが無いため未定義。SPEC-UI-001 で決める。
 
 ## 6. 画面別の設計（テナント管理・設定）
 
@@ -452,7 +487,7 @@ Codex 案の Instrument Sans / Geist はモックで読み込まれず比較で�
 | URL | 表示 |
 |-----|------|
 | `index.html` | 全体管理者。8 画面 |
-| `index.html?role=org-admin` | 組織管理者（Northwind Health の hsato）。6 画面、閲覧のみ |
+| `index.html?role=org-admin` | 組織管理者（Northwind Health の hsato）。6 画面と LB Playground。Endpoint Playground の導線は出ない |
 | `index.html?scenario=empty` | エンドポイント未登録の空状態 |
 | `index.html?scenario=stale` | ライブ更新が遅延した状態（Retry で復帰） |
 | `#settings/queue?org=harbor` | 該当組織の上書き行を強調 |
@@ -463,7 +498,9 @@ Codex 案の Instrument Sans / Geist はモックで読み込まれず比較で�
 - 共通: テーマ切替、ライブ更新の一時停止と再開、遅延からの Retry、ドロワーと確認ダイアログ
 - Overview: チャートの窓切替とホバー、要対応からの遷移
 - Endpoints: 検索・状態・Runtime の絞り込み、並べ替え、追加（検証 → Pending → Online）、接続テスト、同期、削除
-- Models: 検索・Availability・API の絞り込み、行の展開
+- Models: 検索・Availability・API の絞り込み、行の展開、Try から LB Playground へ
+- Endpoint Playground（`#playground/ep1`）: モデル・システムプロンプト・温度・最大トークンの指定、送信と逐次表示、停止、消去。Offline の `#playground/ep7` は送信不可の状態表示
+- LB Playground（`#lb-playground?model=qwen3-32b`）: 組織の切替、振り分け先と候補・待機ヘッダーの表示、セッション内の振り分け履歴
 - Organizations: 作成・編集（検証付き）、アーカイブ（メンバー残存時は不可）、アーカイブ済みの表示
 - Users: 登録申請の承認・却下、所属とロールの変更（キー失効、最後の全体管理者の保護）
 - API Keys: 発行（1 度だけの全文表示とコピー）、失効、組織・状態の絞り込み

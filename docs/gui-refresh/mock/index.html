@@ -437,6 +437,58 @@ table.t .sub-table th { font: 600 10px/1 var(--font-cond); letter-spacing: .06em
 @media (prefers-reduced-motion: no-preference) { .toast { animation: popin .18s var(--ease); } }
 body[data-stale="true"] [data-live] { opacity: .55; }
 
+/* playground */
+.pg-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 14px 16px; margin-bottom: 16px; }
+.pg-head .target { min-width: 0; display: grid; gap: 4px; }
+.pg-head .target-name { display: flex; align-items: center; gap: 8px; font: 600 16px/1.2 var(--font-sans); }
+.pg-head .target-name svg { width: 16px; height: 16px; color: var(--accent); flex: none; }
+.pg-head .badges { display: flex; gap: 6px; flex-wrap: wrap; }
+.pg-head .right { margin-left: auto; display: flex; gap: 8px; }
+.pg-grid { display: grid; grid-template-columns: 272px minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
+.pg-settings .panel-body { display: grid; gap: 14px; }
+.textarea { width: 100%; min-height: 76px; padding: 8px 10px; border-radius: var(--r-md); border: 1px solid var(--line-2); background: var(--panel-2); color: var(--text); font: 400 13px/1.5 var(--font-sans); resize: vertical; transition: border-color .12s var(--ease), box-shadow .12s var(--ease); }
+.textarea::placeholder { color: var(--muted); opacity: 1; }
+.textarea:hover { border-color: var(--muted); }
+.textarea:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.range-row { display: grid; grid-template-columns: minmax(0, 1fr) 44px; gap: 10px; align-items: center; }
+.range-row input[type=range] { width: 100%; accent-color: var(--accent); }
+.range-row output { font: 500 12px var(--font-mono); text-align: right; }
+.pg-chat { display: flex; flex-direction: column; min-height: 560px; }
+.pg-chat .panel-head { padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.transcript { flex: 1; overflow-y: auto; max-height: 62vh; padding: 16px; display: grid; gap: 14px; align-content: start; }
+.msg { display: grid; gap: 6px; max-width: 86%; }
+.msg.user { justify-self: end; }
+.msg .who { font: 600 11px/1 var(--font-cond); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.msg.user .who { text-align: right; }
+.msg .bubble { padding: 10px 12px; border-radius: var(--r-lg); background: var(--panel-2); border: 1px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13.5px; line-height: 1.55; }
+.msg.user .bubble { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
+.msg.err .bubble { background: var(--crit-soft); border-color: transparent; font-family: var(--font-mono); font-size: 12px; }
+.msg .meta { display: flex; gap: 6px 10px; flex-wrap: wrap; align-items: center; font: 400 11.5px var(--font-mono); color: var(--muted); }
+.msg .meta b { color: var(--text-2); font-weight: 500; }
+.caret { display: inline-block; width: 7px; height: 14px; margin-left: 2px; vertical-align: -2px; background: var(--accent); }
+@media (prefers-reduced-motion: no-preference) { .caret { animation: blink 1s steps(2) infinite; } }
+@keyframes blink { 50% { opacity: 0; } }
+.composer { border-top: 1px solid var(--line); padding: 12px 16px; display: grid; gap: 8px; }
+.composer .row { display: flex; gap: 8px; align-items: center; }
+.composer .row .hint { margin-right: auto; }
+.pg-side { display: grid; gap: 16px; }
+.route-pick { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--r-md); background: var(--panel-2); border: 1px solid var(--line); }
+.route-pick svg { width: 16px; height: 16px; color: var(--accent); flex: none; }
+.cand { width: 100%; border-collapse: collapse; font-size: 12px; }
+.cand th { white-space: nowrap; text-align: left; font: 600 11px/1 var(--font-cond); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); padding: 0 6px 8px; }
+.cand td { padding: 7px 6px; border-top: 1px solid var(--line); }
+.cand .r { text-align: right; }
+.cand tr[aria-current="true"] td { background: var(--accent-soft); }
+.cand tr[aria-current="true"] td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
+.hdrs { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; font: 400 12px var(--font-mono); margin: 0; }
+.hdrs dt { color: var(--muted); } .hdrs dd { margin: 0; overflow-wrap: anywhere; }
+.rlog { list-style: none; margin: 0; padding: 0; display: grid; }
+.rlog li { display: grid; grid-template-columns: 62px minmax(0, 1fr) auto; gap: 8px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 12px; align-items: baseline; }
+.rlog li:first-child { border-top: 0; }
+.rlog .t { font-family: var(--font-mono); color: var(--muted); }
+.rlog .ep { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rlog .d { font-family: var(--font-mono); color: var(--text-2); }
+
 /* ───────────────────────── Responsive ───────────────────────── */
 @media (max-width: 1280px) {
   .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -444,6 +496,8 @@ body[data-stale="true"] [data-live] { opacity: .55; }
   .kpi:nth-child(-n+3) { border-bottom: 1px solid var(--line); }
   .grid-ov { grid-template-columns: 1fr; }
   .grid-ov > .stack:last-child { order: -1; }
+  .pg-grid { grid-template-columns: 260px minmax(0, 1fr); }
+  .pg-side { grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
 }
 @media (max-width: 900px) {
   .app { grid-template-columns: 1fr; }
@@ -467,6 +521,10 @@ body[data-stale="true"] [data-live] { opacity: .55; }
   .kpi { border-right: 0; border-bottom: 1px solid var(--line); }
   .kpi:nth-child(odd) { border-right: 1px solid var(--line); }
   .kpi .spark { display: none; }
+  .pg-grid, .pg-side { grid-template-columns: 1fr; }
+  .pg-chat { min-height: 0; }
+  .msg { max-width: 100%; }
+  .pg-head .right { margin-left: 0; }
   .stat-row { grid-template-columns: repeat(2, minmax(0,1fr)); }
   .stat-row > div:nth-child(2) { border-right: 0; }
   .stat-row > div:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
@@ -516,6 +574,11 @@ body[data-stale="true"] [data-live] { opacity: .55; }
     <symbol id="i-retry" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></symbol>
     <symbol id="i-edit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4Z"/><path d="m14 6 4 4"/></symbol>
     <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4V5Z"/><path d="M8 9h8M8 12h5"/></symbol>
+    <symbol id="i-route" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="19" cy="18" r="2"/><path d="M7 12h4l6-6M11 12l6 6"/></symbol>
+    <symbol id="i-target" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12 20 4l-6 16-3-7-7-1Z"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
     <symbol id="i-archive" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4"/></symbol>
   </defs>
 </svg>
@@ -545,6 +608,7 @@ body[data-stale="true"] [data-live] { opacity: .55; }
     <header class="topbar">
       <div><div class="crumb" id="crumb">Operate</div><h1 id="page-title">Overview</h1></div>
       <div class="spacer"></div>
+      <a class="btn sm" id="pg-btn" href="#lb-playground" hidden><svg aria-hidden="true"><use href="#i-chat"/></svg>Playground</a>
       <span class="live" id="live" data-state="live" role="status"><span class="dot" aria-hidden="true"></span><span id="live-text">Live</span></span>
       <button class="btn sm" id="retry-btn" type="button" hidden><svg aria-hidden="true"><use href="#i-retry"/></svg>Retry</button>
       <button class="btn sm" id="pause-btn" type="button" aria-pressed="false"><svg aria-hidden="true"><use href="#i-pause"/></svg><span>Pause</span></button>
@@ -766,7 +830,16 @@ const NAV = [
     { route: 'settings', label: 'Settings', icon: 'settings' },
   ] },
 ];
-const ROUTES = NAV.flatMap(g => g.items.map(i => ({ ...i, group: g.group }))).filter(i => IS_ADMIN || !i.admin);
+/* Permissions for entry points. A role without the permission never sees the entry point (hidden, not disabled),
+   and a direct URL falls back to Overview through ROUTES. */
+const CAN = { endpointPlayground: IS_ADMIN, lbPlayground: true, routingDetail: IS_ADMIN };
+/* Routes opened from a target, not from the sidebar. `parent` keeps the sidebar highlight. */
+const EXTRA_ROUTES = [
+  { route: 'playground', label: 'Endpoint Playground', group: 'Operate', parent: 'endpoints', admin: true },
+  { route: 'lb-playground', label: 'Playground', group: 'Operate', parent: 'models', perm: 'lbPlayground' },
+];
+const ROUTES = [...NAV.flatMap(g => g.items.map(i => ({ ...i, group: g.group }))), ...EXTRA_ROUTES]
+  .filter(i => (IS_ADMIN || !i.admin) && (!i.perm || CAN[i.perm]));
 const routeLabel = (r) => (!IS_ADMIN && r.labelOrg) || r.label;
 
 function parseHash() {
@@ -821,6 +894,7 @@ function renderNav(route) {
     return `<div class="nav-label">${g.group}</div><ul class="nav">${items.map(i => `<li><a href="#${i.route}" ${i.route === route ? 'aria-current="page"' : ''}>${icon(i.icon)}${routeLabel(i)}${counts[i.route] || ''}</a></li>`).join('')}</ul>`;
   }).join('');
   $('#update-pill').hidden = !IS_ADMIN || !!S.update.schedule;
+  const pg = $('#pg-btn'); pg.hidden = !CAN.lbPlayground; if (route === 'lb-playground') pg.setAttribute('aria-current', 'page'); else pg.removeAttribute('aria-current');
   const me = IS_ADMIN ? { n: 'admin', r: 'Global admin' } : { n: 'hsato', r: 'Org admin · Northwind Health' };
   $('#user-name').textContent = me.n; $('#user-initial').textContent = me.n[0].toUpperCase(); $('#user-role').textContent = me.r;
 }
@@ -1164,7 +1238,7 @@ function openEpDrawer(id) {
     </div>
     <div class="dlg-foot" style="justify-content:space-between">
       <button class="btn text-crit" type="button" data-delete-ep="${e.id}">${icon('trash')}Delete</button>
-      <div style="display:flex;gap:8px"><button class="btn" type="button" data-sync-ep="${e.id}" ${e.status !== 'online' ? 'disabled' : ''}>${icon('sync')}Sync Models</button><button class="btn primary" type="button" data-test-ep="${e.id}">${icon('plug')}Test Connection</button></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">${CAN.endpointPlayground && e.status === 'online' ? `<a class="btn" href="#playground/${e.id}">${icon('chat')}Open Playground</a>` : ''}<button class="btn" type="button" data-sync-ep="${e.id}" ${e.status !== 'online' ? 'disabled' : ''}>${icon('sync')}Sync Models</button><button class="btn primary" type="button" data-test-ep="${e.id}">${icon('plug')}Test Connection</button></div>
     </div>`);
 }
 function addEndpoint() {
@@ -1223,7 +1297,7 @@ function drawModels() {
   if (!rows.length) { wrap.innerHTML = emptyMatch('models', 'm-clear'); $('#m-clear').addEventListener('click', () => { syncParams({ q: null, cap: null, avail: null }); route(true); }); return; }
   if (q && rows.length === 1) expanded.add(rows[0].id);
   const sid = (id) => 'sub-' + id.replace(/[^a-z0-9]/gi, '_');
-  wrap.innerHTML = `<table class="t"><thead><tr><th scope="col" style="width:34px"><span class="sr-only">Expand</span></th><th scope="col">Model</th><th scope="col">Availability</th><th scope="col">APIs</th><th scope="col">Online / total</th><th scope="col" class="r">Context</th><th scope="col" class="r">Avg TPS</th><th scope="col" class="r">Requests · 24 h</th></tr></thead>
+  wrap.innerHTML = `<table class="t"><thead><tr><th scope="col" style="width:34px"><span class="sr-only">Expand</span></th><th scope="col">Model</th><th scope="col">Availability</th><th scope="col">APIs</th><th scope="col">Online / total</th><th scope="col" class="r">Context</th><th scope="col" class="r">Avg TPS</th><th scope="col" class="r">Requests · 24 h</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
     <tbody>${rows.map(m => {
       const eps = modelEndpoints(m.id), on = eps.filter(e => e.status === 'online'), a = availability(m), open = expanded.has(m.id);
       return `<tr>
@@ -1234,8 +1308,8 @@ function drawModels() {
         <td style="white-space:nowrap"><span class="ep-dots" aria-hidden="true">${eps.map(e => `<i class="${e.status === 'online' ? '' : e.status === 'pending' ? 'pend' : 'off'}"></i>`).join('')}</span><span class="num" style="font-size:12px">${on.length} / ${eps.length}</span></td>
         <td class="r num">${m.ctx ? compact.format(m.ctx) : '<span class="dim">—</span>'}</td>
         <td class="r num">${m.tps ? nf1.format(m.tps) : '<span class="dim">—</span>'}</td>
-        <td class="r num">${nf0.format(m.req24)}</td></tr>
-      <tr class="sub-row" id="${sid(m.id)}" ${open ? '' : 'hidden'}><td colspan="8"><table class="sub-table"><thead><tr><th scope="col">Endpoint</th><th scope="col">Status</th><th scope="col">Pool</th><th scope="col">Output TPS</th><th scope="col">Probe</th></tr></thead>
+        <td class="r num">${nf0.format(m.req24)}</td><td class="r">${CAN.lbPlayground && pgModels(MY_SCOPE()).includes(m.id) ? `<a class="btn sm" href="#lb-playground?model=${encodeURIComponent(m.id)}" aria-label="Open ${esc(m.id)} in Playground">${icon('chat')}Try</a>` : ''}</td></tr>
+      <tr class="sub-row" id="${sid(m.id)}" ${open ? '' : 'hidden'}><td colspan="9"><table class="sub-table"><thead><tr><th scope="col">Endpoint</th><th scope="col">Status</th><th scope="col">Pool</th><th scope="col">Output TPS</th><th scope="col">Probe</th></tr></thead>
         <tbody>${eps.length ? eps.map(e => `<tr><td>${IS_ADMIN ? `<button class="link-btn" type="button" data-open-ep="${e.id}">${esc(e.name)}</button>` : `<b>${esc(e.name)}</b>`} <span class="muted mono">${esc(e.url)}</span></td><td>${statusBadge(e)}</td><td>${e.pool ? esc(orgById(e.pool).name) : 'Shared'}</td><td class="num">${e.status === 'online' && !e.noTps ? nf1.format(e.tps) : '—'}</td><td class="num">${e.probe != null ? e.probe + ' ms' : '—'}</td></tr>`).join('') : `<tr><td colspan="5" class="muted">No endpoint reports this model.</td></tr>`}</tbody></table></td></tr>`;
     }).join('')}</tbody></table>
     <div class="panel-foot"><span>${rows.length} of ${MODELS.length} models</span><span>Online / total counts offline endpoints too.</span></div>`;
@@ -1244,6 +1318,212 @@ function drawModels() {
     b.setAttribute('aria-expanded', String(open)); b.setAttribute('aria-label', `${open ? 'Hide' : 'Show'} endpoints for ${id}`);
     document.getElementById(b.getAttribute('aria-controls')).hidden = !open;
   }));
+}
+
+/* ═════════════ Playground ═════════════ */
+const PG = { key: null, msgs: [], log: [], last: null, busy: false, stop: false, model: null, org: 'internal', system: '', temp: 0.7, max: 1024, stream: true };
+const REPLIES = [
+  'A load balancer spreads incoming requests across several servers so that no single one becomes a bottleneck. It also stops sending traffic to servers that fail their health checks, which keeps the service available when one of them goes down.',
+  'Here is a short checklist before rolling out a new model version:\n\n1. Run the evaluation set against the new version and compare it with the current one.\n2. Serve it from one endpoint first and watch latency and error rates.\n3. Keep the previous version available so you can switch back quickly.',
+  'Tokens per second measures how fast a model generates output. A higher value means shorter waits for long answers, but it drops as more requests share the same GPU, so it is worth checking under realistic load.',
+];
+const chatCapable = (id) => MODELS.find(m => m.id === id)?.caps.includes('Chat');
+/* Organization whose pool scopes the load-balanced Playground. Global admins pick one; org admins are fixed to their own. */
+const MY_SCOPE = () => IS_ADMIN ? PG.org : MY_ORG;
+function poolEndpoints(orgId) {
+  const o = orgById(orgId);
+  return S.endpoints.filter(e => o?.poolEps ? o.poolEps.includes(e.id) : !e.pool);
+}
+function pgModels(orgId) {
+  const eps = poolEndpoints(orgId).filter(e => e.status === 'online');
+  return MODELS.filter(m => chatCapable(m.id) && availability(m) === 'ready' && eps.some(e => e.models.includes(m.id))).map(m => m.id);
+}
+function pgCandidates(orgId, model) {
+  return poolEndpoints(orgId).filter(e => e.status === 'online' && e.models.includes(model))
+    .map(e => ({ id: e.id, name: e.name, inflight: e.inflight, slots: e.slots, tps: e.noTps ? 0 : e.tps, score: e.noTps || e.tps <= 0 ? 0 : e.tps / (e.inflight + 1) }))
+    .sort((a, b) => b.score - a.score);
+}
+function pgResetFor(key) { if (PG.key !== key) { PG.key = key; PG.msgs = []; PG.log = []; PG.last = null; PG.model = null; } }
+
+function pgSettingsPanel(models, { orgSelect }) {
+  return `<section class="panel pg-settings" aria-labelledby="pg-set-h"><div class="panel-head"><h2 id="pg-set-h">Request</h2></div><div class="panel-body">
+    ${orgSelect ? `<div class="field"><label for="pg-org">Organization</label><select class="select" id="pg-org" name="pg_org">${S.orgs.filter(o => o.status === 'active').map(o => `<option value="${o.id}" ${o.id === PG.org ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select><span class="hint">Routes within this organization's pool and counts toward its concurrency limit.</span></div>` : ''}
+    <div class="field"><label for="pg-model">Model</label><select class="select mono" id="pg-model" name="pg_model" ${models.length ? '' : 'disabled'}>${models.length ? models.map(id => `<option value="${esc(id)}" ${id === PG.model ? 'selected' : ''}>${esc(id)}</option>`).join('') : '<option>No chat models</option>'}</select></div>
+    <div class="field"><label for="pg-system">System prompt <span class="muted" style="font-weight:400">(optional)</span></label><textarea class="textarea" id="pg-system" name="pg_system" rows="3" placeholder="You are a helpful assistant.">${esc(PG.system)}</textarea></div>
+    <div class="field"><label for="pg-temp">Temperature</label><div class="range-row"><input type="range" id="pg-temp" name="pg_temp" min="0" max="2" step="0.1" value="${PG.temp}"><output for="pg-temp" id="pg-temp-v">${PG.temp.toFixed(1)}</output></div></div>
+    <div class="field"><label for="pg-max">Max output tokens</label><input class="input mono" id="pg-max" name="pg_max" type="text" inputmode="numeric" autocomplete="off" value="${PG.max}"></div>
+    <label class="check"><input type="checkbox" id="pg-stream" name="pg_stream" ${PG.stream ? 'checked' : ''}>Stream response</label>
+  </div></section>`;
+}
+function pgChatPanel(model, disabled) {
+  return `<section class="panel pg-chat" aria-labelledby="pg-chat-h">
+    <div class="panel-head"><h2 id="pg-chat-h">Chat</h2><span class="sub mono" translate="no">POST /v1/chat/completions</span><div class="right"><button class="btn ghost sm" type="button" id="pg-clear">${icon('trash')}Clear</button></div></div>
+    <div class="transcript" id="pg-transcript" aria-live="polite"></div>
+    <form class="composer" id="pg-form" novalidate>
+      <label class="sr-only" for="pg-input">Message</label>
+      <textarea class="textarea" id="pg-input" name="pg_input" rows="3" placeholder="${disabled ? 'No model available' : `Message ${esc(model || '')}…`}" ${disabled ? 'disabled' : ''}></textarea>
+      <div class="row"><span class="hint">Ctrl + Enter to send</span><button class="btn" type="button" id="pg-stop" hidden>${icon('stop')}Stop</button><button class="btn primary" type="submit" id="pg-send" ${disabled ? 'disabled' : ''}>${icon('send')}Send</button></div>
+    </form>
+  </section>`;
+}
+function drawTranscript() {
+  const el = $('#pg-transcript'); if (!el) return;
+  if (!PG.msgs.length) { el.innerHTML = `<div class="empty" style="padding:48px 16px">${icon('chat', 'big')}<h3>No messages yet</h3><p>Send a message to see the response here.</p></div>`; return; }
+  el.innerHTML = PG.msgs.map(m => {
+    if (m.role === 'user') return `<div class="msg user"><div class="who">You</div><div class="bubble">${esc(m.text)}</div></div>`;
+    const meta = m.meta;
+    const metaHtml = m.pending ? `<div class="meta">${m.queued ? `<span class="badge warn sm">Queued</span>` : ''}${m.via ? `<span>via <b>${esc(m.via)}</b></span>` : ''}<span>${m.text ? 'Generating…' : m.queued ? 'Waiting for a free endpoint…' : 'Waiting for first token…'}</span></div>`
+      : meta ? `<div class="meta">${meta.status !== 200 ? `<span class="badge crit sm">${meta.status}</span>` : ''}${m.via ? `<span>via <b>${esc(m.via)}</b></span>` : ''}${meta.queueMs ? `<span>queued <b>${nf0.format(meta.queueMs)} ms</b></span>` : ''}${meta.status === 200 ? `<span><b>${nf1.format(meta.ms / 1000)} s</b></span>${meta.ttft != null ? `<span>TTFT <b>${nf0.format(meta.ttft)} ms</b></span><span><b>${nf0.format(meta.outTok)}</b> tok</span><span><b>${nf1.format(meta.tps)}</b> tok/s</span>` : ''}` : ''}${meta.stopped ? '<span class="badge outline sm">Stopped</span>' : ''}</div>` : '';
+    return `<div class="msg ${m.err ? 'err' : ''}"><div class="who">${esc(m.model)}</div><div class="bubble">${esc(m.text)}${m.pending && !m.err ? '<span class="caret" aria-hidden="true"></span>' : ''}</div>${metaHtml}</div>`;
+  }).join('');
+  el.scrollTop = el.scrollHeight;
+}
+function wirePlayground(mode, ctx) {
+  $('#pg-model')?.addEventListener('change', e => { PG.model = e.target.value; if (mode === 'lb') syncParams({ model: PG.model }); const i = $('#pg-input'); if (i) i.placeholder = `Message ${PG.model}…`; if (mode === 'lb') drawRouting(); });
+  $('#pg-org')?.addEventListener('change', e => { PG.org = e.target.value; PG.model = null; PG.last = null; route(true); });
+  $('#pg-system').addEventListener('input', e => { PG.system = e.target.value; });
+  $('#pg-temp').addEventListener('input', e => { PG.temp = +e.target.value; $('#pg-temp-v').textContent = PG.temp.toFixed(1); });
+  $('#pg-max').addEventListener('input', e => { PG.max = e.target.value; });
+  $('#pg-stream').addEventListener('change', e => { PG.stream = e.target.checked; });
+  $('#pg-clear').addEventListener('click', () => { if (PG.busy) return; PG.msgs = []; PG.log = []; PG.last = null; drawTranscript(); if (mode === 'lb') drawRouting(); else drawResponse(ctx); });
+  $('#pg-stop').addEventListener('click', () => { PG.stop = true; });
+  const input = $('#pg-input');
+  input?.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $('#pg-form').requestSubmit(); } });
+  $('#pg-form').addEventListener('submit', e => { e.preventDefault(); pgSend(mode, ctx); });
+  drawTranscript();
+}
+function setBusy(on) {
+  PG.busy = on;
+  const send = $('#pg-send'), stop = $('#pg-stop');
+  if (send) send.hidden = on; if (stop) stop.hidden = !on;
+  ['#pg-model', '#pg-org', '#pg-clear'].forEach(s => { const el = $(s); if (el) el.disabled = on; });
+}
+async function pgSend(mode, ctx) {
+  const input = $('#pg-input'); const text = input.value.trim();
+  if (!text || PG.busy) { if (!text) input.focus(); return; }
+  const maxOk = /^\d+$/.test(String(PG.max).trim()) && +PG.max >= 1 && +PG.max <= 32768;
+  $('#pg-max').setAttribute('aria-invalid', maxOk ? 'false' : 'true');
+  if (!maxOk) { toast('crit', 'Max output tokens must be 1–32,768'); $('#pg-max').focus(); return; }
+  const model = PG.model;
+  PG.msgs.push({ role: 'user', text }); input.value = '';
+  const a = { role: 'assistant', model, text: '', pending: true };
+  let target, cands = [], queueMs = 0;
+  if (mode === 'lb') {
+    cands = pgCandidates(MY_SCOPE(), model);
+    if (!cands.length) {
+      a.pending = false; a.err = true; a.text = `503 Service Unavailable\n{"error":{"code":"no_capable_nodes","message":"No online endpoint serves ${model}"}}`; a.meta = { status: 503 };
+      PG.msgs.push(a); drawTranscript(); return;
+    }
+    const free = cands.filter(c => c.inflight < c.slots);
+    const pick = (free.length ? free : cands)[0];
+    queueMs = free.length ? 0 : Math.round(rnd(400, 2600));
+    target = S.endpoints.find(e => e.id === pick.id);
+    a.queued = queueMs > 0;
+    PG.last = { at: Date.now(), model, cands, chosen: pick.id, queueMs, org: MY_SCOPE(), reason: free.length ? 'score' : 'queued' };
+  } else target = ctx.e;
+  a.via = mode === 'lb' ? target.name : null;
+  PG.msgs.push(a); setBusy(true); PG.stop = false; drawTranscript(); if (mode === 'lb') drawRouting();
+  const t0 = performance.now();
+  const wait = async (ms) => { const end = performance.now() + ms; while (!PG.stop && performance.now() < end) await sleep(Math.min(50, end - performance.now())); };
+  if (queueMs) { await wait(queueMs); a.queued = false; }
+  const ttft = Math.round(rnd(160, 520)); await wait(ttft);
+  const reply = /tps|token|speed|fast/i.test(text) ? REPLIES[2] : /roll|checklist|version|deploy/i.test(text) ? REPLIES[1] : REPLIES[0];
+  const words = reply.split(/(\s+)/);
+  const fast = !PG.stream || prefersReduced;
+  let i = 0;
+  while (i < words.length && !PG.stop) {
+    const n = fast ? words.length : 3; a.text += words.slice(i, i + n).join(''); i += n;
+    if (!fast) { drawTranscript(); await sleep(28); }
+  }
+  const ms = performance.now() - t0, outTok = Math.round(a.text.length / 4);
+  a.pending = false;
+  a.meta = { status: 200, ms, ttft: a.text ? ttft : null, outTok, tps: outTok ? outTok / Math.max(.05, (ms - ttft - queueMs) / 1000) : null, queueMs: Math.round(Math.min(queueMs, ms)), stopped: PG.stop };
+  if (!a.text) a.text = '(no output)';
+  PG.log.unshift({ at: Date.now(), model, ep: target.name, epId: target.id, queueMs, ms, status: 200 }); PG.log = PG.log.slice(0, 8);
+  setBusy(false); PG.stop = false;
+  drawTranscript(); if (mode === 'lb') drawRouting(); else drawResponse(ctx);
+  $('#pg-input')?.focus();
+}
+
+/* Endpoint Playground: the target endpoint is fixed by the URL (#playground/<id>). */
+function renderEndpointPlayground(root, id) {
+  const e = S.endpoints.find(x => x.id === id);
+  $('#page-title').textContent = 'Endpoint Playground'; $('#crumb').textContent = 'Operate · Endpoints';
+  if (!e || e.status !== 'online') {
+    root.innerHTML = `<section class="panel"><div class="empty">${icon('endpoints', 'big')}<h3>${e ? `${esc(e.name)} is ${esc(e.status)}` : 'Endpoint not found'}</h3><p>${e ? 'Requests can be sent once the endpoint is online.' : 'It may have been deleted.'}</p><a class="btn" href="#endpoints">Back to Endpoints</a></div></section>`;
+    return;
+  }
+  document.title = `llmlb · Playground · ${e.name}`;
+  pgResetFor('ep:' + e.id);
+  const models = e.models.filter(chatCapable);
+  if (!models.includes(PG.model)) PG.model = models[0] || null;
+  root.innerHTML = `${staleBanner()}
+    <section class="panel pg-head" aria-label="Target endpoint">
+      <div class="target"><div class="eyebrow">Target endpoint</div><div class="target-name">${icon('target')}<span>${esc(e.name)}</span></div><div class="mono muted" style="font-size:12px;overflow-wrap:anywhere" translate="no">${esc(e.url)}</div></div>
+      <div class="badges">${statusBadge(e)}<span class="badge outline">${esc(e.type)}</span><span class="badge accent">${icon('lock')}Fixed endpoint · no load balancing</span>${e.pool ? `<span class="badge info">Dedicated · ${esc(orgById(e.pool).name)}</span>` : '<span class="badge outline">Shared pool</span>'}</div>
+      <div class="right"><button class="btn sm" type="button" data-open-ep="${e.id}">Endpoint details</button></div>
+    </section>
+    <div class="pg-grid">
+      ${pgSettingsPanel(models, { orgSelect: false })}
+      ${pgChatPanel(PG.model, !models.length)}
+      <div class="pg-side"><section class="panel" aria-labelledby="pg-resp-h"><div class="panel-head"><h2 id="pg-resp-h">Response</h2></div><div class="panel-body" id="pg-resp"></div></section></div>
+    </div>`;
+  wirePlayground('ep', { e });
+  drawResponse({ e });
+}
+function drawResponse({ e }) {
+  const el = $('#pg-resp'); if (!el) return;
+  const last = PG.log[0];
+  el.innerHTML = `<dl class="kv">
+      <dt>Endpoint</dt><dd>${esc(e.name)}</dd>
+      <dt>Slots</dt><dd class="num">${e.inflight} / ${e.slots} in flight</dd>
+      <dt>Output TPS</dt><dd class="num">${e.noTps ? '—' : nf1.format(e.tps)}</dd>
+    </dl>
+    <div class="section-title" style="margin-top:14px">Last response</div>
+    ${last ? `<dl class="hdrs"><dt>status</dt><dd>${last.status} OK</dd><dt>model</dt><dd>${esc(last.model)}</dd><dt>duration</dt><dd>${nf0.format(last.ms)} ms</dd></dl>` : '<p class="muted" style="font-size:13px;margin:0">No requests yet.</p>'}`;
+}
+
+/* Load-balanced Playground: requests go through llmlb routing (#lb-playground?model=). */
+function renderLbPlayground(root, params) {
+  pgResetFor('lb');
+  if (!IS_ADMIN) PG.org = MY_ORG;
+  const models = pgModels(MY_SCOPE());
+  const want = params.get('model');
+  if (want && models.includes(want)) PG.model = want; else if (!models.includes(PG.model)) PG.model = models[0] || null;
+  if (PG.model && params.get('model') !== PG.model) syncParams({ model: PG.model });
+  const org = orgById(MY_SCOPE()), eps = poolEndpoints(org.id);
+  if (!models.length && !S.endpoints.length) {
+    root.innerHTML = `<section class="panel"><div class="empty">${icon('chat', 'big')}<h3>No models ready</h3><p>The Playground lists models once an endpoint is online and reports them.</p>${IS_ADMIN ? '<a class="btn" href="#endpoints">Go to Endpoints</a>' : ''}</div></section>`;
+    return;
+  }
+  root.innerHTML = `${staleBanner()}
+    <section class="panel pg-head" aria-label="Routing target">
+      <div class="target"><div class="eyebrow">Target</div><div class="target-name">${icon('route')}<span>llmlb load balancer</span></div><div class="mono muted" style="font-size:12px" translate="no">/v1/chat/completions</div></div>
+      <div class="badges"><span class="badge accent">${icon('route')}Load balanced</span><span class="badge outline"><span class="org-sym" style="--c:${org.c};width:16px;height:16px;font-size:8px" aria-hidden="true">${esc(org.sym)}</span>${esc(org.name)}</span><span class="badge ${org.poolEps ? 'info' : 'outline'}">${org.poolEps ? 'Dedicated pool' : 'Shared pool'} · ${eps.filter(e => e.status === 'online').length} online</span></div>
+    </section>
+    <div class="pg-grid">
+      ${pgSettingsPanel(models, { orgSelect: IS_ADMIN })}
+      ${pgChatPanel(PG.model, !models.length)}
+      <div class="pg-side" id="pg-routing"></div>
+    </div>`;
+  wirePlayground('lb', {});
+  drawRouting();
+}
+function drawRouting() {
+  const el = $('#pg-routing'); if (!el) return;
+  const L = PG.last;
+  const chosen = L && S.endpoints.find(e => e.id === L.chosen);
+  const epLabel = (id, name) => CAN.routingDetail ? `<button class="link-btn" type="button" data-open-ep="${id}">${esc(name)}</button>` : `<b>${esc(name)}</b>`;
+  const preview = !L && PG.model ? pgCandidates(MY_SCOPE(), PG.model) : null;
+  const candTable = (rows, chosenId) => `<table class="cand"><thead><tr><th scope="col">Endpoint</th><th scope="col" class="r">In flight</th><th scope="col" class="r">TPS</th><th scope="col" class="r">Score</th></tr></thead><tbody>${rows.map(c => `<tr ${c.id === chosenId ? 'aria-current="true"' : ''}><td>${epLabel(c.id, c.name)}${c.id === chosenId ? ' <span class="badge accent sm">Selected</span>' : ''}</td><td class="r num">${c.inflight}/${c.slots}</td><td class="r num">${c.tps ? nf1.format(c.tps) : '—'}</td><td class="r num">${c.score ? nf1.format(c.score) : '0.0'}</td></tr>`).join('')}</tbody></table>`;
+  el.innerHTML = `<section class="panel" aria-labelledby="pg-route-h"><div class="panel-head"><h2 id="pg-route-h">Routing</h2>${L ? `<span class="sub">${tFmt.format(L.at)}</span>` : ''}</div><div class="panel-body" style="display:grid;gap:12px">
+      ${L ? `<div class="route-pick">${icon('route')}<div style="min-width:0"><div class="eyebrow" style="margin-bottom:4px">Routed to</div>${epLabel(chosen?.id, chosen?.name || L.chosen)}</div><span class="badge ${L.reason === 'queued' ? 'warn' : 'ok'} sm" style="margin-left:auto">${L.reason === 'queued' ? `Queued ${nf0.format(L.queueMs)} ms` : 'Immediate'}</span></div>
+        ${CAN.routingDetail ? `<div><div class="section-title">Candidates · ${esc(L.model)}</div>${candTable(L.cands, L.chosen)}</div>` : ''}
+        <div><div class="section-title">Response headers</div><dl class="hdrs"><dt>x-queue-status</dt><dd>${L.queueMs ? 'queued' : '—'}</dd><dt>x-queue-wait-ms</dt><dd>${L.queueMs ? L.queueMs : '—'}</dd></dl></div>`
+      : preview ? `${CAN.routingDetail && preview.length ? `<div><div class="section-title">Candidates · ${esc(PG.model)}</div>${candTable(preview, null)}</div>` : ''}<p class="muted" style="font-size:13px;margin:0">${preview.length ? `${preview.length} online endpoint${preview.length > 1 ? 's' : ''} can serve this model.` : 'No online endpoint in this pool serves this model.'}</p>`
+      : '<p class="muted" style="font-size:13px;margin:0">Select a model to see where requests can go.</p>'}
+    </div></section>
+    <section class="panel" aria-labelledby="pg-log-h"><div class="panel-head"><h2 id="pg-log-h">Recent requests</h2><span class="sub">This session</span></div><div class="panel-body">${PG.log.length ? `<ul class="rlog">${PG.log.map(r => `<li><span class="t">${tFmt.format(r.at)}</span><span class="ep">${esc(r.ep)} <span class="muted mono">${esc(r.model)}</span></span><span class="d">${r.queueMs ? `+${nf0.format(r.queueMs)} · ` : ''}${nf1.format(r.ms / 1000)} s</span></li>`).join('')}</ul>` : '<p class="muted" style="font-size:13px;margin:0">No requests yet.</p>'}</div></section>`;
 }
 
 /* ═════════════ Organizations ═════════════ */
@@ -1775,9 +2055,12 @@ function route() {
   currentRoute = r;
   const meta = ROUTES.find(x => x.route === r);
   $('#crumb').textContent = meta.group; $('#page-title').textContent = routeLabel(meta); document.title = `llmlb · ${routeLabel(meta)}`;
-  renderNav(r);
+  renderNav(meta.parent || r);
   const root = $('#content');
-  if (r === 'settings') renderSettings(root, sub, params); else RENDER[r](root, params);
+  if (r === 'settings') renderSettings(root, sub, params);
+  else if (r === 'playground') renderEndpointPlayground(root, sub);
+  else if (r === 'lb-playground') renderLbPlayground(root, params);
+  else RENDER[r](root, params);
 }
 window.addEventListener('hashchange', async () => {
   const next = parseHash();
@@ -1787,6 +2070,7 @@ window.addEventListener('hashchange', async () => {
     S.draft = null; S.dirty = false;
   }
   if ($('#drawer').open) $('#drawer').close();
+  if (PG.busy) PG.stop = true;
   const prev = currentRoute; lastHash = location.hash;
   route();
   if (prev !== next.route) { $('#content').focus({ preventScroll: true }); window.scrollTo(0, 0); }

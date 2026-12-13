@@ -704,11 +704,11 @@ const S = {
   ],
   unattributed: { req: 12840, inTok: 9.6e6, outTok: 2.1e6 },
   orgStats: SCENARIO === 'empty' ? {} : {
-    internal: { running: 11, queued: 6, slot: 0, avg: 8.4, fbTimeout: 2, fbFull: 0 },
-    northwind: { running: 16, queued: 9, slot: 3, avg: 31.2, fbTimeout: 5, fbFull: 0 },
-    kestrel: { running: 6, queued: 4, slot: 0, avg: 12.9, fbTimeout: 1, fbFull: 0 },
-    harbor: { running: 4, queued: 2, slot: 2, avg: 21.4, fbTimeout: 4, fbFull: 0 },
-    mori: { running: 1, queued: 0, slot: 0, avg: 0, fbTimeout: 0, fbFull: 0 },
+    internal: { running: 11, queued: 6, slot: 0, avg: 8.4, done: 42, fbTimeout: 2, fbFull: 0 },
+    northwind: { running: 16, queued: 9, slot: 3, avg: 31.2, done: 61, fbTimeout: 5, fbFull: 0 },
+    kestrel: { running: 6, queued: 4, slot: 0, avg: 12.9, done: 18, fbTimeout: 1, fbFull: 0 },
+    harbor: { running: 4, queued: 2, slot: 2, avg: 21.4, done: 23, fbTimeout: 4, fbFull: 0 },
+    mori: { running: 1, queued: 0, slot: 0, avg: 0, done: 0, fbTimeout: 0, fbFull: 0 },
   },
   queue: {
     global: { wait: 120, cap: 100 },
@@ -794,7 +794,10 @@ function seed() {
 seed();
 /* Signed-in account. Users hold memberships (`ms`): several organizations, with a role in each. */
 const ME = S.users.find(u => u.id === (IS_ADMIN ? 'u1' : 'u5'));
-if (!IS_ADMIN && ME.ms.some(m => m.org === boot.get('org'))) MY_ORG = boot.get('org');
+/* An org in the URL that the account does not belong to is refused the same way as an unknown org, and nothing is shown until the user chooses. */
+const BAD_ORG = !IS_ADMIN && boot.has('org') && !ME.ms.some(m => m.org === boot.get('org'));
+if (!IS_ADMIN && !BAD_ORG && boot.has('org')) MY_ORG = boot.get('org');
+let SESSION_ENDED = false;
 
 /* ═════════════ Derived ═════════════ */
 const orgById = (id) => S.orgs.find(o => o.id === id);
@@ -831,7 +834,7 @@ function attention() {
     const cap = effective(o.id).cap;
     if (cap > 0 && st.queued / cap >= .75) items.push({ sev: 'warn', title: `${o.name} queue at ${Math.round(st.queued / cap * 100)}% of its limit`, detail: `${st.queued} of ${cap} queued. New requests skip the queue once it is full.`, action: IS_ADMIN ? { label: 'Review limits', href: `#settings/queue?org=${o.id}` } : null });
   });
-  MODELS.filter(m => availability(m) === 'unavailable').forEach(m => items.push({ sev: 'warn', title: `${m.id} has no online endpoint`, detail: `Served only by ${modelEndpoints(m.id).map(e => e.name).join(', ')}, which ${modelEndpoints(m.id).length > 1 ? 'are' : 'is'} offline.`, action: { label: 'View model', href: `#models?q=${encodeURIComponent(m.id)}` } }));
+  visibleModels().filter(m => availability(m) === 'unavailable').forEach(m => items.push({ sev: 'warn', title: `${m.id} has no online endpoint`, detail: IS_ADMIN ? `Served only by ${modelEndpoints(m.id).map(e => e.name).join(', ')}, which ${modelEndpoints(m.id).length > 1 ? 'are' : 'is'} offline.` : 'Requests for this model cannot be served right now.', action: { label: 'View model', href: `#models?q=${encodeURIComponent(m.id)}` } }));
   if (IS_ADMIN) {
     const legacy = S.keys.filter(k => k.legacy && k.status === 'active').length;
     if (legacy) items.push({ sev: 'warn', title: `${legacy} API key is not attributed to an organization`, detail: 'Usage from this key is counted as unattributed. Issue a replacement under the right organization.', action: { label: 'View keys', href: '#keys?org=none' } });
@@ -999,9 +1002,12 @@ function statusBadge(e) {
   })[e.status];
 }
 function modelEndpoints(id) { return S.endpoints.filter(e => e.models.includes(id)); }
+/* Endpoints an org admin may count on: only those in the selected organization's pool. Global admins see every endpoint. */
+function scopedModelEndpoints(id) { return IS_ADMIN ? modelEndpoints(id) : poolEndpoints(MY_ORG).filter(e => e.models.includes(id)); }
+const visibleModels = () => IS_ADMIN ? MODELS : MODELS.filter(m => scopedModelEndpoints(m.id).length);
 function availability(m) {
   if (m.status === 'caching') return 'caching';
-  const eps = modelEndpoints(m.id);
+  const eps = scopedModelEndpoints(m.id);
   return eps.some(e => e.status === 'online') ? 'ready' : 'unavailable';
 }
 const availBadge = (a) => ({
@@ -1092,19 +1098,20 @@ function updateOrgTable() {
       <td>${meter(st.running, o.k, 'accent')}</td>
       <td class="r num">${st.slot ? `<span style="color:var(--info)">${st.slot}</span>` : '<span class="dim">0</span>'}</td>
       <td>${meter(st.queued, ef.cap)}</td>
-      <td class="r num">${st.avg ? secs(st.avg) : '<span class="dim">—</span>'}</td>
+      <td class="r num">${st.done ? secs(st.avg) : '<span class="dim">—</span>'}</td>
       <td class="r num">${ef.wait === 0 ? '<span class="dim">Off</span>' : ef.wait + ' s'}</td>
       <td class="r num">${fb ? `${fb} <span class="dim" style="font-size:11px">(${st.fbTimeout} timeout · ${st.fbFull} full)</span>` : '<span class="dim">0</span>'}</td></tr>`;
   }).join('');
   if (IS_ADMIN && $('#ot-run')) {
     const all = Object.values(S.orgStats); const sum = (k) => all.reduce((a, s) => a + s[k], 0);
     const kTot = activeOrgs().reduce((a, o) => a + o.k, 0);
-    const n = all.filter(s => s.avg).reduce((a, s) => a + s.queued, 0);
-    const avg = n ? all.reduce((a, s) => a + s.avg * s.queued, 0) / n : 0;
+    /* Average over requests that finished waiting in the window, weighted by those samples (not by current waiters). */
+    const n = all.reduce((a, s) => a + (s.done || 0), 0);
+    const avg = n ? all.reduce((a, s) => a + s.avg * (s.done || 0), 0) / n : null;
     $('#ot-run').innerHTML = meter(sum('running'), kTot, 'accent');
     $('#ot-slot').textContent = sum('slot');
     $('#ot-q').innerHTML = meter(sum('queued'), S.queue.global.cap);
-    $('#ot-avg').textContent = avg ? secs(avg) : '—';
+    $('#ot-avg').textContent = avg == null ? '—' : secs(avg);
     $('#ot-wait').textContent = S.queue.global.wait === 0 ? 'Off' : `${S.queue.global.wait} s`;
     $('#ot-fb').textContent = sum('fbTimeout') + sum('fbFull');
   }
@@ -1184,7 +1191,7 @@ function updateOrgOverview() {
   const st = S.orgStats[MY_ORG] || { running: 0, queued: 0, slot: 0, avg: 0, fbTimeout: 0, fbFull: 0 }; const o = orgById(MY_ORG); const ef = effective(MY_ORG);
   const set = (id, html) => { const el = document.getElementById(id); if (el) el.innerHTML = html; };
   set('ok-run', `${st.running}<small>/ ${o.k}</small>`); set('ok-slot', st.slot); set('ok-q', `${st.queued}<small>/ ${ef.cap}</small>`);
-  set('ok-q-f', `wait limit ${ef.wait} s`); set('ok-avg', st.avg ? secs(st.avg) : '—'); set('ok-fb', st.fbTimeout + st.fbFull);
+  set('ok-q-f', `wait limit ${ef.wait} s`); set('ok-avg', st.done ? secs(st.avg) : '—'); set('ok-fb', st.fbTimeout + st.fbFull);
   updateOrgTable();
 }
 
@@ -1318,14 +1325,14 @@ const CAPS = ['Chat', 'Responses', 'Completion', 'Embeddings', 'Image input', 'I
 const expanded = new Set();
 function renderModels(root, params) {
   if (SCENARIO === 'empty') { root.innerHTML = `<section class="panel"><div class="empty">${icon('models', 'big')}<h3>No models yet</h3><p>Models appear here automatically once an endpoint is online and reports them through <span class="mono">/v1/models</span>.</p>${IS_ADMIN ? '<a class="btn" href="#endpoints">Go to Endpoints</a>' : ''}</div></section>`; return; }
-  const counts = { ready: 0, caching: 0, unavailable: 0 }; MODELS.forEach(m => counts[availability(m)]++);
+  const counts = { ready: 0, caching: 0, unavailable: 0 }; visibleModels().forEach(m => counts[availability(m)]++);
   const cap = params.get('cap') || '';
   root.innerHTML = `${staleBanner()}
     <div class="page-intro"><span class="stat"><b>${counts.ready}</b> ready</span><span class="sep"></span><span class="stat"><b>${counts.caching}</b> caching</span><span class="sep"></span><span class="stat" style="${counts.unavailable ? 'color:var(--crit)' : ''}"><b style="color:inherit">${counts.unavailable}</b> unavailable</span></div>
     <div class="toolbar">
       <div class="search">${icon('search')}<label class="sr-only" for="m-q">Search models</label><input class="input" id="m-q" name="model_search" type="search" autocomplete="off" spellcheck="false" placeholder="Search model ID…" value="${esc(params.get('q') || '')}"></div>
       <label class="sr-only" for="m-av">Availability</label><select class="select inline" id="m-av" name="model_availability"><option value="">All availability</option>${[['ready', 'Ready'], ['caching', 'Caching'], ['unavailable', 'Unavailable']].map(([k, l]) => `<option value="${k}" ${params.get('avail') === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
-      <div class="chips" role="group" aria-label="Filter by API">${CAPS.map(c => `<button class="chip" type="button" data-cap="${esc(c)}" aria-pressed="${c === cap}">${esc(c)}<span class="n">${MODELS.filter(m => m.caps.includes(c)).length}</span></button>`).join('')}</div>
+      <div class="chips" role="group" aria-label="Filter by API">${CAPS.map(c => `<button class="chip" type="button" data-cap="${esc(c)}" aria-pressed="${c === cap}">${esc(c)}<span class="n">${visibleModels().filter(m => m.caps.includes(c)).length}</span></button>`).join('')}</div>
     </div>
     <section class="panel" aria-label="Models"><div class="table-wrap" id="m-table"></div></section>`;
   $('#m-q').addEventListener('input', e => { syncParams({ q: e.target.value }); drawModels(); });
@@ -1337,26 +1344,26 @@ function drawModels() {
   const wrap = $('#m-table'); if (!wrap) return;
   const { params } = parseHash();
   const q = (params.get('q') || '').toLowerCase(), cap = params.get('cap'), av = params.get('avail');
-  const rows = MODELS.filter(m => (!q || m.id.toLowerCase().includes(q)) && (!cap || m.caps.includes(cap)) && (!av || availability(m) === av));
+  const rows = visibleModels().filter(m => (!q || m.id.toLowerCase().includes(q)) && (!cap || m.caps.includes(cap)) && (!av || availability(m) === av));
   if (!rows.length) { wrap.innerHTML = emptyMatch('models', 'm-clear'); $('#m-clear').addEventListener('click', () => { syncParams({ q: null, cap: null, avail: null }); route(true); }); return; }
-  if (q && rows.length === 1) expanded.add(rows[0].id);
+  if (IS_ADMIN && q && rows.length === 1) expanded.add(rows[0].id);
   const sid = (id) => 'sub-' + id.replace(/[^a-z0-9]/gi, '_');
-  wrap.innerHTML = `<table class="t"><thead><tr><th scope="col" style="width:34px"><span class="sr-only">Expand</span></th><th scope="col">Model</th><th scope="col">Availability</th><th scope="col">APIs</th><th scope="col">Online / total</th><th scope="col" class="r">Context</th><th scope="col" class="r">Avg TPS</th><th scope="col" class="r">Requests · 24 h</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+  wrap.innerHTML = `<table class="t"><thead><tr>${IS_ADMIN ? '<th scope="col" style="width:34px"><span class="sr-only">Expand</span></th>' : ''}<th scope="col">Model</th><th scope="col">Availability</th><th scope="col">APIs</th>${IS_ADMIN ? '<th scope="col">Online / total</th>' : ''}<th scope="col" class="r">Context</th>${IS_ADMIN ? '<th scope="col" class="r">Avg TPS</th><th scope="col" class="r">Requests · 24 h</th>' : ''}<th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
     <tbody>${rows.map(m => {
       const eps = modelEndpoints(m.id), on = eps.filter(e => e.status === 'online'), a = availability(m), open = expanded.has(m.id);
       return `<tr>
-        <td><button class="expand-btn" type="button" aria-expanded="${open}" aria-controls="${sid(m.id)}" data-expand="${esc(m.id)}" aria-label="${open ? 'Hide' : 'Show'} endpoints for ${esc(m.id)}">${icon('chev')}</button></td>
+        ${IS_ADMIN ? `<td><button class="expand-btn" type="button" aria-expanded="${open}" aria-controls="${sid(m.id)}" data-expand="${esc(m.id)}" aria-label="${open ? 'Hide' : 'Show'} endpoints for ${esc(m.id)}">${icon('chev')}</button></td>` : ''}
         <td><span class="mono" style="font-size:13px;font-weight:500" translate="no">${esc(m.id)}</span><div class="cell-sub">${m.variants.map(esc).join(' · ')}</div></td>
         <td>${availBadge(a)}${a === 'unavailable' ? '<div class="cell-sub sans" style="color:var(--crit);margin-top:4px">No online endpoint serves this model</div>' : ''}</td>
         <td><div class="caps">${m.caps.map(c => `<span class="tag">${esc(c)}</span>`).join('')}</div></td>
-        <td style="white-space:nowrap"><span class="ep-dots" aria-hidden="true">${eps.map(e => `<i class="${e.status === 'online' ? '' : e.status === 'pending' ? 'pend' : 'off'}"></i>`).join('')}</span><span class="num" style="font-size:12px">${on.length} / ${eps.length}</span></td>
+        ${IS_ADMIN ? `<td style="white-space:nowrap"><span class="ep-dots" aria-hidden="true">${eps.map(e => `<i class="${e.status === 'online' ? '' : e.status === 'pending' ? 'pend' : 'off'}"></i>`).join('')}</span><span class="num" style="font-size:12px">${on.length} / ${eps.length}</span></td>` : ''}
         <td class="r num">${m.ctx ? compact.format(m.ctx) : '<span class="dim">—</span>'}</td>
-        <td class="r num">${m.tps ? nf1.format(m.tps) : '<span class="dim">—</span>'}</td>
-        <td class="r num">${nf0.format(m.req24)}</td><td class="r">${CAN.lbPlayground && pgModels(MY_SCOPE()).includes(m.id) ? `<a class="btn sm" href="#lb-playground?model=${encodeURIComponent(m.id)}" aria-label="Open ${esc(m.id)} in Playground">${icon('chat')}Try</a>` : ''}</td></tr>
-      <tr class="sub-row" id="${sid(m.id)}" ${open ? '' : 'hidden'}><td colspan="9"><table class="sub-table"><thead><tr><th scope="col">Endpoint</th><th scope="col">Status</th><th scope="col">Pool</th><th scope="col">Output TPS</th><th scope="col">Probe</th></tr></thead>
-        <tbody>${eps.length ? eps.map(e => `<tr><td>${IS_ADMIN ? `<button class="link-btn" type="button" data-open-ep="${e.id}">${esc(e.name)}</button>` : `<b>${esc(e.name)}</b>`} <span class="muted mono">${esc(e.url)}</span></td><td>${statusBadge(e)}</td><td>${e.pool ? esc(orgById(e.pool).name) : 'Shared'}</td><td class="num">${e.status === 'online' && !e.noTps ? nf1.format(e.tps) : '—'}</td><td class="num">${e.probe != null ? e.probe + ' ms' : '—'}</td></tr>`).join('') : `<tr><td colspan="5" class="muted">No endpoint reports this model.</td></tr>`}</tbody></table></td></tr>`;
+        ${IS_ADMIN ? `<td class="r num">${m.tps ? nf1.format(m.tps) : '<span class="dim">—</span>'}</td>
+        <td class="r num">${nf0.format(m.req24)}</td>` : ''}<td class="r">${CAN.lbPlayground && pgModels(MY_SCOPE()).includes(m.id) ? `<a class="btn sm" href="#lb-playground?model=${encodeURIComponent(m.id)}" aria-label="Open ${esc(m.id)} in Playground">${icon('chat')}Try</a>` : ''}</td></tr>
+      ${IS_ADMIN ? `<tr class="sub-row" id="${sid(m.id)}" ${open ? '' : 'hidden'}><td colspan="9"><table class="sub-table"><thead><tr><th scope="col">Endpoint</th><th scope="col">Status</th><th scope="col">Pool</th><th scope="col">Output TPS</th><th scope="col">Probe</th></tr></thead>
+        <tbody>${eps.length ? eps.map(e => `<tr><td>${IS_ADMIN ? `<button class="link-btn" type="button" data-open-ep="${e.id}">${esc(e.name)}</button>` : `<b>${esc(e.name)}</b>`} <span class="muted mono">${esc(e.url)}</span></td><td>${statusBadge(e)}</td><td>${e.pool ? esc(orgById(e.pool).name) : 'Shared'}</td><td class="num">${e.status === 'online' && !e.noTps ? nf1.format(e.tps) : '—'}</td><td class="num">${e.probe != null ? e.probe + ' ms' : '—'}</td></tr>`).join('') : `<tr><td colspan="5" class="muted">No endpoint reports this model.</td></tr>`}</tbody></table></td></tr>` : ''}`;
     }).join('')}</tbody></table>
-    <div class="panel-foot"><span>${rows.length} of ${MODELS.length} models</span><span>Online / total counts offline endpoints too.</span></div>`;
+    <div class="panel-foot"><span>${rows.length} of ${visibleModels().length} models</span>${IS_ADMIN ? '<span>Online / total counts offline endpoints too.</span>' : ''}</div>`;
   $$('[data-expand]', wrap).forEach(b => b.addEventListener('click', () => {
     const id = b.dataset.expand; expanded.has(id) ? expanded.delete(id) : expanded.add(id); const open = expanded.has(id);
     b.setAttribute('aria-expanded', String(open)); b.setAttribute('aria-label', `${open ? 'Hide' : 'Show'} endpoints for ${id}`);
@@ -1387,11 +1394,16 @@ function pgCandidates(orgId, model) {
     .map(e => ({ id: e.id, name: e.name, inflight: e.inflight, slots: e.slots, tps: e.noTps ? 0 : e.tps, score: e.noTps || e.tps <= 0 ? 0 : e.tps / (e.inflight + 1) }))
     .sort((a, b) => b.score - a.score);
 }
-function pgResetFor(key) { if (PG.key !== key) { PG.key = key; PG.msgs = []; PG.log = []; PG.last = null; PG.model = null; } }
+function pgResetFor(key) {
+  if (PG.key === key) return;
+  if (PG.busy) PG.stop = true;
+  PG.gen = (PG.gen || 0) + 1; PG.key = key; PG.msgs = []; PG.log = []; PG.last = null; PG.model = null; PG.system = ''; PG.busy = false;
+}
 
-function pgSettingsPanel(models, { orgSelect }) {
+const actOrgs = () => S.orgs.filter(o => o.status === 'active' && o.internal);
+function pgSettingsPanel(models, { orgSelect, orgs = actOrgs(), hint = "Routes within this organization's pool and counts toward its concurrency limit." }) {
   return `<section class="panel pg-settings" aria-labelledby="pg-set-h"><div class="panel-head"><h2 id="pg-set-h">Request</h2></div><div class="panel-body">
-    ${orgSelect ? `<div class="field"><label for="pg-org">Organization</label><select class="select" id="pg-org" name="pg_org">${S.orgs.filter(o => o.status === 'active').map(o => `<option value="${o.id}" ${o.id === PG.org ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select><span class="hint">Routes within this organization's pool and counts toward its concurrency limit.</span></div>` : ''}
+    ${orgSelect ? `<div class="field"><label for="pg-org">Organization</label><select class="select" id="pg-org" name="pg_org">${orgs.map(o => `<option value="${o.id}" ${o.id === PG.org ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select><span class="hint">${hint}</span></div>` : ''}
     <div class="field"><label for="pg-model">Model</label><select class="select mono" id="pg-model" name="pg_model" ${models.length ? '' : 'disabled'}>${models.length ? models.map(id => `<option value="${esc(id)}" ${id === PG.model ? 'selected' : ''}>${esc(id)}</option>`).join('') : '<option>No chat models</option>'}</select></div>
     <div class="field"><label for="pg-system">System prompt <span class="muted" style="font-weight:400">(optional)</span></label><textarea class="textarea" id="pg-system" name="pg_system" rows="3" placeholder="You are a helpful assistant.">${esc(PG.system)}</textarea></div>
     <div class="field"><label for="pg-temp">Temperature</label><div class="range-row"><input type="range" id="pg-temp" name="pg_temp" min="0" max="2" step="0.1" value="${PG.temp}"><output for="pg-temp" id="pg-temp-v">${PG.temp.toFixed(1)}</output></div></div>
@@ -1406,7 +1418,7 @@ function pgChatPanel(model, disabled) {
     <form class="composer" id="pg-form" novalidate>
       <label class="sr-only" for="pg-input">Message</label>
       <textarea class="textarea" id="pg-input" name="pg_input" rows="3" placeholder="${disabled ? 'No model available' : `Message ${esc(model || '')}…`}" ${disabled ? 'disabled' : ''}></textarea>
-      <div class="row"><span class="hint">Ctrl + Enter to send</span><button class="btn" type="button" id="pg-stop" hidden>${icon('stop')}Stop</button><button class="btn primary" type="submit" id="pg-send" ${disabled ? 'disabled' : ''}>${icon('send')}Send</button></div>
+      <div class="row"><span class="hint">Enter to send · Shift + Enter for a new line</span><button class="btn" type="button" id="pg-stop" hidden>${icon('stop')}Stop</button><button class="btn primary" type="submit" id="pg-send" ${disabled ? 'disabled' : ''}>${icon('send')}Send</button></div>
     </form>
   </section>`;
 }
@@ -1416,23 +1428,23 @@ function drawTranscript() {
   el.innerHTML = PG.msgs.map(m => {
     if (m.role === 'user') return `<div class="msg user"><div class="who">You</div><div class="bubble">${esc(m.text)}</div></div>`;
     const meta = m.meta;
-    const metaHtml = m.pending ? `<div class="meta">${m.queued ? `<span class="badge warn sm">Queued</span>` : ''}${m.via ? `<span>via <b>${esc(m.via)}</b></span>` : ''}<span>${m.text ? 'Generating…' : m.queued ? 'Waiting for a free endpoint…' : 'Waiting for first token…'}</span></div>`
-      : meta ? `<div class="meta">${meta.status !== 200 ? `<span class="badge crit sm">${meta.status}</span>` : ''}${m.via ? `<span>via <b>${esc(m.via)}</b></span>` : ''}${meta.queueMs ? `<span>queued <b>${nf0.format(meta.queueMs)} ms</b></span>` : ''}${meta.status === 200 ? `<span><b>${nf1.format(meta.ms / 1000)} s</b></span>${meta.ttft != null ? `<span>TTFT <b>${nf0.format(meta.ttft)} ms</b></span><span><b>${nf0.format(meta.outTok)}</b> tok</span><span><b>${nf1.format(meta.tps)}</b> tok/s</span>` : ''}` : ''}${meta.stopped ? '<span class="badge outline sm">Stopped</span>' : ''}</div>` : '';
+    const metaHtml = m.pending ? `<div class="meta">${m.queued ? `<span class="badge warn sm">Queued</span>` : ''}${m.via ? `<span>via <b>${esc(m.via)}</b></span>` : m.rid ? `<span>request <b translate="no">${esc(m.rid)}</b></span>` : ''}<span>${m.text ? 'Generating…' : m.queued ? 'Waiting for a free endpoint…' : 'Waiting for first token…'}</span></div>`
+      : meta ? `<div class="meta">${meta.status !== 200 ? `<span class="badge crit sm">${meta.status}</span>` : ''}${m.via ? `<span>via <b>${esc(m.via)}</b></span>` : m.rid ? `<span>request <b translate="no">${esc(m.rid)}</b></span>` : ''}${meta.queueMs ? `<span>queued <b>${nf0.format(meta.queueMs)} ms</b></span>` : ''}${meta.status === 200 ? `<span><b>${nf1.format(meta.ms / 1000)} s</b></span>${meta.ttft != null ? `<span>TTFT <b>${nf0.format(meta.ttft)} ms</b></span><span><b>${nf0.format(meta.outTok)}</b> tok</span><span><b>${nf1.format(meta.tps)}</b> tok/s</span>` : ''}` : ''}${meta.stopped ? '<span class="badge outline sm">Stopped</span>' : ''}</div>` : '';
     return `<div class="msg ${m.err ? 'err' : ''}"><div class="who">${esc(m.model)}</div><div class="bubble">${esc(m.text)}${m.pending && !m.err ? '<span class="caret" aria-hidden="true"></span>' : ''}</div>${metaHtml}</div>`;
   }).join('');
   el.scrollTop = el.scrollHeight;
 }
 function wirePlayground(mode, ctx) {
   $('#pg-model')?.addEventListener('change', e => { PG.model = e.target.value; if (mode === 'lb') syncParams({ model: PG.model }); const i = $('#pg-input'); if (i) i.placeholder = `Message ${PG.model}…`; if (mode === 'lb') drawRouting(); });
-  $('#pg-org')?.addEventListener('change', e => { PG.org = e.target.value; PG.model = null; PG.last = null; route(true); });
-  $('#pg-system').addEventListener('input', e => { PG.system = e.target.value; });
-  $('#pg-temp').addEventListener('input', e => { PG.temp = +e.target.value; $('#pg-temp-v').textContent = PG.temp.toFixed(1); });
-  $('#pg-max').addEventListener('input', e => { PG.max = e.target.value; });
-  $('#pg-stream').addEventListener('change', e => { PG.stream = e.target.checked; });
+  $('#pg-org')?.addEventListener('change', e => { PG.org = e.target.value; PG.key = null; route(true); });
+  $('#pg-system')?.addEventListener('input', e => { PG.system = e.target.value; });
+  $('#pg-temp')?.addEventListener('input', e => { PG.temp = +e.target.value; $('#pg-temp-v').textContent = PG.temp.toFixed(1); });
+  $('#pg-max')?.addEventListener('input', e => { PG.max = e.target.value; });
+  $('#pg-stream')?.addEventListener('change', e => { PG.stream = e.target.checked; });
   $('#pg-clear').addEventListener('click', () => { if (PG.busy) return; PG.msgs = []; PG.log = []; PG.last = null; drawTranscript(); if (mode === 'lb') drawRouting(); else drawResponse(ctx); });
   $('#pg-stop').addEventListener('click', () => { PG.stop = true; });
   const input = $('#pg-input');
-  input?.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $('#pg-form').requestSubmit(); } });
+  input?.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); $('#pg-form').requestSubmit(); } });
   $('#pg-form').addEventListener('submit', e => { e.preventDefault(); pgSend(mode, ctx); });
   drawTranscript();
 }
@@ -1448,7 +1460,7 @@ async function pgSend(mode, ctx) {
   const maxOk = /^\d+$/.test(String(PG.max).trim()) && +PG.max >= 1 && +PG.max <= 32768;
   $('#pg-max').setAttribute('aria-invalid', maxOk ? 'false' : 'true');
   if (!maxOk) { toast('crit', 'Max output tokens must be 1–32,768'); $('#pg-max').focus(); return; }
-  const model = PG.model;
+  const model = PG.model, gen = PG.gen, live = () => PG.gen === gen;
   PG.msgs.push({ role: 'user', text }); input.value = '';
   const a = { role: 'assistant', model, text: '', pending: true };
   let target, cands = [], queueMs = 0;
@@ -1458,32 +1470,34 @@ async function pgSend(mode, ctx) {
       a.pending = false; a.err = true; a.text = `503 Service Unavailable\n{"error":{"code":"no_capable_nodes","message":"No online endpoint serves ${model}"}}`; a.meta = { status: 503 };
       PG.msgs.push(a); drawTranscript(); return;
     }
-    const free = cands.filter(c => c.inflight < c.slots);
-    const pick = (free.length ? free : cands)[0];
-    queueMs = free.length ? 0 : Math.round(rnd(400, 2600));
+    const free = cands.filter(c => c.inflight < c.slots), ef = effective(MY_SCOPE());
+    const noWait = ef.wait === 0 || ef.cap === 0; /* waiting disabled: go straight to the least-busy endpoint */
+    const pick = free.length ? free[0] : noWait ? [...cands].sort((x, y) => x.inflight / x.slots - y.inflight / y.slots)[0] : cands[0];
+    queueMs = free.length || noWait ? 0 : Math.round(rnd(400, Math.min(2600, ef.wait * 1000)));
     target = S.endpoints.find(e => e.id === pick.id);
     a.queued = queueMs > 0;
-    PG.last = { at: Date.now(), model, cands, chosen: pick.id, queueMs, org: MY_SCOPE(), reason: free.length ? 'score' : 'queued' };
+    PG.last = { at: Date.now(), rid: 'req_' + Math.random().toString(16).slice(2, 12), model, cands, chosen: pick.id, queueMs, org: MY_SCOPE(), reason: free.length ? 'score' : queueMs ? 'queued' : 'least-busy' };
   } else target = ctx.e;
-  a.via = mode === 'lb' ? target.name : null;
+  a.via = mode === 'lb' && CAN.routingDetail ? target.name : null; a.rid = mode === 'lb' ? PG.last?.rid : null;
   PG.msgs.push(a); setBusy(true); PG.stop = false; drawTranscript(); if (mode === 'lb') drawRouting();
   const t0 = performance.now();
   const wait = async (ms) => { const end = performance.now() + ms; while (!PG.stop && performance.now() < end) await sleep(Math.min(50, end - performance.now())); };
   if (queueMs) { await wait(queueMs); a.queued = false; }
   const ttft = Math.round(rnd(160, 520)); await wait(ttft);
+  if (!live()) return; /* context changed: the response belongs to the old organization and is not drawn here */
   const reply = /tps|token|speed|fast/i.test(text) ? REPLIES[2] : /roll|checklist|version|deploy/i.test(text) ? REPLIES[1] : REPLIES[0];
   const words = reply.split(/(\s+)/);
   const fast = !PG.stream || prefersReduced;
   let i = 0;
   while (i < words.length && !PG.stop) {
     const n = fast ? words.length : 3; a.text += words.slice(i, i + n).join(''); i += n;
-    if (!fast) { drawTranscript(); await sleep(28); }
+    if (!fast) { drawTranscript(); await sleep(28); if (!live()) return; }
   }
   const ms = performance.now() - t0, outTok = Math.round(a.text.length / 4);
   a.pending = false;
   a.meta = { status: 200, ms, ttft: a.text ? ttft : null, outTok, tps: outTok ? outTok / Math.max(.05, (ms - ttft - queueMs) / 1000) : null, queueMs: Math.round(Math.min(queueMs, ms)), stopped: PG.stop };
   if (!a.text) a.text = '(no output)';
-  PG.log.unshift({ at: Date.now(), model, ep: target.name, epId: target.id, queueMs, ms, status: 200 }); PG.log = PG.log.slice(0, 8);
+  PG.log.unshift({ at: Date.now(), model, ep: mode === 'lb' && !CAN.routingDetail ? PG.last?.rid : target.name, epId: target.id, queueMs, ms, status: 200 }); PG.log = PG.log.slice(0, 8);
   setBusy(false); PG.stop = false;
   drawTranscript(); if (mode === 'lb') drawRouting(); else drawResponse(ctx);
   $('#pg-input')?.focus();
@@ -1499,7 +1513,9 @@ function renderEndpointPlayground(root, id) {
   }
   document.title = `llmlb · Playground · ${e.name}`;
   pgResetFor('ep:' + e.id);
-  const models = e.models.filter(chatCapable);
+  const orgs = actOrgs().filter(o => poolEndpoints(o.id).some(x => x.id === e.id));
+  if (!orgs.some(o => o.id === PG.org)) PG.org = orgs[0]?.id || null;
+  const models = orgs.length ? e.models.filter(chatCapable) : [];
   if (!models.includes(PG.model)) PG.model = models[0] || null;
   root.innerHTML = `${staleBanner()}
     <section class="panel pg-head" aria-label="Target endpoint">
@@ -1508,7 +1524,7 @@ function renderEndpointPlayground(root, id) {
       <div class="right"><button class="btn sm" type="button" data-open-ep="${e.id}">Endpoint details</button></div>
     </section>
     <div class="pg-grid">
-      ${pgSettingsPanel(models, { orgSelect: false })}
+      ${orgs.length ? pgSettingsPanel(models, { orgSelect: true, orgs, hint: "Counts toward this organization's concurrency limit." }) : `<section class="panel pg-settings"><div class="panel-body"><div class="empty">${icon('lock', 'big')}<h3>Not available for testing</h3><p>This endpoint is dedicated to ${esc(orgById(e.pool)?.name || 'another organization')}. Playground requests count toward an internal organization, which can't use it.</p></div></div></section>`}
       ${pgChatPanel(PG.model, !models.length)}
       <div class="pg-side"><section class="panel" aria-labelledby="pg-resp-h"><div class="panel-head"><h2 id="pg-resp-h">Response</h2></div><div class="panel-body" id="pg-resp"></div></section></div>
     </div>`;
@@ -1529,7 +1545,7 @@ function drawResponse({ e }) {
 
 /* Load-balanced Playground: requests go through llmlb routing (#lb-playground?model=). */
 function renderLbPlayground(root, params) {
-  pgResetFor('lb');
+  pgResetFor('lb:' + MY_SCOPE());
   if (!IS_ADMIN) PG.org = MY_ORG;
   const models = pgModels(MY_SCOPE());
   const want = params.get('model');
@@ -1543,7 +1559,7 @@ function renderLbPlayground(root, params) {
   root.innerHTML = `${staleBanner()}
     <section class="panel pg-head" aria-label="Routing target">
       <div class="target"><div class="eyebrow">Target</div><div class="target-name">${icon('route')}<span>llmlb load balancer</span></div><div class="mono muted" style="font-size:12px" translate="no">/v1/chat/completions</div></div>
-      <div class="badges"><span class="badge accent">${icon('route')}Load balanced</span><span class="badge outline"><span class="org-sym" style="--c:${org.c};width:16px;height:16px;font-size:8px" aria-hidden="true">${esc(org.sym)}</span>${esc(org.name)}</span><span class="badge ${org.poolEps ? 'info' : 'outline'}">${org.poolEps ? 'Dedicated pool' : 'Shared pool'} · ${eps.filter(e => e.status === 'online').length} online</span></div>
+      <div class="badges"><span class="badge accent">${icon('route')}Load balanced</span><span class="badge outline"><span class="org-sym" style="--c:${org.c};width:16px;height:16px;font-size:8px" aria-hidden="true">${esc(org.sym)}</span>${esc(org.name)}</span><span class="badge ${org.poolEps ? 'info' : 'outline'}">${org.poolEps ? 'Dedicated pool' : 'Shared pool'}${IS_ADMIN || org.poolEps ? ` · ${eps.filter(e => e.status === 'online').length} online` : ''}</span></div>
     </section>
     <div class="pg-grid">
       ${pgSettingsPanel(models, { orgSelect: IS_ADMIN })}
@@ -1561,10 +1577,10 @@ function drawRouting() {
   const preview = !L && PG.model ? pgCandidates(MY_SCOPE(), PG.model) : null;
   const candTable = (rows, chosenId) => `<table class="cand"><thead><tr><th scope="col">Endpoint</th><th scope="col" class="r">In flight</th><th scope="col" class="r">TPS</th><th scope="col" class="r">Score</th></tr></thead><tbody>${rows.map(c => `<tr ${c.id === chosenId ? 'aria-current="true"' : ''}><td>${epLabel(c.id, c.name)}${c.id === chosenId ? ' <span class="badge accent sm">Selected</span>' : ''}</td><td class="r num">${c.inflight}/${c.slots}</td><td class="r num">${c.tps ? nf1.format(c.tps) : '—'}</td><td class="r num">${c.score ? nf1.format(c.score) : '0.0'}</td></tr>`).join('')}</tbody></table>`;
   el.innerHTML = `<section class="panel" aria-labelledby="pg-route-h"><div class="panel-head"><h2 id="pg-route-h">Routing</h2>${L ? `<span class="sub">${tFmt.format(L.at)}</span>` : ''}</div><div class="panel-body" style="display:grid;gap:12px">
-      ${L ? `<div class="route-pick">${icon('route')}<div style="min-width:0"><div class="eyebrow" style="margin-bottom:4px">Routed to</div>${epLabel(chosen?.id, chosen?.name || L.chosen)}</div><span class="badge ${L.reason === 'queued' ? 'warn' : 'ok'} sm" style="margin-left:auto">${L.reason === 'queued' ? `Queued ${nf0.format(L.queueMs)} ms` : 'Immediate'}</span></div>
+      ${L ? `<div class="route-pick">${icon('route')}<div style="min-width:0">${CAN.routingDetail ? `<div class="eyebrow" style="margin-bottom:4px">Routed to</div>${epLabel(chosen?.id, chosen?.name || L.chosen)}` : `<div class="eyebrow" style="margin-bottom:4px">Request ID</div><b class="mono" translate="no">${esc(L.rid)}</b>`}</div><span class="badge ${L.reason === 'queued' ? 'warn' : 'ok'} sm" style="margin-left:auto">${L.reason === 'queued' ? `Queued ${nf0.format(L.queueMs)} ms` : 'Immediate'}</span></div>
         ${CAN.routingDetail ? `<div><div class="section-title">Candidates · ${esc(L.model)}</div>${candTable(L.cands, L.chosen)}</div>` : ''}
         <div><div class="section-title">Response headers</div><dl class="hdrs"><dt>x-queue-status</dt><dd>${L.queueMs ? 'queued' : '—'}</dd><dt>x-queue-wait-ms</dt><dd>${L.queueMs ? L.queueMs : '—'}</dd></dl></div>`
-      : preview ? `${CAN.routingDetail && preview.length ? `<div><div class="section-title">Candidates · ${esc(PG.model)}</div>${candTable(preview, null)}</div>` : ''}<p class="muted" style="font-size:13px;margin:0">${preview.length ? `${preview.length} online endpoint${preview.length > 1 ? 's' : ''} can serve this model.` : 'No online endpoint in this pool serves this model.'}</p>`
+      : preview ? `${CAN.routingDetail && preview.length ? `<div><div class="section-title">Candidates · ${esc(PG.model)}</div>${candTable(preview, null)}</div>` : ''}<p class="muted" style="font-size:13px;margin:0">${preview.length ? (IS_ADMIN || orgById(MY_SCOPE())?.poolEps ? `${preview.length} online endpoint${preview.length > 1 ? 's' : ''} can serve this model.` : 'This model is ready.') : 'No online endpoint in this pool serves this model.'}</p>`
       : '<p class="muted" style="font-size:13px;margin:0">Select a model to see where requests can go.</p>'}
     </div></section>
     <section class="panel" aria-labelledby="pg-log-h"><div class="panel-head"><h2 id="pg-log-h">Recent requests</h2><span class="sub">This session</span></div><div class="panel-body">${PG.log.length ? `<ul class="rlog">${PG.log.map(r => `<li><span class="t">${tFmt.format(r.at)}</span><span class="ep">${esc(r.ep)} <span class="muted mono">${esc(r.model)}</span></span><span class="d">${r.queueMs ? `+${nf0.format(r.queueMs)} · ` : ''}${nf1.format(r.ms / 1000)} s</span></li>`).join('')}</ul>` : '<p class="muted" style="font-size:13px;margin:0">No requests yet.</p>'}</div></section>`;
@@ -1660,7 +1676,7 @@ function orgForm(o) {
 function renderUsers(root, params) {
   const orgF = IS_ADMIN ? (params.get('org') || '') : MY_ORG;
   const q = (params.get('q') || '').toLowerCase();
-  const list = S.users.filter(u => (!orgF || (orgF === 'none' ? !u.ms.length : roleIn(u, orgF))) && (!q || u.name.includes(q) || u.email.toLowerCase().includes(q)));
+  const list = S.users.filter(u => (!orgF || (orgF === 'none' ? !u.ms.length && !u.sys : roleIn(u, orgF))) && (!q || u.name.includes(q) || u.email.toLowerCase().includes(q)));
   const unassigned = S.users.filter(u => !u.ms.length && !u.sys).length;
   root.innerHTML = `
     ${IS_ADMIN && S.requests.length ? `<section class="panel" style="margin-bottom:16px" aria-labelledby="req-h"><div class="panel-head"><h2 id="req-h">Registration requests</h2><span class="sub">Approving assigns the account to an organization.</span></div>
@@ -1733,11 +1749,24 @@ function userForm(u) {
       });
       u.ms = orgs.filter(o => v['m_' + o.id]).map(o => ({ org: o.id, role: v['m_' + o.id] }));
       if (u.sys !== v.sys) logAudit('User', null, u.name, 'Global admin', u.sys ? 'Yes' : 'No', v.sys ? 'Yes' : 'No');
+      const selfDemoted = u === ME && u.sys && !v.sys;
       u.sys = v.sys;
+      if (selfDemoted) { SESSION_ENDED = true; route(true); return; }
       toast('ok', `${u.name} saved`, changes.length ? changes.join(' · ') : (u.ms.length ? `${u.ms.length} organization${u.ms.length > 1 ? 's' : ''}` : 'Unassigned'));
       route(true);
     },
   });
+}
+
+function renderBlocked(root) {
+  $('#ctx').hidden = true; $('#navs').hidden = true; $('#update-pill').hidden = true; $('#pg-btn').hidden = true; $('#user-role').textContent = '';
+  if (SESSION_ENDED) {
+    $('#crumb').textContent = 'Account'; $('#page-title').textContent = 'Sign in again'; document.title = 'llmlb · Sign in again';
+    root.innerHTML = `<section class="panel"><div class="empty">${icon('lock', 'big')}<h3>Your permissions changed</h3><p>Sign in again to continue with your current role.</p><a class="btn primary" href="${location.pathname}">Sign In</a></div></section>`;
+    return;
+  }
+  $('#crumb').textContent = 'Account'; $('#page-title').textContent = 'Choose an organization'; document.title = 'llmlb · Choose an organization';
+  root.innerHTML = `<section class="panel"><div class="empty">${icon('orgs', 'big')}<h3>This organization isn't available</h3><p>It doesn't exist or your account isn't a member. Choose one of your organizations.</p><div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">${ME.ms.map(m => `<a class="btn" href="${ctxHref(m.org)}">${esc(orgById(m.org).name)}</a>`).join('')}</div></div></section>`;
 }
 
 /* ═════════════ API keys ═════════════ */
@@ -1958,11 +1987,13 @@ function wireSettings() {
       errors[0].inp.focus(); return;
     }
     sum.innerHTML = '';
+    /* The values that passed validation are the values that are saved and audited. Edits are locked until the save finishes. */
+    const snap = JSON.parse(JSON.stringify(S.draft)), changes = diffQueue();
+    $$('#sec-queue input, #discard-btn').forEach(el => { el.disabled = true; });
     const btn = $('#save-btn'); btn.disabled = true; btn.innerHTML = '<span class="spinner xs" aria-hidden="true"></span>Saving…';
     await sleep(650);
-    const changes = diffQueue();
     const norm = (v) => v == null ? null : +String(v).trim().replace(/,/g, '');
-    S.queue = { global: { wait: norm(S.draft.global.wait), cap: norm(S.draft.global.cap) }, overrides: Object.fromEntries(Object.entries(S.draft.overrides).map(([k, v]) => [k, { wait: norm(v.wait), cap: norm(v.cap) }])) };
+    S.queue = { global: { wait: norm(snap.global.wait), cap: norm(snap.global.cap) }, overrides: Object.fromEntries(Object.entries(snap.overrides).map(([k, v]) => [k, { wait: norm(v.wait), cap: norm(v.cap) }])) };
     changes.forEach(c => logAudit('Queue', c.org, c.target, c.field, c.from, c.to));
     S.draft = cloneQueue(); S.dirty = false;
     route(true);
@@ -2114,6 +2145,7 @@ function route() {
   $('#crumb').textContent = meta.group; $('#page-title').textContent = routeLabel(meta); document.title = `llmlb · ${routeLabel(meta)}`;
   renderNav(meta.parent || r);
   const root = $('#content');
+  if (BAD_ORG || SESSION_ENDED) { renderBlocked(root); return; }
   if (r === 'settings') renderSettings(root, sub, params);
   else if (r === 'playground') renderEndpointPlayground(root, sub);
   else if (r === 'lb-playground') renderLbPlayground(root, params);
@@ -2151,7 +2183,8 @@ function tick() {
       s.running = Math.round(walk(s.running, 1, 0, o.k));
       s.slot = s.running >= o.k ? Math.round(walk(s.slot, 1, 0, 4)) : 0;
       s.queued = Math.round(walk(s.queued, 1.5, 0, Math.min(effective(id).cap, 14)));
-      if (s.queued) s.avg = +walk(s.avg || 5, 1.2, 1, 80).toFixed(1);
+      s.done = Math.round(walk(s.done || 0, 2, 0, 90));
+      if (s.done) s.avg = +walk(s.avg || 5, 1.2, 0, 80).toFixed(1);
     });
     push('queue', totalQueued());
     push('active', online().reduce((a, e) => a + e.inflight, 0));

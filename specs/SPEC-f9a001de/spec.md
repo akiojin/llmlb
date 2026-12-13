@@ -4,7 +4,7 @@
 
 | 仕様ID | 状態 | 版 | コード基準 | 作成日 |
 | --- | --- | --- | --- | --- |
-| SPEC-f9a001de | 下書き（as-is） | 2 | `b2b0dff7` | 2026-12-13 |
+| SPEC-f9a001de | 下書き（as-is） | 3 | `b2b0dff7` | 2026-12-13 |
 
 ## 背景と範囲
 
@@ -12,8 +12,8 @@
 
 ## 対象コード
 
-- `llmlb/src/web/dashboard/src/` の [pages/EndpointPlayground.tsx](../../llmlb/src/web/dashboard/src/pages/EndpointPlayground.tsx)、[pages/LoadBalancerPlayground.tsx](../../llmlb/src/web/dashboard/src/pages/LoadBalancerPlayground.tsx)、両画面の `viewmodels/`、`hooks/usePlayground.ts`、`components/playground/` と `lib/api/` の送信経路を扱う。
-- `llmlb/src/api/router/` の `endpoints.rs` と `dashboard.rs` で直接指定とLB経由を区別する。Load Testはブラウザー側の試行が対象。サーバー側のTPSベンチマークは範囲外。
+- `llmlb/src/web/dashboard/src/` の [pages/EndpointPlayground.tsx](../../llmlb/src/web/dashboard/src/pages/EndpointPlayground.tsx)、[pages/LoadBalancerPlayground.tsx](../../llmlb/src/web/dashboard/src/pages/LoadBalancerPlayground.tsx)、両画面の `viewmodels/`、`hooks/usePlayground.ts`、`components/playground/`、`lib/reasoning.ts` の応答分離と `lib/api/` の送信経路を扱う。
+- `llmlb/src/api/router/` の `endpoints.rs` と `dashboard.rs` で直接指定とLB経由を区別する。ブラウザーのLoad Testと比較するため、画面とは独立した `llmlb/src/api/benchmarks.rs` のTPS測定も扱う。
 
 ファイル別の対応と他の仕様との重なりは[コード → SPEC 対応表](../README.md#spec-map)を参照。
 
@@ -25,8 +25,8 @@
 ## ユーザーシナリオと受け入れシナリオ
 
 - US-001　利用者として、指定した1台でモデルの応答を確認する。（AC-001、AC-002、AC-003、AC-010）
-- US-002　利用者として、LB経由の会話や画像生成を試し、どこで処理されたかを確認する。（AC-004、AC-005、AC-006、AC-007）
-- US-003　管理者として、LBのLoad Testで進捗と成否を観測する。（AC-008、AC-009）
+- US-002　利用者として、LB経由の会話や画像生成を試し、どこで処理されたかを確認する。（AC-004、AC-005、AC-006、AC-007、AC-011）
+- US-003　管理者として、LBのLoad TestとサーバーのTPS測定の権限・進捗・成否を区別する。（AC-008、AC-009、AC-012、AC-013）
 
 ## 機能要件
 
@@ -41,6 +41,9 @@
 | FR-007 | 送信失敗時は利用者の発言を残して入力文を戻す。利用者による停止を通常の送信エラーとして通知しない。会話は空で初期化し、再読込時に保存済み会話を読み戻す処理は確認できない。 | [usePlayground.ts L16](../../llmlb/src/web/dashboard/src/hooks/usePlayground.ts#L16-L31)、[useEndpointPlaygroundViewModel.ts L210](../../llmlb/src/web/dashboard/src/viewmodels/useEndpointPlaygroundViewModel.ts#L210-L266)、[useLoadBalancerPlaygroundViewModel.ts L415](../../llmlb/src/web/dashboard/src/viewmodels/useLoadBalancerPlaygroundViewModel.ts#L415-L435) |
 | FR-008 | LBのチャット完了後は要求履歴と実行を照合し、接続先別の件数・成功・失敗・平均時間を表示する。照合失敗でも会話の応答は残る。画像生成ではこの分布照合をしない。 | [useLoadBalancerPlaygroundViewModel.ts L77](../../llmlb/src/web/dashboard/src/viewmodels/useLoadBalancerPlaygroundViewModel.ts#L77-L110)、[useLoadBalancerPlaygroundViewModel.ts L266](../../llmlb/src/web/dashboard/src/viewmodels/useLoadBalancerPlaygroundViewModel.ts#L266-L304)、[useLoadBalancerPlaygroundViewModel.ts L340](../../llmlb/src/web/dashboard/src/viewmodels/useLoadBalancerPlaygroundViewModel.ts#L340-L355)、[useLoadBalancerPlaygroundViewModel.ts L415](../../llmlb/src/web/dashboard/src/viewmodels/useLoadBalancerPlaygroundViewModel.ts#L415-L435) |
 | FR-009 | Load TestはLBのAdmin専用で、送信先は `/api/dashboard/playground/load-test/chat/completions`。初期値は200件・並列10・間隔0ミリ秒。モデルが必要で重複開始を防ぐ。空の入力には既定の試験文を使う。非ストリームで実行し、進捗・成功・失敗を表示。停止は新規発行を止め進行中のブラウザ要求も取り消す。 | [LoadBalancerPlayground.tsx L48](../../llmlb/src/web/dashboard/src/pages/LoadBalancerPlayground.tsx#L48-L130)、[useLoadBalancerPlaygroundViewModel.ts L26](../../llmlb/src/web/dashboard/src/viewmodels/useLoadBalancerPlaygroundViewModel.ts#L26-L31)、[useLoadBalancerPlaygroundViewModel.ts L448](../../llmlb/src/web/dashboard/src/viewmodels/useLoadBalancerPlaygroundViewModel.ts#L448-L553)、[dashboard.rs L141](../../llmlb/src/api/router/dashboard.rs#L141-L166) |
+| FR-010 | 両画面のチャットは先頭候補の回答（content）と推論文（reasoning_contentを優先、なければreasoning）を分離する。推論文はShow reasoningで展開し、回答コピーには含めない。チャット用cURLではLBが送信用に変換する一方、直接指定は画面の会話列を使うため推論文・添付を含み得る。 | [応答の分離](../../llmlb/src/web/dashboard/src/lib/reasoning.ts#L38-L53)、[表示とコピー](../../llmlb/src/web/dashboard/src/components/playground/MessageList.tsx#L90-L119)、[送信用変換](../../llmlb/src/web/dashboard/src/components/playground/types.ts#L74-L99)、[LB](../../llmlb/src/web/dashboard/src/viewmodels/useLoadBalancerPlaygroundViewModel.ts#L571-L582)、[直接指定](../../llmlb/src/web/dashboard/src/viewmodels/useEndpointPlaygroundViewModel.ts#L244-L278) |
+| FR-011 | サーバーのTPS測定はJWTと変更必須の解除が必要。POST `/api/benchmarks/tps` はハンドラーでもAdminを要求。受付は202と実行IDを返す。GET `/api/benchmarks/tps/{run_id}` はAdminや起動者に限定されず、メモリ内に実行がなければ404。 | [経路](../../llmlb/src/api/router/dashboard.rs#L75-L80)、[一般JWT](../../llmlb/src/api/router/dashboard.rs#L187-L199)、[開始・照会](../../llmlb/src/api/benchmarks.rs#L249-L315)、[状態と上限](../../llmlb/src/api/benchmarks.rs#L25-L37) |
+| FR-012 | TPS測定はモデル必須、既定20件・並列4（1〜500件・並列1〜64）。各試行はモデルを提供するOnlineの先を巡回し、固定文で非ストリームのChat、CompletionsまたはResponsesを直接要求する。送信から応答受領までを本文解析前に計時し、出力トークン数が正の成功標本でTPSを集計する。 | [入力](../../llmlb/src/api/benchmarks.rs#L81-L128)、[並列実行](../../llmlb/src/api/benchmarks.rs#L378-L400)、[選択・計測](../../llmlb/src/api/benchmarks.rs#L421-L489)、[本文と集計](../../llmlb/src/api/benchmarks.rs#L492-L594) |
 
 ## 受け入れ基準
 
@@ -56,6 +59,9 @@
 - [ ] AC-008 （US-003、FR-003、FR-009）**Given** ViewerがLBを開き **When** 操作可能なモードを確認する。 **Then** Chatは利用でき、Load Testは管理者に限られる。
 - [ ] AC-009 （US-003、FR-009、NFR-003）**Given** Adminがモデルを選択し **When** 試験を開始して途中で停止する。 **Then** 進捗を表示し、重ねて開始できず、停止後に新たな要求を発行しない。
 - [ ] AC-010 （US-001、FR-004、NFR-001）**Given** チャット画面で **When** 4 MiBを超えるファイルを1件添付する。 **Then** 対象のファイルは添付上限を超え、通常の送信入力に加わらない。
+- [ ] AC-011 （US-002、FR-010）**Given** LBで回答と推論文を別々に含む応答を受け **When** 推論文を展開して回答のコピー対象を確認する。 **Then** 推論文を読めるが回答コピーは本文だけ。チャット用cURLも推論文を含まない。
+- [ ] AC-012 （US-003、FR-011）**Given** 変更必須を解消したViewerと、Adminが開始した既知の実行があり **When** Viewerの開始と結果参照の権限を比較する。 **Then** 開始は403。既存実行の参照にはAdmin条件がなく、保持中は取得できる。
+- [ ] AC-013 （US-003、FR-011、FR-012）**Given** Adminがモデルだけを指定し、全試行で正常な応答を受けるが出力トークン数が未報告のとき **When** TPS測定を完了する。 **Then** 20件、並列上限4で実行し、成功20件に対しTPS標本は0件。
 
 ## 非機能要件
 
@@ -63,7 +69,7 @@
 | --- | --- | --- |
 | NFR-001 | チャット入力上限は画面で100,000文字、添付は1件4 MiB。ブラウザでの上限とHTTPリクエスト全体の上限は別。 | [types.ts L8](../../llmlb/src/web/dashboard/src/components/playground/types.ts#L8-L11)、[dashboard.rs L115](../../llmlb/src/api/router/dashboard.rs#L115-L139)、[usePlayground.ts L50](../../llmlb/src/web/dashboard/src/hooks/usePlayground.ts#L50-L67)、[useEndpointPlaygroundViewModel.ts L115](../../llmlb/src/web/dashboard/src/viewmodels/useEndpointPlaygroundViewModel.ts#L115-L125)、[useLoadBalancerPlaygroundViewModel.ts L307](../../llmlb/src/web/dashboard/src/viewmodels/useLoadBalancerPlaygroundViewModel.ts#L307-L319) |
 | NFR-002 | LBの分布照合は100件ずつ最大30ページ。該当履歴を取得できない場合もある。 | [useLoadBalancerPlaygroundViewModel.ts L266](../../llmlb/src/web/dashboard/src/viewmodels/useLoadBalancerPlaygroundViewModel.ts#L266-L304) |
-| NFR-003 | 試験件数と並列数は最小1、間隔は最小0ミリ秒に調整される。これは試験側の送信設定であり、組織に割り当てた実行枠ではない。 | [useLoadBalancerPlaygroundViewModel.ts L448](../../llmlb/src/web/dashboard/src/viewmodels/useLoadBalancerPlaygroundViewModel.ts#L448-L462) |
+| NFR-003 | ブラウザーのLoad Testの試験件数と並列数は最小1、間隔は最小0ミリ秒に調整される。これは試験側の送信設定であり、組織に割り当てた実行枠ではない。 | [useLoadBalancerPlaygroundViewModel.ts L448](../../llmlb/src/web/dashboard/src/viewmodels/useLoadBalancerPlaygroundViewModel.ts#L448-L462) |
 
 ## 成功基準
 
@@ -78,7 +84,7 @@
 ## 未決定
 
 - Q-11　[NEEDS CLARIFICATION: LBの会話をブラウザに保存するか。保存する場合、本文・添付の保持とログアウト時の消去をどう扱うか。]
-- Q-12　[NEEDS CLARIFICATION: 接続先直接指定と負荷試験を誰に許し、実推論をどの利用者・組織の枠に帰属させるか。]
+- Q-12　[NEEDS CLARIFICATION: 直接指定・負荷試験・TPSベンチマークの起動と結果参照を誰に許し、内部の検証枠と顧客専有先の検証条件をどう定めるか。]
 
 ## 関連資料
 

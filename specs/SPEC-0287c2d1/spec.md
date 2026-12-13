@@ -4,7 +4,7 @@
 
 | 仕様ID | 状態 | 版 | コード基準 | 作成日 |
 | --- | --- | --- | --- | --- |
-| SPEC-0287c2d1 | 下書き（as-is） | 2 | `b2b0dff7` | 2026-12-13 |
+| SPEC-0287c2d1 | 下書き（as-is） | 3 | `b2b0dff7` | 2026-12-13 |
 
 ## 背景と範囲
 
@@ -13,7 +13,7 @@ API利用者が、指定したモデルと入力に対してどの経路で応�
 ## 対象コード
 
 - `llmlb/src/` の [api/router/inference.rs](../../llmlb/src/api/router/inference.rs) から `api/openai/`、`api/anthropic.rs`、`api/responses.rs`、`api/images.rs`、`api/audio.rs` への経路を扱う。
-- [api/proxy.rs](../../llmlb/src/api/proxy.rs) の転送・再試行、`api/openai/catalog.rs` の公開一覧、`db/request_history.rs` の記録が対象。登録・配布用のモデル管理APIとクラウド計測の外部出力は範囲外。
+- [api/proxy.rs](../../llmlb/src/api/proxy.rs) の転送・再試行、`api/openai/catalog.rs` の公開一覧、`db/request_history.rs` の記録が対象。`cloud_metrics.rs` と `db/cloud_metrics.rs` のクラウド日次計測・出力、`llmlb/migrations/` の履歴初期化も含む。管理APIの権限は [SPEC-30cb8020](../SPEC-30cb8020/spec.md) を参照。
 
 ファイル別の対応と他の仕様との重なりは[コード → SPEC 対応表](../README.md#spec-map)を参照。
 
@@ -27,7 +27,7 @@ API利用者が、指定したモデルと入力に対してどの経路で応�
 
 - US-001　API利用者として、許可されたAPIでモデルを確認し対話や埋め込みを実行する。（AC-001、AC-002、AC-003、AC-004、AC-010）
 - US-002　互換APIの利用者として、画像、音声、Responses、Messages を利用する。（AC-005、AC-006）
-- US-003　運用者として、エラー応答、再試行と記録の差を見分ける。（AC-007、AC-008、AC-009、AC-011）
+- US-003　運用者として、エラー応答、再試行と記録の差を見分ける。（AC-007、AC-008、AC-009、AC-011、AC-012、AC-013）
 
 ## 機能要件
 
@@ -43,6 +43,8 @@ API利用者が、指定したモデルと入力に対してどの経路で応�
 | FR-008 | `/v1/images/generations`、`/v1/images/edits`、`/v1/images/variations` は画像生成APIとモデル、次にモデルと画像生成能力の一致を調べる。登録先が全て停止中なら別モデルへ流さない。未登録時には画像生成能力だけで候補を選ぶ分岐もある。 | [inference.rs L23](../../llmlb/src/api/router/inference.rs#L23-L30)、[images.rs L233](../../llmlb/src/api/images.rs#L233-L272)、[images.rs L409](../../llmlb/src/api/images.rs#L409-L424)、[images.rs L676](../../llmlb/src/api/images.rs#L676-L692) |
 | FR-009 | `/v1/audio/transcriptions` と `/v1/audio/speech` はそれぞれ文字起こし・音声合成能力を持つオンライン先の先頭を選ぶ。該当先がなければサービス利用不可となる。 | [audio.rs L169](../../llmlb/src/api/audio.rs#L169-L205)、[audio.rs L321](../../llmlb/src/api/audio.rs#L321-L330)、[audio.rs L446](../../llmlb/src/api/audio.rs#L446-L456) |
 | FR-010 | 推論履歴はキーID・トークン量を持ち得る。OpenAI系の試行ごとの保存、ストリーム2xx開始時の履歴作成、終端時の負荷・統計更新は別々に進む。OpenAI系の履歴IDとUTC時刻は履歴行の生成時に付く。ストリームでは完走前にも記録され、接続先の日次統計にはサーバーの現地日付を使う。本文中の一部データは置換されるが通常の文章は残る。 | [protocol.rs L63](../../llmlb/src/common/protocol.rs#L63-L103)、[proxy_post.rs L223](../../llmlb/src/api/openai/proxy_post.rs#L223-L230)、[proxy_post.rs L412](../../llmlb/src/api/openai/proxy_post.rs#L412-L449)、[proxy.rs L436](../../llmlb/src/api/proxy.rs#L436-L483)、[openai_util.rs L206](../../llmlb/src/api/openai_util.rs#L206-L248)、[履歴行の生成](../../llmlb/src/common/protocol.rs#L387-L421)、[日次統計](../../llmlb/src/api/proxy.rs#L605-L624) |
+| FR-011 | クラウド転送ではプロバイダー別のPrometheus指標と、UTC日別のDB集計は別経路。後者はOpenAI系とMessagesでステータスと遅延を非同期記録し、転送エラー時に502を記録する分岐もある。日別出力はJSONまたはCSV。2xxを成功とし、件数・平均・p95を返す。集計期間は当日を含む1〜90日、既定90日。組織別の台帳ではない。 | [OpenAI系](../../llmlb/src/api/openai/cloud.rs#L84-L123)、[Messages](../../llmlb/src/api/anthropic.rs#L169-L212)、[計測と記録](../../llmlb/src/cloud_metrics.rs#L39-L100)、[日別出力](../../llmlb/src/cloud_metrics.rs#L122-L185)、[集計](../../llmlb/src/db/cloud_metrics.rs#L73-L125)、[計測表](../../llmlb/migrations/031_add_cloud_request_metrics.sql#L5-L14) |
+| FR-012 | DB移行028の初回適用は要求履歴と接続先の日次統計を消し、接続先の累計・成功・失敗件数を0にする。保持日数による定期削除とは別。 | [移行実行](../../llmlb/src/db/migrations.rs#L209-L220)、[初期化対象](../../llmlb/migrations/028_reset_dashboard_operational_metrics.sql#L1-L11) |
 
 ## 受け入れ基準
 
@@ -59,6 +61,8 @@ API利用者が、指定したモデルと入力に対してどの経路で応�
 - [ ] AC-009 （US-003、FR-006、FR-010、NFR-002）**Given** ストリームが2xxで始まり **When** 出力途中で上流が停止する。 **Then** 別ノードへ送り直さず、開始時の履歴だけでは完走を判断できない。
 - [ ] AC-010 （US-001、FR-002、NFR-001）**Given** 認証済みで推論本文の上限が20 MiBのとき、 **When** 上限を超えるJSONを対象のChat経路へ渡す。 **Then** 本文の読取りが拒否され、転送先での実行に進まない。
 - [ ] AC-011 （US-003、FR-010、NFR-003）**Given** 履歴の削除処理が既定設定で稼働し、 **When** 保持期間を超えた記録の削除周期を経る。 **Then** 古い記録は履歴の取得対象から外れる。
+- [ ] AC-012 （US-003、FR-011）**Given** 同一UTC日・同一プロバイダーに200と502が1件ずつ記録され **When** 対象日のクラウド日別集計を取得する。 **Then** 要求2件、成功1件、エラー1件となる。実行組織の内訳はない。
+- [ ] AC-013 （US-003、FR-012）**Given** 履歴と日次統計がある移行028適用前のDBで **When** 028を適用する。 **Then** 両表の行は消え、接続先の件数は0となる。登録済み接続先は残る。
 
 ## 非機能要件
 
@@ -81,7 +85,7 @@ API利用者が、指定したモデルと入力に対してどの経路で応�
 ## 未決定
 
 - Q-01　[NEEDS CLARIFICATION: 全候補の混雑拒否が続くとき、未実行と判断する条件と接続維持の限界をどう定めるか。]
-- Q-02　[NEEDS CLARIFICATION: 本文の保存、保持期限、クラウド転送を許す対象と承認者をどう決めるか。]
+- Q-02　[NEEDS CLARIFICATION: 本文の保存を例外的に認める承認者と保持期限は何か。別に、クラウド転送を提供する組織と許可手続をどう決めるか。]
 
 ## 関連資料
 

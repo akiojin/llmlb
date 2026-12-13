@@ -4,7 +4,7 @@
 
 | 仕様ID | 状態 | 版 | コード基準 | 作成日 |
 | --- | --- | --- | --- | --- |
-| SPEC-93f145d3 | 下書き（as-is） | 2 | `b2b0dff7` | 2026-12-13 |
+| SPEC-93f145d3 | 下書き（as-is） | 3 | `b2b0dff7` | 2026-12-13 |
 
 ## 背景と範囲
 
@@ -14,6 +14,7 @@
 
 - `llmlb/src/` の [api/proxy.rs](../../llmlb/src/api/proxy.rs) と各推論ハンドラーで待機の有無を判定し、[balancer/manager.rs](../../llmlb/src/balancer/manager.rs)、`balancer/lease.rs`、`balancer/activity.rs` の選択・実行・計数を追う。
 - `registry/endpoints.rs`、`health/endpoint_checker.rs`、`db/endpoints.rs` は候補の状態変化、`inference_gate.rs` と `update/apply.rs` は更新時の受付停止に限る。
+- `main.rs`、`server.rs`、`shutdown.rs` は通常の受付開始と停止を扱う。別プロセスへの実行枠の引継ぎはない。
 
 ファイル別の対応と他の仕様との重なりは[コード → SPEC 対応表](../README.md#spec-map)を参照。
 
@@ -24,8 +25,8 @@
 
 ## ユーザーシナリオと受け入れシナリオ
 
-- US-001　推論利用者として、モデルに対応する候補と混雑時の動作を把握する。（AC-001、AC-002、AC-003、AC-004、AC-005、AC-006、AC-007）
-- US-002　運用者として、実行中・待機中・故障・更新中を区別する。（AC-008、AC-009、AC-010、AC-011）
+- US-001　推論利用者として、モデルに対応する候補と混雑時の動作を把握する。（AC-001、AC-002、AC-003、AC-004、AC-005、AC-006、AC-007、AC-012）
+- US-002　運用者として、実行中・待機中・故障・更新中を区別する。（AC-008、AC-009、AC-010、AC-011、AC-013）
 
 ## 機能要件
 
@@ -33,13 +34,14 @@
 | --- | --- | --- |
 | FR-001 | ローカルではモデル名に合うOnlineの候補を抽出する。必要に応じて対応APIも条件になる。顧客、専有プール、優先度の区別はない。 | [endpoints.rs L237](../../llmlb/src/registry/endpoints.rs#L237-L296)、[proxy.rs L170](../../llmlb/src/api/proxy.rs#L170-L205) |
 | FR-002 | モデルとAPI種別のTPSを実行中件数＋1で割り、降順で選ぶ。同点はエンドポイント間で巡回。未計測またはモデル指定で種別がなければTPSは0。TPSの指数移動平均は新しい測定値の重み0.2。 | [manager.rs L285](../../llmlb/src/balancer/manager.rs#L285-L308)、[manager.rs L370](../../llmlb/src/balancer/manager.rs#L370-L407)、[manager.rs L1041](../../llmlb/src/balancer/manager.rs#L1041-L1046)、[types.rs L86](../../llmlb/src/balancer/types.rs#L86-L100) |
-| FR-003 | ローカルのResponsesとMessagesは、対応する実行中件数ゼロまたは負荷情報未登録の先があれば待機を省く。それ以外は枠の空き通知を待つ処理を通り、最後に通常のTPS順位で選ぶ。空いていた先に固定しない。 | [responses.rs L143](../../llmlb/src/api/responses.rs#L143-L157)、[anthropic.rs L332](../../llmlb/src/api/anthropic.rs#L332-L380)、[proxy.rs L66](../../llmlb/src/api/proxy.rs#L66-L125)、[manager.rs L474](../../llmlb/src/balancer/manager.rs#L474-L486) |
+| FR-003 | ローカルのResponsesとMessagesは、同じモデルを提供するOnlineの接続先に実行中0件または負荷情報未登録のものがあれば待機を省く。この空き判定にはAPI種別を使わない。空きがなければ待機処理に進む。待機の有無にかかわらず、その後でモデル・API種別に応じて通常のTPS順位で選ぶ。空いていた先に固定しない。 | [responses.rs L143](../../llmlb/src/api/responses.rs#L143-L157)、[anthropic.rs L332](../../llmlb/src/api/anthropic.rs#L332-L380)、[proxy.rs L66](../../llmlb/src/api/proxy.rs#L66-L125)、[manager.rs L474](../../llmlb/src/balancer/manager.rs#L474-L486)、[モデル名と状態](../../llmlb/src/registry/endpoints.rs#L237-L265)、[選択時の引数](../../llmlb/src/balancer/manager.rs#L939-L947) |
 | FR-004 | 全モデル共通の上限は100件。入列時に上限を超えた要求は待たず選択へ進む。入列できた場合は空きを再確認し、既に空いていれば復帰。待つ場合も通知か5秒の経過で復帰する。待機自体の終了は混雑エラーを作らない。 | [proxy.rs L38](../../llmlb/src/api/proxy.rs#L38-L49)、[proxy.rs L67](../../llmlb/src/api/proxy.rs#L67-L96)、[manager.rs L523](../../llmlb/src/balancer/manager.rs#L523-L546) |
 | FR-005 | 待機を経た場合は通知・時間切れのどちらも経過時間を保持する。対応する応答では x-queue-status が queued、x-queue-wait-ms が経過ミリ秒。最初から空き、または満員ならこの待機情報を付けない。待機理由と順位は返さない。 | [proxy.rs L67](../../llmlb/src/api/proxy.rs#L67-L96)、[responses.rs L85](../../llmlb/src/api/responses.rs#L85-L95)、[responses.rs L355](../../llmlb/src/api/responses.rs#L355-L376)、[anthropic.rs L696](../../llmlb/src/api/anthropic.rs#L696-L707)、[anthropic.rs L910](../../llmlb/src/api/anthropic.rs#L910-L920) |
 | FR-006 | Chat・Completions・Embeddingsは候補列を直ちに取得。画像と音声も独自に選択する。これらはFR-004の待ち列を通らない。 | [proxy_post.rs L108](../../llmlb/src/api/openai/proxy_post.rs#L108-L132)、[proxy.rs L148](../../llmlb/src/api/proxy.rs#L148-L205)、[images.rs L233](../../llmlb/src/api/images.rs#L233-L272)、[audio.rs L169](../../llmlb/src/api/audio.rs#L169-L200) |
 | FR-007 | 共通の実行追跡では開始時に件数を増やし、通常完了か実行権の破棄で解放を試みる。待機と実行は別計数。活動表示の待機合計は全体値で、個別ノードの待機値は0。 | [manager.rs L99](../../llmlb/src/balancer/manager.rs#L99-L135)、[manager.rs L554](../../llmlb/src/balancer/manager.rs#L554-L577)、[lease.rs L42](../../llmlb/src/balancer/lease.rs#L42-L99) |
 | FR-008 | OpenAI系で非成功応答等を失敗として記録すると、Onlineから初回でError、同一先で連続失敗が2に達するとOfflineになり得る。成功は推論失敗の連続数を消し、状態の回復は死活監視が担う。 | [proxy_post.rs L526](../../llmlb/src/api/openai/proxy_post.rs#L526-L547)、[proxy.rs L634](../../llmlb/src/api/proxy.rs#L634-L653)、[endpoints.rs L24](../../llmlb/src/registry/endpoints.rs#L24)、[endpoints.rs L415](../../llmlb/src/registry/endpoints.rs#L415-L458)、[endpoint_checker.rs L296](../../llmlb/src/health/endpoint_checker.rs#L296-L314) |
 | FR-009 | 本体更新の受付停止中は対象の新規推論に503を返す。処理中の完了待ちと強制中断がある。ノード混雑や組織の契約枠とは別の制御。 | [inference.rs L40](../../llmlb/src/api/router/inference.rs#L40-L60)、[inference_gate.rs L52](../../llmlb/src/inference_gate.rs#L52-L81)、[inference_gate.rs L177](../../llmlb/src/inference_gate.rs#L177-L230) |
+| FR-010 | 起動時の初期化後に待受を開始。アドレス使用中は5秒を期限に100ミリ秒間隔で再試行する。Ctrl+C、UnixのSIGTERM、内部の終了要求のいずれかでHTTPサーバーの通常終了を開始する。更新時の強制中断とは別。 | [起動](../../llmlb/src/main.rs#L181-L192)、[待受と終了](../../llmlb/src/server.rs#L8-L65)、[再試行](../../llmlb/src/server.rs#L68-L92)、[終了通知](../../llmlb/src/shutdown.rs#L27-L45) |
 
 ## 受け入れ基準
 
@@ -56,6 +58,8 @@
 - [ ] AC-009 （US-002、FR-008、NFR-002）**Given** オンライン先で非成功応答が記録され **When** 状態遷移が反映される。 **Then** Errorでも通常候補から外れる。全顧客の停止は導けない。
 - [ ] AC-010 （US-002、FR-009）**Given** 本体更新で受付停止中に **When** 対象推論を送る。 **Then** 混雑待機には進まず503となる。
 - [ ] AC-011 （US-002、FR-007、NFR-003）**Given** 非同期実行環境が稼働したまま **When** 共通の実行権が明示完了なしに破棄される。 **Then** 解放処理が起動される。環境の終了をまたいだ復旧は対象外。
+- [ ] AC-012 （US-001、FR-001、FR-003）**Given** 同じモデルのOnlineの接続先で、対象APIに非対応の1台だけが空き、対応する1台は処理中のとき **When** 待機要否を判定する。 **Then** 空きありとして待機を省く。転送候補は別に判定する。
+- [ ] AC-013 （US-002、FR-009、FR-010、NFR-003）**Given** 新たな実行のない待受中に **When** 内部の終了要求を受け取る。 **Then** HTTPの終了処理に進む。更新の適用や他サーバーへの実行枠移管は行わない。
 
 ## 非機能要件
 
@@ -79,9 +83,9 @@
 
 ## 未決定
 
-- Q-03　[NEEDS CLARIFICATION: 同時接続と同時実行のどちらを何単位で制限し、再送やストリームをどう数えるか。]
+- Q-03　[NEEDS CLARIFICATION: 論理要求単位の同時実行を前提に、プランごとの枠数Kとモデル別の重みをどう決めるか。]
 - Q-04　[NEEDS CLARIFICATION: 専有・共有の許可範囲、CCS優先と公平利用をどの容量に適用するか。]
-- Q-05　[NEEDS CLARIFICATION: ノードごとの実効容量と混雑の基準を何で測り、要求側の失敗とノード障害をどう分けるか。]
+- Q-05　[NEEDS CLARIFICATION: ノードごとの実効容量と混雑の基準を何で測り、異種ノードの通常選択と即時選択をどう比較するか。]
 
 ## 関連資料
 

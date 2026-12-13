@@ -4,7 +4,7 @@
 
 | 仕様ID | 状態 | 版 | コード基準 | 作成日 |
 | --- | --- | --- | --- | --- |
-| SPEC-f8f85227 | 下書き（as-is） | 2 | `b2b0dff7` | 2026-12-13 |
+| SPEC-f8f85227 | 下書き（as-is） | 3 | `b2b0dff7` | 2026-12-13 |
 
 ## 背景と範囲
 
@@ -12,7 +12,7 @@
 
 ## 対象コード
 
-- `llmlb/src/` の [audit/middleware.rs](../../llmlb/src/audit/middleware.rs)、`audit/writer.rs`、`audit/hash_chain.rs`、`db/audit_log.rs` と `db/audit_log/`、`api/audit_log.rs` の記録・保存・検索・検証、および `llmlb/migrations/` の監査関連SQLを扱う。
+- `llmlb/src/` の [audit/middleware.rs](../../llmlb/src/audit/middleware.rs)、`audit/writer.rs`、`audit/hash_chain.rs`、`db/migrations.rs`、`db/audit_log.rs` と `db/audit_log/`、`api/audit_log.rs` の記録・保存・検索・検証、および `llmlb/migrations/` の監査関連SQLを扱う。
 - `llmlb/src/web/dashboard/src/` の [pages/AuditLog.tsx](../../llmlb/src/web/dashboard/src/pages/AuditLog.tsx)、`viewmodels/useAuditLogViewModel.ts`、`components/audit/`、`lib/api/audit-log.ts` が画面側の対象。SystemのLBログとは保存先と用途が異なる。
 
 ファイル別の対応と他の仕様との重なりは[コード → SPEC 対応表](../README.md#spec-map)を参照。
@@ -26,7 +26,7 @@
 
 - US-001　運用者として、どの操作が誰の記録となるかを理解する。（AC-001、AC-002、AC-003）
 - US-002　管理者として、ロールを確認して画面・APIから対象を検索する。（AC-004、AC-005、AC-006、AC-007）
-- US-003　管理者として、保管対象と整合性検証の範囲を判断する。（AC-008、AC-009、AC-010、AC-011）
+- US-003　管理者として、保管対象と整合性検証の範囲を判断する。（AC-008、AC-009、AC-010、AC-011、AC-012）
 
 ## 機能要件
 
@@ -43,6 +43,7 @@
 | FR-009 | 通常の記録は非同期で、残件のある書込周期にまとめて保存。前回からバッチ周期を経過した場合に鎖を作る。送信側が閉じて未処理分が残る場合も保存とバッチ生成を試みる。移行行は通常の未割当分に含めない。 | [writer.rs L62](../../llmlb/src/audit/writer.rs#L62-L152)、[audit_log.rs L330](../../llmlb/src/db/audit_log.rs#L330-L337)、[019_audit_log.sql L73](../../llmlb/migrations/019_audit_log.sql#L73-L95) |
 | FR-010 | ハッシュの対象は時刻、メソッド、パス、状態、主体種別・IDとIP。詳細欄や管理変更の前後値を個別に検証しない。バッチは前のハッシュに連結する。全項目や未記録の操作を検証する機能ではない。バッチ0件でも整合判定は有効になり得る。 | [hash_chain.rs L33](../../llmlb/src/audit/hash_chain.rs#L33-L51)、[hash_chain.rs L75](../../llmlb/src/audit/hash_chain.rs#L75-L102)、[hash_chain.rs L145](../../llmlb/src/audit/hash_chain.rs#L145-L219) |
 | FR-011 | アーカイブ初期化成功時は、保持期間より古い完結バッチと該当する未割当行を別DBへ移す。バッチの時期は終了時刻で判定。主DBに残る鎖を再計算する。 | [bootstrap.rs L269](../../llmlb/src/bootstrap.rs#L269-L319)、[archive.rs L166](../../llmlb/src/db/audit_log/archive.rs#L166-L220)、[archive.rs L230](../../llmlb/src/db/audit_log/archive.rs#L230-L353) |
+| FR-012 | 起動時、SQL移行後に主DBの監査鎖方式を確認する。方式2なら再計算しない。方式1なら既存の連結、件数、旧式または現行式のハッシュ等を検査し、現行方式への再計算と方式更新を同じトランザクションで行う。検査不一致や未対応の方式では移行を失敗させる。 | [起動](../../llmlb/src/bootstrap.rs#L72-L79)、[移行順序](../../llmlb/src/db/migrations.rs#L209-L230)、[方式の判定](../../llmlb/src/db/audit_log/batch_hash.rs#L12-L53)、[検査と確定](../../llmlb/src/db/audit_log/batch_hash.rs#L162-L248) |
 
 ## 受け入れ基準
 
@@ -59,6 +60,7 @@
 - [ ] AC-009 （US-003、FR-009、NFR-002）**Given** 記録がバッファに残り **When** 送信側を全て閉じる。 **Then** 残件の書込とバッチ化を試みる。強制終了時の記録保証にはならない。
 - [ ] AC-010 （US-003、FR-007、FR-008、FR-011、NFR-003）**Given** アーカイブが有効で移管対象があり **When** 移管処理後に通常検索とアーカイブ込みの検索を比較する。 **Then** 古い対象は通常検索から外れ、統合検索の範囲内で参照できる。主DB検証は別DBまで検証しない。
 - [ ] AC-011 （US-003、FR-008、FR-010）**Given** 検証対象のバッチの整合が取れない状態で **When** 画面から検証を実行する。 **Then** 不整合なバッチを示す。検証処理自体が失敗した場合の表示とは区別する。
+- [ ] AC-012 （US-003、FR-010、FR-012）**Given** 主DBで方式1のバッチがあり、保存済みハッシュが両方式の計算結果と異なるとき **When** 起動時の移行を行う。 **Then** 移行は失敗し、不一致の行を正しい履歴として方式2に書き直さない。
 
 ## 非機能要件
 
@@ -74,6 +76,8 @@
 - SC-002　除外対象、匿名、欠測、検証上の不整合と検証処理自体の失敗を区別できる。
 
 ## エッジケースと既存仕様との差異
+
+- 方式の移行は変更操作の監査を補完しない。HTTPアクセス記録には変更前後を必須とする管理監査の保証がなく、末尾欠落の証明や独立保管の要件は別に判断する。
 
 - [既存の監査仕様 #583](https://github.com/akiojin/llmlb/issues/583#issuecomment-6575144903) の FR-031 にあるSSE除外は現行では特定のイベントパス。FR-040の終了時処理は残件がある場合に限られる。FR-041のトークン統計については、集計機能があっても全推論への監査値付与を確認できない。
 - [#1005](https://github.com/akiojin/llmlb/issues/1005#issuecomment-7354990181)・[#1011](https://github.com/akiojin/llmlb/issues/1011) のキュー変更前後の監査はない。現在のHTTP要約で、すべての設定変更の前後値や記録漏れゼロを証明できない。[#947](https://github.com/akiojin/llmlb/issues/947#issuecomment-6534004215) の組織別閲覧範囲もない。

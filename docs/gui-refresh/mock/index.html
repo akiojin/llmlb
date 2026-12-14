@@ -1409,9 +1409,9 @@ function pgResetFor(key) {
 }
 
 const actOrgs = () => S.orgs.filter(o => o.status === 'active' && o.internal);
-function pgSettingsPanel(models, { orgSelect, orgs = actOrgs(), hint = "Routes within this organization's pool and counts toward its concurrency limit." }) {
+function pgSettingsPanel(models, { orgSelect, orgs = actOrgs(), hint = "Routes within this organization's pool." }) {
   return `<section class="panel pg-settings" aria-labelledby="pg-set-h"><div class="panel-head"><h2 id="pg-set-h">Request</h2></div><div class="panel-body">
-    ${orgSelect ? `<div class="field"><label for="pg-org">Organization</label><select class="select" id="pg-org" name="pg_org">${orgs.map(o => `<option value="${o.id}" ${o.id === PG.org ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select><span class="hint">${hint}</span></div>` : ''}
+    ${orgSelect ? `<div class="field"><label for="pg-org">Organization</label><select class="select" id="pg-org" name="pg_org">${orgs.map(o => `<option value="${o.id}" ${o.id === PG.org ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select>${hint ? `<span class="hint">${hint}</span>` : ''}</div>` : ''}
     <div class="field"><label for="pg-model">Model</label><select class="select mono" id="pg-model" name="pg_model" ${models.length ? '' : 'disabled'}>${models.length ? models.map(id => `<option value="${esc(id)}" ${id === PG.model ? 'selected' : ''}>${esc(id)}</option>`).join('') : '<option>No chat models</option>'}</select></div>
     <div class="field"><label for="pg-system">System prompt <span class="muted" style="font-weight:400">(optional)</span></label><textarea class="textarea" id="pg-system" name="pg_system" rows="3" placeholder="You are a helpful assistant.">${esc(PG.system)}</textarea></div>
     <div class="field"><label for="pg-temp">Temperature</label><div class="range-row"><input type="range" id="pg-temp" name="pg_temp" min="0" max="2" step="0.1" value="${PG.temp}"><output for="pg-temp" id="pg-temp-v">${PG.temp.toFixed(1)}</output></div></div>
@@ -1532,7 +1532,7 @@ function renderEndpointPlayground(root, id) {
       <div class="right"><button class="btn sm" type="button" data-open-ep="${e.id}">Endpoint details</button></div>
     </section>
     <div class="pg-grid">
-      ${orgs.length ? pgSettingsPanel(models, { orgSelect: true, orgs, hint: "Counts toward this organization's concurrency limit." }) : `<section class="panel pg-settings"><div class="panel-body"><div class="empty">${icon('lock', 'big')}<h3>Not available for testing</h3><p>This endpoint is dedicated to ${esc(orgById(e.pool)?.name || 'another organization')}. Playground requests count toward an internal organization, which can't use it.</p></div></div></section>`}
+      ${orgs.length ? pgSettingsPanel(models, { orgSelect: true, orgs, hint: '' }) : `<section class="panel pg-settings"><div class="panel-body"><div class="empty">${icon('lock', 'big')}<h3>Not available for testing</h3><p>This endpoint is dedicated to ${esc(orgById(e.pool)?.name || 'another organization')}. Playground requests count toward an internal organization, which can't use it.</p></div></div></section>`}
       ${pgChatPanel(PG.model, !models.length)}
       <div class="pg-side"><section class="panel" aria-labelledby="pg-resp-h"><div class="panel-head"><h2 id="pg-resp-h">Response</h2></div><div class="panel-body" id="pg-resp"></div></section></div>
     </div>`;
@@ -1990,7 +1990,7 @@ function srcText(orgId) {
 function drawQueueAudit() {
   const ul = $('#audit-list'); if (!ul) return;
   const rows = S.audit.filter(a => a.cat === 'Queue' && (IS_ADMIN || a.org === MY_ORG || a.org === null)).sort((a, b) => b.at - a.at).slice(0, 6);
-  ul.innerHTML = rows.length ? rows.map(r => `<li class="${r.fresh ? 'new' : ''}">${when(r.at)}<div><b>${esc(r.who)}</b> · ${esc(r.target)} · ${esc(r.field)}<div class="chg"><span class="from">${esc(r.from)}</span><span class="arrow" aria-label="changed to">→</span><span class="to">${esc(r.to)}</span></div></div></li>`).join('') : '<li class="muted" style="display:block">No changes to these limits yet.</li>';
+  ul.innerHTML = rows.length ? rows.map(r => `<li class="${r.fresh ? 'new' : ''}">${when(r.at)}<div><b>${IS_ADMIN ? esc(r.who) : 'Global admin'}</b> · ${esc(r.target)} · ${esc(r.field)}<div class="chg"><span class="from">${esc(r.from)}</span><span class="arrow" aria-label="changed to">→</span><span class="to">${esc(r.to)}</span></div></div></li>`).join('') : '<li class="muted" style="display:block">No changes to these limits yet.</li>';
 }
 function bindOverrideControls() {
   $$('#sec-queue input[data-kind]:not([type=checkbox])').forEach(inp => {

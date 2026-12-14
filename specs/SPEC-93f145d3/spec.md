@@ -83,12 +83,14 @@
 
 ## 未決定
 
+> **[統合後の判断](../README.md#observed-questions)**（下記の設問は第3版当時の原文）　Q-03ではK超過の一時実行を認めない（O-07）。Kの値、Q-04の保証範囲と優先規則、Q-05の選択方式には確認・実測が残る。
+
 - Q-03　[NEEDS CLARIFICATION: 論理要求単位の同時実行を前提に、プランごとの枠数Kとモデル別の重みをどう決めるか。]
 - Q-04　[NEEDS CLARIFICATION: 専有・共有の許可範囲、CCS優先と公平利用をどの容量に適用するか。]
 - Q-05　[NEEDS CLARIFICATION: ノードごとの実効容量と混雑の基準を何で測り、異種ノードの通常選択と即時選択をどう比較するか。]
 
 ## 関連資料
 
-[仕様索引・未決定一覧](../README.md) ／ [SPEC-0287c2d1 推論プロキシの受付・転送・再試行](../SPEC-0287c2d1/spec.md) ／ [SPEC-6d1e2454 Dashboard の監視・管理画面](../SPEC-6d1e2454/spec.md) ／ [SPEC-f9a001de Endpoint／Load Balancer Playground](../SPEC-f9a001de/spec.md)。両席の評価との対応は B-08〜B-16、B-19〜B-22／G-03、G-04、G-08、G-09、G-14、G-17、G-19。
+[仕様索引](../README.md) ／ [SPEC-0287c2d1 推論プロキシの受付・転送・再試行](../SPEC-0287c2d1/spec.md) ／ [SPEC-6d1e2454 Dashboard の監視・管理画面](../SPEC-6d1e2454/spec.md) ／ [SPEC-f9a001de Endpoint／Load Balancer Playground](../SPEC-f9a001de/spec.md)。両席の評価との対応は B-08〜B-16、B-19〜B-22／G-03、G-04、G-08、G-09、G-14、G-17、G-19。
 
 <!-- artifact:spec END -->

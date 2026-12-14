@@ -84,11 +84,13 @@ API利用者が、指定したモデルと入力に対してどの経路で応�
 
 ## 未決定
 
+> **[統合後の判断](../README.md#observed-questions)**（下記の設問は第3版当時の原文）　Q-01は接続維持の実測（O-03）、Q-02は本文保存と転送の個別確認（O-11・13）が残る。
+
 - Q-01　[NEEDS CLARIFICATION: 全候補の混雑拒否が続くとき、未実行と判断する条件と接続維持の限界をどう定めるか。]
 - Q-02　[NEEDS CLARIFICATION: 本文の保存を例外的に認める承認者と保持期限は何か。別に、クラウド転送を提供する組織と許可手続をどう決めるか。]
 
 ## 関連資料
 
-[仕様索引・未決定一覧](../README.md) ／ [SPEC-93f145d3 エンドポイント選択・キュー・配分制御](../SPEC-93f145d3/spec.md) ／ [SPEC-30cb8020 認証・アカウント・APIキーと組織の扱い](../SPEC-30cb8020/spec.md) ／ [SPEC-f9a001de Endpoint／Load Balancer Playground](../SPEC-f9a001de/spec.md) ／ [SPEC-f8f85227 監査ログの記録・検索・検証](../SPEC-f8f85227/spec.md)。両席の評価との対応は B-02、B-11、B-13、B-17／G-10、G-13、G-19、X-04。
+[仕様索引](../README.md) ／ [SPEC-93f145d3 エンドポイント選択・キュー・配分制御](../SPEC-93f145d3/spec.md) ／ [SPEC-30cb8020 認証・アカウント・APIキーと組織の扱い](../SPEC-30cb8020/spec.md) ／ [SPEC-f9a001de Endpoint／Load Balancer Playground](../SPEC-f9a001de/spec.md) ／ [SPEC-f8f85227 監査ログの記録・検索・検証](../SPEC-f8f85227/spec.md)。両席の評価との対応は B-02、B-11、B-13、B-17／G-10、G-13、G-19、X-04。
 
 <!-- artifact:spec END -->

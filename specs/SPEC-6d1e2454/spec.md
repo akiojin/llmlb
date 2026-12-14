@@ -139,11 +139,13 @@
 
 ## 未決定
 
+> **[統合後の判断](../README.md#observed-questions)**（下記の設問は第3版当時の原文）　Q-09ではViewerに本文・LBログを返さないことを確定した（O-17）。本文保存の例外条件はO-11で確認する。Q-10は画面・登録・更新の監視間隔を10〜300秒に統一することで確定した。
+
 - Q-09　[NEEDS CLARIFICATION: Viewerに許す履歴・ログ・統計の閲覧範囲と本文へのアクセスをどう定めるか。]
 - Q-10　[NEEDS CLARIFICATION: 画面と登録・更新APIの監視間隔を統一する際、既存の範囲外の値をどう移行し、ノード別巡回の負荷をどう検証するか。]
 
 ## 関連資料
 
-[仕様索引・未決定一覧](../README.md) ／ [SPEC-93f145d3 エンドポイント選択・キュー・配分制御](../SPEC-93f145d3/spec.md) ／ [SPEC-30cb8020 認証・アカウント・APIキーと組織の扱い](../SPEC-30cb8020/spec.md) ／ [SPEC-f9a001de Endpoint／Load Balancer Playground](../SPEC-f9a001de/spec.md) ／ [SPEC-f8f85227 監査ログの記録・検索・検証](../SPEC-f8f85227/spec.md)。両席の評価との対応は B-03、B-10、B-17、B-21、B-22／G-01、G-14、G-15。
+[仕様索引](../README.md) ／ [SPEC-93f145d3 エンドポイント選択・キュー・配分制御](../SPEC-93f145d3/spec.md) ／ [SPEC-30cb8020 認証・アカウント・APIキーと組織の扱い](../SPEC-30cb8020/spec.md) ／ [SPEC-f9a001de Endpoint／Load Balancer Playground](../SPEC-f9a001de/spec.md) ／ [SPEC-f8f85227 監査ログの記録・検索・検証](../SPEC-f8f85227/spec.md)。両席の評価との対応は B-03、B-10、B-17、B-21、B-22／G-01、G-14、G-15。
 
 <!-- artifact:spec END -->

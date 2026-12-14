@@ -186,8 +186,8 @@ Needs attention の対象と重大度:
 
 | 重大度 | 条件 | 遷移先 |
 |-------|------|-------|
-| critical | エンドポイントがオフライン | エンドポイント詳細 |
-| warning | 成功率 95% 未満、組織のキューが上限の 75% 以上、提供先がないモデル、未帰属の API キー | 詳細 / Settings / Models / API Keys |
+| critical | エンドポイントがオフライン、推論を拒否している未帰属の API キー | エンドポイント詳細 / API Keys |
+| warning | 成功率 95% 未満、組織のキューが上限の 75% 以上、提供先がないモデル | 詳細 / Settings / Models |
 | info | 組織が同時実行数の上限に達し Slot waiters がいる、登録申請、更新あり | 組織詳細 / Users / Settings › Updates |
 
 Queue by organization（#1011 の可観測性要件を満たす表）:
@@ -250,7 +250,7 @@ Queue by organization（#1011 の可観測性要件を満たす表）:
 
 **LB Playground（ロードバランサー経由）**
 
-- Target 帯に `Load balanced`、実行する組織、組織のプール（専有 / 共有と Online 台数）を出す。
+- Target 帯に `Load balanced`、実行する組織、組織のプール（専有 / 共有）を出す。Online 台数は全体管理者にだけ出す（専有組織に自組織分の台数を出すかは営業の確認後に判断。相互レビュー第3ラウンド T-1）。
 - 全体管理者は Organization で内部組織を選んで実行する。選んだ組織のプールの中で振り分け、その組織の同時実行枠を消費する。
   顧客組織を帰属先には選べない（顧客名義の代理実行を作らない。ALC-003/AC-06、O-18 の推奨案）。組織管理者は選択中の組織コンテキストに固定。
 - 組織（コンテキスト・実行組織）を切り替えると、会話・システムプロンプト・候補・Recent requests を消す。切替前に送った要求の応答は前の組織に計上し、新しい画面には描画しない（TEN-001/AC-33）。
@@ -320,7 +320,7 @@ Needs attention は自組織に関係するもの（枠到達、キュー逼迫�
 
 - 一覧: キー名とプレフィックス、Used by（アカウントと組織）、Issued by、Created、Expires、Last used、Status。
   利用の帰属は「発行者」ではなく「利用アカウントとその組織」（#947）。
-- 状態: Active / Expires soon（14 日以内）/ Unattributed（組織導入前のキー）/ Revoked / Expired。
+- 状態: Active / Expires soon（14 日以内）/ Unattributed · blocked（組織導入前のキー。組織の境界を有効にした後は推論を拒否する）/ Revoked / Expired。
 - 発行: キー名、利用アカウントと帰属組織の組（`hsato · Kestrel Logistics` のように、アカウントが所属する組織だけを並べる）、有効期限。
   使用量は選んだ組織に計上する（TEN-001 FR-24・FR-25）。発行後に 1 度だけ全文を表示し、コピーさせる。
 - 失効: 確認ダイアログで影響（以後のリクエストは拒否）を明記する。

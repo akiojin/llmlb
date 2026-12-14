@@ -281,3 +281,53 @@ UL-18 の変更者の表示について、相互レビュー §6 は「変更者
 | K-04〜K-06 と残差8件の検証（新規） | 22/22 合格 |
 
 **見つけたが直していない差**: Overview の Routing order の見出し「Highest output TPS is tried first」は、送信先の順と読める。UI-002 FR-022（TPS の比較であることを示す）と合わない。依頼の8件の外なので、次の作業に残す。
+
+## 10. モックの日本語化に合わせた引用ラベルの更新（2026-12-15）
+
+モックの表示文言を日本語にした（`314f2f3f`）。それに合わせ、SPEC 本文が引用していたモックの英語ラベルを、日本語モックの実際のラベルに揃えた。要件の意味と受け入れ基準の判定内容は変えていない。引用の表記だけを更新した。
+
+### 10.1 範囲と件数
+
+| 本文 | 置き換え | 行 |
+| --- | --- | --- |
+| [SPEC-5165f92f（UI-001）](../../specs/SPEC-5165f92f/spec.md) | 75 | 24 |
+| [SPEC-e85ab89a（UI-002）](../../specs/SPEC-e85ab89a/spec.md) | 82 | 38 |
+| [SPEC-b0453ec1（UI-003）](../../specs/SPEC-b0453ec1/spec.md) | 111 | 52 |
+| 計 | 268 | 114 |
+
+TEN-001・TEN-002 と ALC の3本文には、モックのラベルの引用がなかった。
+
+### 10.2 主な対応
+
+| 英語（旧モック） | 日本語（現モック） |
+| --- | --- |
+| Overview / Endpoints / Models / Organizations / Users / API Keys / Audit Log / Settings | 概要 / エンドポイント / モデル / 組織 / ユーザー / APIキー / 監査ログ / 設定 |
+| Operate / Tenants / Administer | 運用 / テナント / 管理 |
+| Organization（組織管理者の単数表記） / Members | 組織 / メンバー |
+| Global admin / Org admin / Member | 全体管理者 / 組織管理者 / メンバー |
+| Add Member / Pending invitations | メンバーを追加 / 保留中の招待 |
+| Use global / Override / In effect / Global（出所） | 全体の値を使う / 上書き / 適用値 / 全体 |
+| Show archived / Only org admin / Sign in again | アーカイブ済みを表示 / 唯一の組織管理者 / 再サインイン |
+| Needs attention / Queue by organization / Routing order / Recent changes / Request queue | 要対応 / 組織別のキュー / ルーティング順 / 最近の変更 / リクエストキュー |
+| Running / concurrency limit / Slot waiters / Queued now / Avg wait · 15 min / Fallbacks · 15 min / Wait limit | 使用中 / 同時実行枠 / 組織枠待ち / 待機中 / 平均待機 · 15分 / フォールバック · 15分 / 待機上限 |
+| `Off` / `Unassigned` / `Never` / `Not a member` | `無効` / `未所属` / `なし` / `未所属` |
+| This organization isn't available / Update delayed / Retry / Clear Filters | この組織は利用できません / 更新の遅延 / 再試行 / フィルターをクリア |
+| Live / Paused | ライブ / 一時停止中 |
+| Ready / Caching / Unavailable / Online · errors | 利用可能 / キャッシュ中 / 利用不可 / オンライン · エラーあり |
+
+### 10.3 更新しなかったもの
+
+- **現行の製品の画面名**: 現行のダッシュボードのタブ名（Endpoints・Models・Statistics・History・Clients・Logs）、Requests・Usage・System・Notifications、現行の Viewer。モックではなく as-is の画面の名前なので、英語のまま残した。
+- **版を指定した資料の記述**: 「統合モックの現行形（版 `aa36c994`）」に並べた画面名。その版のモックは英語だったので、記述は正しい。
+- **ファイル名・コードの参照**と、モックでも英語のままのもの（`Playground`、LB Playground、ヘッダー名、`queued`）。
+- 版ごとの「変更」の節も、引用の表記だけを同じ規則で更新した。
+
+### 10.4 Playground のサンプル応答
+
+日本語の入力でも応答を選び分けられるように、キーワードの判定に日本語を加えた。
+
+- TPS の応答: トークン、速度、速さ、速い、スループット。
+- チェックリストの応答: ロールアウト、チェックリスト、バージョン、デプロイ、展開、リリース。
+- 英語のキーワードは残した。
+
+ストリーミングは、ブラウザーの単語区切り（日本語の単語単位）で分けて流すようにした。区切りを使えないブラウザーでは、従来どおり空白で区切る。検証では、チェックリストの応答が1回あたり最大11文字ずつ、27回に分けて表示された。変更前は113文字が1回で出ていた。

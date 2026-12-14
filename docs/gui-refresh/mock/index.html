@@ -1507,8 +1507,10 @@ async function pgSend(mode, ctx) {
   if (queueMs) { await wait(queueMs); a.queued = false; }
   const ttft = Math.round(rnd(160, 520)); await wait(ttft);
   if (!live()) return; /* context changed: the response belongs to the old organization and is not drawn here */
-  const reply = /tps|token|speed|fast/i.test(text) ? REPLIES[2] : /roll|checklist|version|deploy/i.test(text) ? REPLIES[1] : REPLIES[0];
-  const words = reply.split(/(\s+)/);
+  /* Pick a sample reply by keyword, in English or Japanese. */
+  const reply = /tps|token|speed|fast|トークン|速度|速さ|速い|スループット/i.test(text) ? REPLIES[2] : /roll|checklist|version|deploy|ロールアウト|チェックリスト|バージョン|デプロイ|展開|リリース/i.test(text) ? REPLIES[1] : REPLIES[0];
+  /* Stream word by word. Japanese has few spaces, so split with the word segmenter when the browser has one. */
+  const words = typeof Intl.Segmenter === 'function' ? [...new Intl.Segmenter('ja', { granularity: 'word' }).segment(reply)].map(s => s.segment) : reply.split(/(\s+)/);
   const fast = !PG.stream || prefersReduced;
   let i = 0;
   while (i < words.length && !PG.stop) {

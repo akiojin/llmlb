@@ -4,7 +4,7 @@
 
 | 仕様ID | 領域ID | 状態 | 版 | 段階 | コード基準 | 作成日 |
 | --- | --- | --- | --- | --- | --- | --- |
-| SPEC-e85ab89a | SPEC-UI-002 | 下書き（to-be） | 1 | M1〜M3 | `aa36c994`（`llmlb/` ツリー `50c6c295`） | 2026-12-14 |
+| SPEC-e85ab89a | SPEC-UI-002 | 下書き（to-be） | 2 | M1〜M3 | `aa36c994`（`llmlb/` ツリー `50c6c295`） | 2026-12-14 |
 
 ## 背景と範囲
 
@@ -66,6 +66,8 @@
 | FR-012 | LB Playground で組織を切り替えると、会話・設定・候補・履歴を消す。切替前に送った要求の応答は新しい画面に描かない。 | TEN-002/AC-033、モック |
 | FR-013 | 対応するエンドポイントがないモデルへの要求は、混雑と区別したエラー（`no_capable_nodes`）として応答欄に出す。 | #1005 不変条件、モック |
 | FR-014 | Playground の送信は Enter、改行は Shift + Enter とし、IME の変換確定中の Enter では送信しない。最大出力トークンは 1〜32,768 で検証する。 | モック（現行製品と同じ） |
+| FR-015 | 組織別の待機の値の閲覧範囲は ALC-002/FR-016 に従う。全体管理者は全組織、組織管理者は自組織だけ（Overview の KPI を含む）。待機順位・他組織の値・基盤情報は出さない。 | AL-05（2026-12-14 確定）、モック |
+| FR-016 | Fallbacks · 15 min は ALC-002/FR-017 の総数（時間切れ＋満杯）を出し、内訳（timeout、full）を添える。待機上限0による即時選択は総数に含めず、Wait limit の `Off` で示す。 | AL-07（2026-12-14 確定）、モック |
 
 範囲外: Requests・Usage・System・Notifications の画面（UI-001 Q-U1-03）、値の計算方法（ALC-002、MET-001）。
 
@@ -85,6 +87,8 @@
 - [ ] AC-015 （US-004、FR-014）**Given** Playground で日本語を変換中に **When** Enter を押す。 **Then** 送信されない。最大出力トークンに 0 や 32,769 を入れると送信されず、理由が出る。
 - [ ] AC-016 （US-003、FR-010）**Given** オフラインのエンドポイントの `#playground/<id>` を全体管理者が開いたとき **When** 画面を見る。 **Then** 送信欄が出ず、状態と Endpoints への導線が出る。
 - [ ] AC-017 （US-001、FR-002）**Given** 組織 A に組織枠待ちが2件、ノード待ちが3件あるとき **When** Queue by organization を見る。 **Then** A の行で Slot waiters が2、Queued now が3と別の列に出て、待機順位はどこにも出ない。
+- [ ] AC-018 （US-002、FR-015）**Given** 組織管理者で **When** Overview を見る。 **Then** 自組織の Running、Slot waiters、Queued now、Avg wait · 15 min、Fallbacks · 15 min が出て、他組織の値は出ない。
+- [ ] AC-019 （US-001、FR-016）**Given** ある組織で時間切れ2件、満杯1件、待機上限0による即時選択1件があったとき **When** Queue by organization を見る。 **Then** Fallbacks · 15 min は3で、内訳 timeout 2・full 1 が添えられ、待機無効の1件は総数に入らない。
 
 AC-001・AC-004・AC-005 は欠番（「旧IDとの対応」を参照）。
 
@@ -106,14 +110,12 @@ AC-001・AC-004・AC-005 は欠番（「旧IDとの対応」を参照）。
 
 - **現行の画面**: 現行は Endpoints・Models・Statistics・History・Clients・Logs のタブで、組織別の表示がない。Overview と Queue by organization は新設。
 - **組織枠待ちと待機上限**: 組織枠待ちは待機上限の対象外のため、平均待機とフォールバックに含めない（Q16、ALC-001/FR-002）。
-- **待機上限0**: 待機上限0の組織では、要求は待たずに選ばれる（ALC-002/AC-014）。その件数をフォールバックに数えるかは ALC-002 の未決定 Q-A2-04 に従う。
+- **待機上限0**: 待機上限0の組織では、要求は待たずに選ばれる（ALC-002/AC-021）。その件数はフォールバックの総数に含めない（ALC-002/FR-017。版2）。
 
 ## 未決定
 
-推測で埋めず、[GUI SPEC の未決定と監査](../../docs/business-architecture/ui-spec-audit.md)に一覧で残した。
+推測で埋めず、[GUI SPEC の未決定と監査](../../docs/business-architecture/ui-spec-audit.md)に一覧で残した。Q-U2-01・Q-U2-02 は版2（2026-12-14）で ALC-002 の AL-05・AL-07 の確定に合わせて確定し、FR-015・FR-016 に移した。
 
-- Q-U2-01　[NEEDS CLARIFICATION: 組織管理者の Overview に待機の値（組織枠待ち、ノード待ち、平均待機、フォールバック）を出すか。モックは出す形だが、ALC-002 では Q-A2-03（AL-05）として未決定（UL-06）。]
-- Q-U2-02　[NEEDS CLARIFICATION: フォールバック件数を理由別（timeout、full）に出すか。モックは内訳を出す形だが、ALC-002 では Q-A2-04（AL-07）として未決定（UL-07）。]
 - Q-U2-03　[NEEDS CLARIFICATION: Active requests とエンドポイントの「実行中 / スロット」の分母。モックはエンドポイントが報告するスロットを使う形だが、容量の得方は ALC-007 の Q-A7-01 で未決定（UL-08）。]
 - Q-U2-04　[NEEDS CLARIFICATION: LB Playground で全体管理者に出す候補一覧のスコア列。モックは TPS ÷（実行中＋1）だが、選択方式は O-01 で未決定（UL-09）。]
 - Q-U2-05　[NEEDS CLARIFICATION: Playground の実行を、どの組織の同時実行枠と待機の対象にするか。モックは選んだ内部組織の枠を消費する形だが、ALC-002 Q-A2-01・ALC-001 Q-A1-05（AL-03、O-18）で未決定（UL-10）。]
@@ -130,6 +132,7 @@ AC-001・AC-004・AC-005 は欠番（「旧IDとの対応」を参照）。
 | SPEC-UI-002 AC-04 | 欠番 | 骨子は「組織管理者にノード名・URL・他プールの規模を出さない」。U-01 がオーナー確認待ちのため UI-001 Q-U1-02 に移した |
 | SPEC-UI-002 AC-05 | 欠番 | 骨子は旧画面の機能の維持・変更・廃止の判定。Requests・Usage 等の配置が未決定のため UI-001 Q-U1-03 に移した。Playground の入力（IME、最大出力トークン）は AC-015 で継承した |
 | ― | AC-006〜AC-017 | モック、#1005、TEN-002 から新設 |
+| ― | AC-018、AC-019、FR-015、FR-016 | 版2で新設（AL-05・AL-07 の確定） |
 
 ## コード対応（対応表への登録）
 

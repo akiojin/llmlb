@@ -743,6 +743,9 @@ const S = {
     { id: 'r1', name: 'dkimura', email: 'd.kimura@kestrel.example', at: now - 3 * H, note: 'Kestrel operations team' },
     { id: 'r2', name: 'lpark', email: 'l.park@harbor.example', at: now - 26 * H, note: '' },
   ],
+  invites: [
+    { id: 'i1', org: 'northwind', email: 'c.ito@northwind.example', role: 'member', by: 'hsato', at: now - 20 * H, exp: now + 148 * H },
+  ],
   keys: [
     { id: 'k1', name: 'CRM assistant', prefix: 'sk_live_7Qm2', account: 'u7', org: 'northwind', issuer: 'admin', created: now - 80 * D, expires: now + 285 * D, last: now - 60000, status: 'active' },
     { id: 'k2', name: 'Clinical notes summarizer', prefix: 'sk_live_c91F', account: 'u6', org: 'northwind', issuer: 'admin', created: now - 40 * D, expires: now + 50 * D, last: now - 2 * H, status: 'active' },
@@ -815,6 +818,11 @@ function effective(orgId, q = S.queue) {
 }
 const totalQueued = () => Object.values(S.orgStats).reduce((a, s) => a + s.queued, 0);
 const roleIn = (u, orgId) => u.ms.find(m => m.org === orgId)?.role || null;
+/* Every active organization keeps at least one org admin. */
+const orgAdmins = (orgId) => S.users.filter(u => roleIn(u, orgId) === 'admin');
+const isLastOrgAdmin = (u, orgId) => roleIn(u, orgId) === 'admin' && orgAdmins(orgId).length === 1;
+const LAST_ADMIN_MSG = (o) => `${o.name} needs at least one org admin. Make someone else an org admin first.`;
+const oneTimePw = () => 'Tmp-' + Math.random().toString(36).slice(2, 6) + Math.random().toString(36).slice(2, 6).toUpperCase() + '7';
 const orgUsers = (id) => S.users.filter(u => roleIn(u, id));
 const roleLabel = (r) => r === 'admin' ? 'Org admin' : 'Member';
 const roleBadge = (r) => `<span class="badge ${r === 'admin' ? 'accent' : 'outline'} sm">${roleLabel(r)}</span>`;
@@ -1641,16 +1649,21 @@ function openOrgDrawer(id) {
       <div><div class="section-title">API keys · ${keys.length} active</div><a class="text-link" style="font-size:13px" href="#keys?org=${o.id}">View keys for ${esc(o.name)}</a></div>
     </div>
     ${IS_ADMIN ? `<div class="dlg-foot" style="justify-content:space-between;align-items:center">
-      ${o.status === 'active' ? `<div style="display:flex;align-items:center;gap:10px;min-width:0"><button class="btn text-crit" type="button" data-archive-org="${o.id}" ${members.length ? 'disabled aria-describedby="arch-why"' : ''}>${icon('archive')}Archive</button>${members.length ? `<span class="hint" id="arch-why">Remove ${members.length} member${members.length > 1 ? 's' : ''} first.</span>` : ''}</div>` : '<span></span>'}
+      ${o.status === 'active' ? `<div style="display:flex;align-items:center;gap:10px;min-width:0"><button class="btn text-crit" type="button" data-archive-org="${o.id}">${icon('archive')}Archive</button></div>` : '<span></span>'}
       ${o.status === 'active' ? `<button class="btn primary" type="button" data-edit-org="${o.id}">${icon('edit')}Edit Organization</button>` : ''}
     </div>` : ''}`);
 }
 function orgForm(o) {
   openForm({
-    title: o ? `Edit ${o.name}` : 'New Organization', desc: o ? 'Changes apply to new requests immediately and are recorded in the audit log.' : 'Accounts and API keys are assigned to an organization after it is created.', submit: o ? 'Save Organization' : 'Create Organization',
+    title: o ? `Edit ${o.name}` : 'New Organization', desc: o ? 'Changes apply to new requests immediately and are recorded in the audit log.' : 'Choose who manages it. Members and API keys are added after it is created.', submit: o ? 'Save Organization' : 'Create Organization',
     fields: [
       { name: 'name', label: 'Name', value: o?.name, placeholder: 'e.g. Contoso Retail…', validate: v => !v ? 'Enter a name.' : S.orgs.some(x => x.name.toLowerCase() === v.toLowerCase() && x !== o) ? `“${v}” is already used. Organization names must be unique.` : '' },
       { name: 'k', label: 'Concurrency limit', type: 'number', unit: 'requests', value: o?.k ?? 4, hint: 'Requests this organization can run at once. Range 1–256.', validate: v => /^\d+$/.test(v) && +v >= 1 && +v <= 256 ? '' : 'Enter a whole number from 1 to 256.' },
+      ...(o ? [] : [
+        { name: 'admin', label: 'Org admin', type: 'select', options: [['', 'Choose an account…'], ...S.users.filter(u => u.status === 'active' && !u.service).map(u => [u.id, u.email ? `${u.name} · ${u.email}` : u.name]), ['new', 'Create a new account…']], hint: 'Every organization needs at least one org admin. You can add more later.', validate: v => v ? '' : 'Choose who manages this organization.' },
+        { name: 'new_name', label: 'Account name', placeholder: 'e.g. jsmith…', validate: (v, vals) => vals.admin !== 'new' ? '' : !/^[a-z0-9._-]{2,32}$/.test(v) ? 'Use 2–32 lowercase letters, digits, dots, hyphens or underscores.' : S.users.some(u => u.name === v) ? `“${v}” is already used.` : '' },
+        { name: 'new_email', label: 'Email', placeholder: 'name@example.com', hint: 'The account signs in once with a one-time password and then sets its own.', validate: (v, vals) => vals.admin !== 'new' ? '' : !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v) ? 'Enter an email address.' : S.users.some(u => u.email.toLowerCase() === v.toLowerCase()) ? 'An account with this email already exists. Choose it from the list instead.' : '' },
+      ]),
     ],
     onSubmit: async (v) => {
       await sleep(600);
@@ -1662,14 +1675,29 @@ function orgForm(o) {
         route(true); openOrgDrawer(o.id);
       } else {
         const id = 'org' + (++S.seq); const sym = v.name.split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
+        let adm, pw = null;
+        if (v.admin === 'new') {
+          pw = oneTimePw();
+          adm = { id: 'u' + (++S.seq), name: v.new_name, email: v.new_email, ms: [], sys: false, status: 'active', last: null };
+          S.users.push(adm);
+          logAudit('User', null, adm.name, 'Created', '—', 'Must set a password at first sign-in');
+        } else adm = userById(v.admin);
         S.orgs.push({ id, name: v.name, sym, c: '#5fb7d4', status: 'active', k: +v.k, pool: 'Shared', created: Date.now(), req: 0, inTok: 0, outTok: 0, cov: null });
         S.orgStats[id] = { running: 0, queued: 0, slot: 0, avg: 0, fbTimeout: 0, fbFull: 0 };
+        adm.ms.push({ org: id, role: 'admin' });
         logAudit('Organization', id, v.name, 'Created', '—', `Concurrency limit ${v.k}`);
-        toast('ok', `${v.name} created`, 'Approve or move accounts into it from Users.');
+        logAudit('User', id, adm.name, `Membership · ${v.name}`, 'Not a member', 'Org admin');
         route(true);
+        if (pw) return { info: { title: 'Share the one-time password', html: `<p style="font-size:13px;color:var(--text-2)">${esc(adm.name)} signs in with this password once and then sets their own. It is not shown again.</p><div class="secret"><code id="secret-val" translate="no">${esc(pw)}</code><button class="btn sm" type="button" id="copy-secret">${icon('copy')}Copy</button></div><p class="hint">${esc(adm.name)} is the org admin of ${esc(v.name)}.</p>`, done: 'Done' } };
+        toast('ok', `${v.name} created`, `${adm.name} is its org admin.`);
       }
     },
   });
+  if (!o) {
+    const sel = $('#ff-admin');
+    const sync = () => ['new_name', 'new_email'].forEach(n => { $('#ff-' + n).closest('.field').hidden = sel.value !== 'new'; });
+    sel.addEventListener('change', sync); sync();
+  }
 }
 
 /* ═════════════ Users ═════════════ */
@@ -1678,23 +1706,28 @@ function renderUsers(root, params) {
   const q = (params.get('q') || '').toLowerCase();
   const list = S.users.filter(u => (!orgF || (orgF === 'none' ? !u.ms.length && !u.sys : roleIn(u, orgF))) && (!q || u.name.includes(q) || u.email.toLowerCase().includes(q)));
   const unassigned = S.users.filter(u => !u.ms.length && !u.sys).length;
+  const myInvites = IS_ADMIN ? [] : S.invites.filter(i => i.org === MY_ORG && i.exp > Date.now());
   root.innerHTML = `
     ${IS_ADMIN && S.requests.length ? `<section class="panel" style="margin-bottom:16px" aria-labelledby="req-h"><div class="panel-head"><h2 id="req-h">Registration requests</h2><span class="sub">Approving assigns the account to an organization.</span></div>
       <div class="table-wrap" style="margin-top:8px"><table class="t"><thead><tr><th scope="col">Account</th><th scope="col">Note</th><th scope="col">Requested</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
       <tbody>${S.requests.map(r => `<tr><th scope="row">${esc(r.name)}<div class="cell-sub sans">${esc(r.email)}</div></th><td class="muted">${esc(r.note || '—')}</td><td>${when(r.at)}</td><td><div class="row-actions"><button class="btn sm" type="button" data-reject="${r.id}">Reject</button><button class="btn sm primary" type="button" data-approve="${r.id}">Approve</button></div></td></tr>`).join('')}</tbody></table></div></section>` : ''}
+    ${!IS_ADMIN && myInvites.length ? `<section class="panel" style="margin-bottom:16px" aria-labelledby="inv-h"><div class="panel-head"><h2 id="inv-h">Pending invitations</h2><span class="sub">People join ${esc(orgById(MY_ORG).name)} when they accept.</span></div>
+      <div class="table-wrap" style="margin-top:8px"><table class="t"><thead><tr><th scope="col">Email</th><th scope="col">Role</th><th scope="col">Sent</th><th scope="col">Expires</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+      <tbody>${myInvites.map(i => `<tr><th scope="row">${esc(i.email)}<div class="cell-sub sans">Invited by ${esc(i.by)}</div></th><td>${roleBadge(i.role)}</td><td>${when(i.at)}</td><td>${when(i.exp)}</td><td><div class="row-actions"><button class="btn sm ghost text-crit" type="button" data-revoke-invite="${i.id}">Revoke</button></div></td></tr>`).join('')}</tbody></table></div></section>` : ''}
     ${IS_ADMIN && unassigned ? `<div class="banner warn" role="status">${icon('alert')}<div class="grow"><strong>${unassigned} account${unassigned > 1 ? 's are' : ' is'} not in an organization.</strong> Unassigned accounts cannot run inference until a global admin assigns them.</div><button class="btn sm" type="button" data-filter-unassigned>Show Unassigned</button></div>` : ''}
     <div class="toolbar">
       <div class="search">${icon('search')}<label class="sr-only" for="u-q">Search users</label><input class="input" id="u-q" name="user_search" type="search" autocomplete="off" spellcheck="false" placeholder="Search name or email…" value="${esc(params.get('q') || '')}"></div>
-      ${IS_ADMIN ? `<label class="sr-only" for="u-org">Organization</label><select class="select inline" id="u-org" name="user_org"><option value="">All organizations</option>${activeOrgs().map(o => `<option value="${o.id}" ${orgF === o.id ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}<option value="none" ${orgF === 'none' ? 'selected' : ''}>Unassigned</option></select>` : ''}
+      ${IS_ADMIN ? `<label class="sr-only" for="u-org">Organization</label><select class="select inline" id="u-org" name="user_org"><option value="">All organizations</option>${activeOrgs().map(o => `<option value="${o.id}" ${orgF === o.id ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}<option value="none" ${orgF === 'none' ? 'selected' : ''}>Unassigned</option></select>` : `<div class="right"><button class="btn primary" type="button" data-add-member>${icon('plus')}Add Member</button></div>`}
     </div>
-    <section class="panel" aria-label="Users"><div class="table-wrap">${list.length ? `<table class="t"><thead><tr><th scope="col">Account</th><th scope="col">${IS_ADMIN ? 'Organizations and roles' : 'Role'}</th><th scope="col">Last sign-in</th>${IS_ADMIN ? '<th scope="col"><span class="sr-only">Actions</span></th>' : ''}</tr></thead>
+    <section class="panel" aria-label="Users"><div class="table-wrap">${list.length ? `<table class="t"><thead><tr><th scope="col">Account</th><th scope="col">${IS_ADMIN ? 'Organizations and roles' : 'Role'}</th><th scope="col">Last sign-in</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
       <tbody>${list.map(u => { return `<tr>
         <th scope="row"><span class="org-cell"><span class="avatar" aria-hidden="true">${esc(u.name[0].toUpperCase())}</span><span>${esc(u.name)}${u.service ? ' <span class="tag">Service</span>' : ''}<div class="cell-sub sans">${esc(u.email || 'No email')}</div></span></span></th>
-        <td>${IS_ADMIN ? membershipCell(u) : roleBadge(roleIn(u, MY_ORG))}</td>
-        <td class="num" style="color:var(--text-2)">${shortAgo(u.last)}</td>
-        ${IS_ADMIN ? `<td><div class="row-actions"><button class="btn sm ghost" type="button" data-edit-user="${u.id}" aria-label="Edit ${esc(u.name)}">${icon('edit')}Edit</button></div></td>` : ''}
+        <td>${IS_ADMIN ? membershipCell(u) : roleBadge(roleIn(u, MY_ORG)) + (isLastOrgAdmin(u, MY_ORG) ? '<div class="cell-sub sans">Only org admin</div>' : '')}</td>
+        <td class="num" style="color:var(--text-2)">${u.last ? shortAgo(u.last) : 'Never'}</td>
+        ${IS_ADMIN ? `<td><div class="row-actions"><button class="btn sm ghost" type="button" data-edit-user="${u.id}" aria-label="Edit ${esc(u.name)}">${icon('edit')}Edit</button></div></td>`
+          : `<td><div class="row-actions"><button class="btn sm ghost" type="button" data-edit-member="${u.id}" aria-label="Change role of ${esc(u.name)}">${icon('edit')}Role</button><button class="btn sm ghost text-crit" type="button" data-remove-member="${u.id}" aria-label="Remove ${esc(u.name)}" ${isLastOrgAdmin(u, MY_ORG) ? 'disabled title="Make someone else an org admin first."' : ''}>Remove</button></div></td>`}
       </tr>`; }).join('')}</tbody></table>
-      <div class="panel-foot"><span>${list.length} of ${IS_ADMIN ? S.users.length : list.length} accounts</span><span>${IS_ADMIN ? 'An account can belong to several organizations, with a role in each.' : 'Only global admins can change membership or roles.'}</span></div>` : emptyMatch('accounts', 'u-clear')}</div></section>`;
+      <div class="panel-foot"><span>${list.length} of ${IS_ADMIN ? S.users.length : list.length} accounts</span><span>${IS_ADMIN ? 'An account can belong to several organizations, with a role in each.' : 'Global admins approve self-registered accounts and manage global admin roles.'}</span></div>` : emptyMatch('accounts', 'u-clear')}</div></section>`;
   $('#u-q').addEventListener('input', e => { syncParams({ q: e.target.value }); rerenderKeepFocus('u-q'); });
   $('#u-org')?.addEventListener('change', e => { syncParams({ org: e.target.value }); route(true); });
   $('#u-clear')?.addEventListener('click', () => { syncParams({ q: null, org: null }); route(true); });
@@ -1725,6 +1758,52 @@ function approveForm(r) {
     },
   });
 }
+const ROLE_OPTS = [['member', 'Member · sees own usage'], ['admin', 'Org admin · manages members and sees the organization’s usage']];
+function addMemberForm() {
+  const o = orgById(MY_ORG);
+  openForm({
+    title: `Add Member to ${o.name}`, desc: 'Enter the email of an existing account or of someone new. New people get an invitation and join when they accept it.', submit: 'Add Member',
+    fields: [
+      { name: 'email', label: 'Email', placeholder: 'name@example.com', validate: v => {
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) return 'Enter an email address.';
+        const u = S.users.find(x => x.email.toLowerCase() === v.toLowerCase());
+        if (u && roleIn(u, o.id)) return 'This account is already a member.';
+        if (S.invites.some(i => i.org === o.id && i.email.toLowerCase() === v.toLowerCase() && i.exp > Date.now())) return 'An invitation to this email is already pending.';
+        return '';
+      } },
+      { name: 'role', label: 'Role', type: 'select', options: ROLE_OPTS },
+    ],
+    onSubmit: async (v) => {
+      await sleep(600);
+      const u = S.users.find(x => x.email.toLowerCase() === v.email.toLowerCase());
+      if (u) {
+        u.ms.push({ org: o.id, role: v.role });
+        logAudit('User', o.id, u.name, `Membership · ${o.name}`, 'Not a member', roleLabel(v.role));
+        toast('ok', `${u.name} added`, `${roleLabel(v.role)} of ${o.name}.`);
+      } else {
+        S.invites.push({ id: 'i' + (++S.seq), org: o.id, email: v.email, role: v.role, by: ME.name, at: Date.now(), exp: Date.now() + 7 * D });
+        logAudit('User', o.id, v.email, 'Invitation', '—', `${roleLabel(v.role)} · expires in 7 days`);
+        toast('ok', 'Invitation sent', `${v.email} joins ${o.name} as ${roleLabel(v.role).toLowerCase()} after accepting. The invitation expires in 7 days.`);
+      }
+      route(true);
+    },
+  });
+}
+function memberRoleForm(u) {
+  const o = orgById(MY_ORG), before = roleIn(u, o.id);
+  openForm({
+    title: `Change role of ${u.name}`, desc: `Applies to ${o.name} from the account’s next request.`, submit: 'Save Role',
+    fields: [{ name: 'role', label: 'Role', type: 'select', options: ROLE_OPTS, value: before, validate: v => isLastOrgAdmin(u, o.id) && v !== 'admin' ? LAST_ADMIN_MSG(o) : '', hint: isLastOrgAdmin(u, o.id) ? 'Only org admin of this organization.' : '' }],
+    onSubmit: async (v) => {
+      await sleep(600);
+      if (v.role === before) return;
+      u.ms.find(m => m.org === o.id).role = v.role;
+      logAudit('User', o.id, u.name, `Membership · ${o.name}`, roleLabel(before), roleLabel(v.role));
+      if (u === ME) { SESSION_ENDED = true; route(true); return; }
+      toast('ok', `${u.name} saved`, `${roleLabel(v.role)} of ${o.name}.`); route(true);
+    },
+  });
+}
 function userForm(u) {
   const admins = S.users.filter(x => x.sys).length;
   const lastAdmin = u.sys && admins === 1;
@@ -1732,7 +1811,7 @@ function userForm(u) {
   openForm({
     title: `Edit ${u.name}`, desc: 'Removing a membership revokes the account’s keys for that organization. Past usage stays with the organization it was recorded under.', submit: 'Save Account',
     fields: [
-      ...orgs.map((o, i) => ({ name: 'm_' + o.id, label: o.name, type: 'select', options: [['', 'Not a member'], ['member', 'Member'], ['admin', 'Org admin']], value: roleIn(u, o.id) || '', hint: i === orgs.length - 1 ? (u.sys ? 'Global admins can manage every organization without being a member.' : 'Accounts with no membership cannot run inference.') : '' })),
+      ...orgs.map((o, i) => ({ name: 'm_' + o.id, label: o.name, type: 'select', options: [['', 'Not a member'], ['member', 'Member'], ['admin', 'Org admin']], value: roleIn(u, o.id) || '', validate: v => o.status === 'active' && isLastOrgAdmin(u, o.id) && v !== 'admin' ? LAST_ADMIN_MSG(o) : '', hint: o.status === 'active' && isLastOrgAdmin(u, o.id) ? 'Only org admin of this organization.' : i === orgs.length - 1 ? (u.sys ? 'Global admins can manage every organization without being a member.' : 'Accounts with no membership cannot run inference.') : '' })),
       { name: 'sys', label: 'Global admin', type: 'checkbox', value: u.sys, text: 'Can manage every organization, endpoint and setting', disabled: lastAdmin, hint: lastAdmin ? 'This is the last global admin and cannot be demoted.' : '' },
     ],
     onSubmit: async (v) => {
@@ -1802,7 +1881,7 @@ function issueKeyForm() {
     fields: [
       { name: 'name', label: 'Key name', placeholder: 'e.g. Support chatbot…', validate: v => v ? '' : 'Enter a name that says what the key is for.' },
       { name: 'account', label: 'Used by', type: 'select', options: [['', 'Choose an account and organization…'], ...pairs], validate: v => v ? '' : 'Choose the account that will use this key.', hint: 'Usage is attributed to the chosen organization. Only organizations the account belongs to are listed.' },
-      { name: 'exp', label: 'Expires', type: 'select', options: [['90', 'In 90 days'], ['30', 'In 30 days'], ['365', 'In 1 year'], ['0', 'Never']] },
+      { name: 'exp', label: 'Expires', type: 'select', options: [['90', 'In 90 days'], ['30', 'In 30 days'], ['365', 'In 1 year']], hint: 'Keys expire after at most one year.' },
     ],
     onSubmit: async (v) => {
       await sleep(600);
@@ -2105,8 +2184,13 @@ document.addEventListener('click', async (ev) => {
   if (ds.editOrg) { $('#drawer').close(); orgForm(orgById(ds.editOrg)); return; }
   if (ds.archiveOrg) {
     const o = orgById(ds.archiveOrg); $('#drawer').close();
-    if (await confirmDlg({ title: `Archive ${o.name}?`, desc: 'The organization can no longer receive members or keys. Its usage history and audit records are kept.', ok: 'Archive Organization' })) {
-      o.status = 'archived'; delete S.queue.overrides[o.id]; S.draft = null; logAudit('Organization', o.id, o.name, 'Status', 'Active', 'Archived'); toast('ok', `${o.name} archived`); route(true);
+    const mem = S.users.filter(u => roleIn(u, o.id)), act = S.keys.filter(k => k.org === o.id && k.status === 'active');
+    const solo = mem.filter(u => u.ms.length === 1 && !u.sys).length;
+    if (await confirmDlg({ title: `Archive ${o.name}?`, desc: `All ${mem.length} membership${mem.length === 1 ? '' : 's'} end and ${act.length} API key${act.length === 1 ? ' is' : 's are'} revoked. ${solo ? `${solo} account${solo === 1 ? '' : 's'} with no other organization become${solo === 1 ? 's' : ''} unassigned. ` : ''}Usage history and audit records are kept.`, ok: 'Archive Organization' })) {
+      act.forEach(k => { k.status = 'revoked'; logAudit('API key', o.id, `${k.name} (${k.prefix}…)`, 'Status', 'Active', 'Revoked (organization archived)'); });
+      mem.forEach(u => { logAudit('User', o.id, u.name, `Membership · ${o.name}`, roleLabel(roleIn(u, o.id)), 'Not a member (organization archived)'); u.ms = u.ms.filter(m => m.org !== o.id); });
+      S.invites = S.invites.filter(i => i.org !== o.id);
+      o.status = 'archived'; delete S.queue.overrides[o.id]; S.draft = null; logAudit('Organization', o.id, o.name, 'Status', 'Active', 'Archived'); toast('ok', `${o.name} archived`, `${mem.length} membership${mem.length === 1 ? '' : 's'} ended.`); route(true);
     }
     return;
   }
@@ -2119,6 +2203,28 @@ document.addEventListener('click', async (ev) => {
     return;
   }
   if (ds.editUser) { userForm(userById(ds.editUser)); return; }
+  if ('addMember' in ds) { addMemberForm(); return; }
+  if (ds.editMember) { memberRoleForm(userById(ds.editMember)); return; }
+  if (ds.removeMember) {
+    const u = userById(ds.removeMember), o = orgById(MY_ORG);
+    if (isLastOrgAdmin(u, o.id)) { toast('crit', 'Cannot remove', LAST_ADMIN_MSG(o)); return; }
+    const ks = S.keys.filter(k => k.account === u.id && k.org === o.id && k.status === 'active');
+    if (await confirmDlg({ title: `Remove ${u.name} from ${o.name}?`, desc: `${ks.length} API key${ks.length === 1 ? '' : 's'} for ${o.name} ${ks.length === 1 ? 'is' : 'are'} revoked. Past usage stays with ${o.name}.`, ok: 'Remove Member' })) {
+      ks.forEach(k => { k.status = 'revoked'; logAudit('API key', o.id, `${k.name} (${k.prefix}…)`, 'Status', 'Active', 'Revoked (membership removed)'); });
+      logAudit('User', o.id, u.name, `Membership · ${o.name}`, roleLabel(roleIn(u, o.id)), 'Not a member');
+      u.ms = u.ms.filter(m => m.org !== o.id);
+      if (u === ME) { SESSION_ENDED = true; route(true); return; }
+      toast('ok', `${u.name} removed`, `No longer a member of ${o.name}.`); route(true);
+    }
+    return;
+  }
+  if (ds.revokeInvite) {
+    const i = S.invites.find(x => x.id === ds.revokeInvite);
+    if (await confirmDlg({ title: `Revoke the invitation to ${i.email}?`, desc: 'The invitation link stops working. You can invite them again later.', ok: 'Revoke Invitation' })) {
+      S.invites = S.invites.filter(x => x !== i); logAudit('User', i.org, i.email, 'Invitation', 'Pending', 'Revoked'); toast('ok', 'Invitation revoked'); route(true);
+    }
+    return;
+  }
   if ('issueKey' in ds) { issueKeyForm(); return; }
   if (ds.revokeKey) {
     const k = S.keys.find(x => x.id === ds.revokeKey);

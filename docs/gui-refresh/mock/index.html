@@ -455,6 +455,12 @@ body[data-stale="true"] [data-live] { opacity: .55; }
 .ctx-list .ctx-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ctx-list .ctx-role { font-size: 11px; color: var(--muted); }
 .ctx-list svg { width: 14px; height: 14px; color: var(--accent); flex: none; }
+.ctx-inv { border-top: 1px solid var(--line); padding: 8px 4px 2px; }
+.ctx-inv .eyebrow { padding: 0 8px 4px; }
+.ctx-inv .ctx-list { border-top: 0; padding: 0; }
+.ctx-inv-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 8px; font-size: 13px; }
+.ctx-inv-row .grow { flex: 1 1 0; }
+.ctx-inv-row .btn { flex-basis: 100%; justify-content: center; }
 .ms-list { display: grid; gap: 6px; justify-items: start; }
 .ms-row { display: inline-flex; align-items: center; gap: 8px; }
 
@@ -706,8 +712,8 @@ const S = {
   orgStats: SCENARIO === 'empty' ? {} : {
     internal: { running: 11, queued: 6, slot: 0, avg: 8.4, done: 42, fbTimeout: 2, fbFull: 0 },
     northwind: { running: 16, queued: 9, slot: 3, avg: 31.2, done: 61, fbTimeout: 5, fbFull: 0 },
-    kestrel: { running: 6, queued: 4, slot: 0, avg: 12.9, done: 18, fbTimeout: 1, fbFull: 0 },
-    harbor: { running: 4, queued: 2, slot: 2, avg: 21.4, done: 23, fbTimeout: 4, fbFull: 0 },
+    kestrel: { running: 6, queued: 4, slot: 0, avg: 12.9, done: 18, fbTimeout: 1, fbFull: 0, fbOff: 2 },
+    harbor: { running: 3, reserved: 1, queued: 2, slot: 2, avg: 21.4, done: 23, fbTimeout: 4, fbFull: 0 },
     mori: { running: 1, queued: 0, slot: 0, avg: 0, done: 0, fbTimeout: 0, fbFull: 0 },
   },
   queue: {
@@ -726,7 +732,7 @@ const S = {
     { id: 'ep8', name: 'sglang-trial', url: 'http://10.0.8.50:30000', type: 'SGLang', status: 'pending', slots: 4, inflight: 0, tps: 0, probe: null, ok24: null, req24: 0, models: [], seen: null, registered: now - 600000, timeout: 600, interval: 30 },
   ],
   users: [
-    { id: 'u1', name: 'admin', email: 'ops@llmlb.internal', ms: [], sys: true, status: 'active', last: now - 300000 },
+    { id: 'u1', name: 'admin', email: 'ops@llmlb.internal', ms: [{ org: 'internal', role: 'member' }], sys: true, status: 'active', last: now - 300000 },
     { id: 'u2', name: 'kmori', email: 'k.mori@llmlb.internal', ms: [], sys: true, status: 'active', last: now - 2 * D },
     { id: 'u3', name: 'rkato', email: 'r.kato@llmlb.internal', ms: [{ org: 'internal', role: 'admin' }, { org: 'harbor', role: 'member' }], sys: false, status: 'active', last: now - 3 * H },
     { id: 'u4', name: 'mtanaka', email: 'm.tanaka@llmlb.internal', ms: [{ org: 'internal', role: 'member' }], sys: false, status: 'active', last: now - 20 * 60000 },
@@ -745,6 +751,7 @@ const S = {
   ],
   invites: [
     { id: 'i1', org: 'northwind', email: 'c.ito@northwind.example', role: 'member', by: 'hsato', at: now - 20 * H, exp: now + 148 * H },
+    { id: 'i2', org: 'harbor', email: 'h.sato@northwind.example', role: 'member', by: 'ayamada', at: now - 3 * H, exp: now + 165 * H },
   ],
   keys: [
     { id: 'k1', name: 'CRM assistant', prefix: 'sk_live_7Qm2', account: 'u7', org: 'northwind', issuer: 'admin', created: now - 80 * D, expires: now + 285 * D, last: now - 60000, status: 'active' },
@@ -759,6 +766,7 @@ const S = {
     { at: now - 2 * D - 3 * H, who: 'admin', cat: 'Queue', org: 'northwind', target: 'Northwind Health', field: 'Max queued', from: 'Global (100)', to: '40' },
     { at: now - 2 * D - 3 * H + 1500, who: 'admin', cat: 'Queue', org: 'northwind', target: 'Northwind Health', field: 'Max wait', from: 'Global (120 s)', to: '300 s' },
     { at: now - 6 * D, who: 'kmori', cat: 'Queue', org: 'harbor', target: 'Harbor Finance', field: 'Max wait', from: 'Global (120 s)', to: '30 s' },
+    { at: now - 4 * D, who: 'kmori', cat: 'Queue', org: null, target: 'Global', field: 'Max wait', from: '90 s', to: '120 s', inh: ['internal', 'kestrel', 'mori'] },
     { at: now - 9 * D, who: 'admin', cat: 'Organization', org: 'pilot', target: 'Pilot Tenant A', field: 'Status', from: 'Active', to: 'Archived' },
     { at: now - 12 * D, who: 'admin', cat: 'API key', org: 'kestrel', target: 'Route planner (sk_live_Lk3d…)', field: 'Expires', from: 'Dec 12, 2026', to: 'Dec 24, 2026' },
     { at: now - 21 * D, who: 'admin', cat: 'Organization', org: 'mori', target: 'Mori Design', field: 'Created', from: '—', to: 'Concurrency limit 4' },
@@ -818,9 +826,9 @@ function effective(orgId, q = S.queue) {
 }
 const totalQueued = () => Object.values(S.orgStats).reduce((a, s) => a + s.queued, 0);
 const roleIn = (u, orgId) => u.ms.find(m => m.org === orgId)?.role || null;
-/* Every active organization keeps at least one org admin. */
-const orgAdmins = (orgId) => S.users.filter(u => roleIn(u, orgId) === 'admin');
-const isLastOrgAdmin = (u, orgId) => roleIn(u, orgId) === 'admin' && orgAdmins(orgId).length === 1;
+/* Every active organization keeps at least one org admin who can sign in. Service accounts are not counted. */
+const orgAdmins = (orgId) => S.users.filter(u => roleIn(u, orgId) === 'admin' && !u.service);
+const isLastOrgAdmin = (u, orgId) => !u.service && roleIn(u, orgId) === 'admin' && orgAdmins(orgId).length === 1;
 const LAST_ADMIN_MSG = (o) => `${o.name} needs at least one org admin. Make someone else an org admin first.`;
 const oneTimePw = () => 'Tmp-' + Math.random().toString(36).slice(2, 6) + Math.random().toString(36).slice(2, 6).toUpperCase() + '7';
 const orgUsers = (id) => S.users.filter(u => roleIn(u, id));
@@ -838,7 +846,8 @@ function attention() {
   }
   scopedOrgs().forEach(o => {
     const st = S.orgStats[o.id]; if (!st) return;
-    if (st.slot > 0 && st.running >= o.k) items.push({ sev: 'info', title: `${o.name} is at its concurrency limit`, detail: `${st.running} of ${o.k} running, ${st.slot} held for a slot. These requests wait without a time limit.`, action: { label: 'View organization', org: o.id } });
+    const inUse = st.running + (st.reserved || 0);
+    if (st.slot > 0 && inUse >= o.k) items.push({ sev: 'info', title: `${o.name} is at its concurrency limit`, detail: `${inUse} of ${o.k} in use${st.reserved ? ` (${st.reserved} reserved)` : ''}, ${st.slot} held for a slot. These requests wait without a time limit.`, action: { label: 'View organization', org: o.id } });
     const cap = effective(o.id).cap;
     if (cap > 0 && st.queued / cap >= .75) items.push({ sev: 'warn', title: `${o.name} queue at ${Math.round(st.queued / cap * 100)}% of its limit`, detail: `${st.queued} of ${cap} queued. New requests skip the queue once it is full.`, action: IS_ADMIN ? { label: 'Review limits', href: `#settings/queue?org=${o.id}` } : null });
   });
@@ -929,14 +938,17 @@ function ctxHref(orgId) {
   const p = new URLSearchParams(location.search); p.set('org', orgId);
   return `${location.pathname}?${p.toString()}#overview`;
 }
-/* Organization context switcher. Shown only to accounts that belong to more than one organization. */
+/* Organization context switcher. Shown to accounts that belong to more than one organization or have invitations to accept. */
+const myInvitations = () => S.invites.filter(i => i.email.toLowerCase() === (ME.email || '').toLowerCase() && i.exp > Date.now() && orgById(i.org)?.status === 'active' && !roleIn(ME, i.org));
 function renderContext() {
   const el = $('#ctx');
-  if (IS_ADMIN || ME.ms.length < 2) { el.innerHTML = ''; return; }
+  const inv = IS_ADMIN ? [] : myInvitations();
+  if (IS_ADMIN || (ME.ms.length < 2 && !inv.length)) { el.innerHTML = ''; return; }
   const cur = orgById(MY_ORG);
   el.innerHTML = `<details class="ctx">
     <summary><span class="eyebrow">Organization</span><span class="ctx-cur">${orgSym(cur)}<span class="ctx-name">${esc(cur.name)}</span>${icon('down')}</span></summary>
     <ul class="ctx-list" aria-label="Switch organization">${ME.ms.map(m => { const o = orgById(m.org); return `<li><a href="${ctxHref(o.id)}" ${o.id === MY_ORG ? 'aria-current="true"' : ''}>${orgSym(o)}<span class="grow"><span class="ctx-name">${esc(o.name)}</span><span class="ctx-role">${roleLabel(m.role)}</span></span>${o.id === MY_ORG ? icon('check') : ''}</a></li>`; }).join('')}</ul>
+    ${inv.length ? `<div class="ctx-inv"><div class="eyebrow">Invitations</div><ul class="ctx-list" aria-label="Invitations">${inv.map(i => { const o = orgById(i.org); return `<li><span class="ctx-inv-row">${orgSym(o)}<span class="grow"><span class="ctx-name">${esc(o.name)}</span><span class="ctx-role">${roleLabel(i.role)} · expires ${dFmt.format(i.exp)}</span></span><button class="btn sm primary" type="button" data-accept-invite="${i.id}">Accept</button></span></li>`; }).join('')}</ul></div>` : ''}
   </details>`;
 }
 function renderNav(route) {
@@ -1090,10 +1102,10 @@ function orgQueuePanel() {
   return `<section class="panel" aria-labelledby="q-org-title">
     <div class="panel-head"><h2 id="q-org-title">Queue by organization</h2><span class="sub">Live counts · 15-minute window for wait time and fallbacks</span><div class="right">${IS_ADMIN ? `<a class="btn sm" href="#settings/queue">${icon('settings')}Queue Settings</a>` : `<a class="btn sm" href="#settings/queue">View Limits</a>`}</div></div>
     <div class="table-wrap" style="margin-top:8px"><table class="t" id="org-table">
-      <thead><tr><th scope="col">Organization</th><th scope="col">Running / concurrency limit</th><th scope="col" class="r">Slot waiters</th><th scope="col">Queued now / limit</th><th scope="col" class="r">Avg wait · 15 min</th><th scope="col" class="r">Wait limit</th><th scope="col" class="r">Fallbacks · 15 min</th></tr></thead>
+      <thead><tr><th scope="col">Organization</th><th scope="col">In use / concurrency limit</th><th scope="col" class="r">Slot waiters</th><th scope="col">Queued now / limit</th><th scope="col" class="r">Avg wait · 15 min</th><th scope="col" class="r">Wait limit</th><th scope="col" class="r">Fallbacks · 15 min</th></tr></thead>
       <tbody></tbody>${IS_ADMIN ? '<tfoot><tr><th scope="row">All organizations</th><td id="ot-run"></td><td class="r num" id="ot-slot"></td><td id="ot-q"></td><td class="r num" id="ot-avg"></td><td class="r num" id="ot-wait"></td><td class="r num" id="ot-fb"></td></tr></tfoot>' : ''}
     </table></div>
-    <div class="panel-foot"><span>Slot waiters wait for their organization's concurrency limit. They are not queued for an endpoint and have no wait limit.</span><span>Fallbacks are routed to the least-busy endpoint, never rejected.</span></div>
+    <div class="panel-foot"><span>Slot waiters wait for their organization's concurrency limit. They are not queued for an endpoint and have no wait limit.</span><span>Fallbacks are routed to the least-busy endpoint, never rejected. Requests routed while waiting is off are counted separately.</span></div>
   </section>`;
 }
 const meter = (n, d, cls = '') => { const r = d ? n / d : 0; const tone = r >= .9 ? 'crit' : r >= .75 ? 'warn' : cls; return `<div class="meter"><div class="bar"><i class="${tone}" style="width:${clamp(r * 100, 0, 100)}%"></i></div><span class="v">${n} / ${d === 0 ? 'off' : d}</span></div>`; };
@@ -1103,12 +1115,12 @@ function updateOrgTable() {
     const st = S.orgStats[o.id] || { running: 0, queued: 0, slot: 0, avg: 0, fbTimeout: 0, fbFull: 0 }; const ef = effective(o.id);
     const fb = st.fbTimeout + st.fbFull;
     return `<tr><th scope="row">${orgCell(o)}${ef.waitSrc === 'override' || ef.capSrc === 'override' ? ' <span class="tag" style="margin-left:6px">Override</span>' : ''}</th>
-      <td>${meter(st.running, o.k, 'accent')}</td>
+      <td>${meter(st.running + (st.reserved || 0), o.k, 'accent')}${st.reserved ? `<div class="cell-sub">${st.reserved} reserved</div>` : ''}</td>
       <td class="r num">${st.slot ? `<span style="color:var(--info)">${st.slot}</span>` : '<span class="dim">0</span>'}</td>
       <td>${meter(st.queued, ef.cap)}</td>
       <td class="r num">${st.done ? secs(st.avg) : '<span class="dim">—</span>'}</td>
       <td class="r num">${ef.wait === 0 ? '<span class="dim">Off</span>' : ef.wait + ' s'}</td>
-      <td class="r num">${fb ? `${fb} <span class="dim" style="font-size:11px">(${st.fbTimeout} timeout · ${st.fbFull} full)</span>` : '<span class="dim">0</span>'}</td></tr>`;
+      <td class="r num">${fb ? `${fb} <span class="dim" style="font-size:11px">(${st.fbTimeout} timeout · ${st.fbFull} full)</span>` : '<span class="dim">0</span>'}${st.fbOff ? `<div class="cell-sub">${st.fbOff} with waiting off</div>` : ''}</td></tr>`;
   }).join('');
   if (IS_ADMIN && $('#ot-run')) {
     const all = Object.values(S.orgStats); const sum = (k) => all.reduce((a, s) => a + s[k], 0);
@@ -1116,7 +1128,7 @@ function updateOrgTable() {
     /* Average over requests that finished waiting in the window, weighted by those samples (not by current waiters). */
     const n = all.reduce((a, s) => a + (s.done || 0), 0);
     const avg = n ? all.reduce((a, s) => a + s.avg * (s.done || 0), 0) / n : null;
-    $('#ot-run').innerHTML = meter(sum('running'), kTot, 'accent');
+    $('#ot-run').innerHTML = meter(sum('running') + all.reduce((a, s) => a + (s.reserved || 0), 0), kTot, 'accent');
     $('#ot-slot').textContent = sum('slot');
     $('#ot-q').innerHTML = meter(sum('queued'), S.queue.global.cap);
     $('#ot-avg').textContent = avg == null ? '—' : secs(avg);
@@ -1182,7 +1194,7 @@ function renderOrgOverview(root) {
   root.innerHTML = `${staleBanner()}
     <div class="status-line"><div class="verdict">${orgSym(o)}<span>${esc(o.name)}</span></div><span class="detail">Concurrency limit ${o.k} · ${o.pool} pool · ${orgUsers(o.id).length} members</span></div>
     <section class="kpis" aria-label="Organization metrics">
-      <div class="kpi" data-live><div class="eyebrow">Running</div><div class="k-row"><div class="k-value" id="ok-run">–</div></div><div class="k-foot">of your concurrency limit</div></div>
+      <div class="kpi" data-live><div class="eyebrow">In use</div><div class="k-row"><div class="k-value" id="ok-run">–</div></div><div class="k-foot">of your concurrency limit</div></div>
       <div class="kpi" data-live><div class="eyebrow">Slot waiters</div><div class="k-row"><div class="k-value" id="ok-slot">–</div></div><div class="k-foot">held until a slot frees</div></div>
       <div class="kpi" data-live><div class="eyebrow">Queued now</div><div class="k-row"><div class="k-value" id="ok-q">–</div></div><div class="k-foot" id="ok-q-f">–</div></div>
       <div class="kpi" data-live><div class="eyebrow">Avg wait · 15 min</div><div class="k-row"><div class="k-value" id="ok-avg">–</div></div><div class="k-foot">for a free endpoint</div></div>
@@ -1198,8 +1210,8 @@ function renderOrgOverview(root) {
 function updateOrgOverview() {
   const st = S.orgStats[MY_ORG] || { running: 0, queued: 0, slot: 0, avg: 0, fbTimeout: 0, fbFull: 0 }; const o = orgById(MY_ORG); const ef = effective(MY_ORG);
   const set = (id, html) => { const el = document.getElementById(id); if (el) el.innerHTML = html; };
-  set('ok-run', `${st.running}<small>/ ${o.k}</small>`); set('ok-slot', st.slot); set('ok-q', `${st.queued}<small>/ ${ef.cap}</small>`);
-  set('ok-q-f', `wait limit ${ef.wait} s`); set('ok-avg', st.done ? secs(st.avg) : '—'); set('ok-fb', st.fbTimeout + st.fbFull);
+  set('ok-run', `${st.running + (st.reserved || 0)}<small>/ ${o.k}</small>`); set('ok-slot', st.slot); set('ok-q', `${st.queued}<small>/ ${ef.cap}</small>`);
+  set('ok-q-f', ef.wait === 0 || ef.cap === 0 ? 'waiting off' : `wait limit ${ef.wait} s`); set('ok-avg', st.done ? secs(st.avg) : '—'); set('ok-fb', st.fbTimeout + st.fbFull);
   updateOrgTable();
 }
 
@@ -1408,7 +1420,7 @@ function pgResetFor(key) {
   PG.gen = (PG.gen || 0) + 1; PG.key = key; PG.msgs = []; PG.log = []; PG.last = null; PG.model = null; PG.system = ''; PG.busy = false;
 }
 
-const actOrgs = () => S.orgs.filter(o => o.status === 'active' && o.internal);
+const actOrgs = () => S.orgs.filter(o => o.status === 'active' && o.internal && ME.ms.some(m => m.org === o.id));
 function pgSettingsPanel(models, { orgSelect, orgs = actOrgs(), hint = "Routes within this organization's pool." }) {
   return `<section class="panel pg-settings" aria-labelledby="pg-set-h"><div class="panel-head"><h2 id="pg-set-h">Request</h2></div><div class="panel-body">
     ${orgSelect ? `<div class="field"><label for="pg-org">Organization</label><select class="select" id="pg-org" name="pg_org">${orgs.map(o => `<option value="${o.id}" ${o.id === PG.org ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select>${hint ? `<span class="hint">${hint}</span>` : ''}</div>` : ''}
@@ -1481,10 +1493,11 @@ async function pgSend(mode, ctx) {
     const free = cands.filter(c => c.inflight < c.slots), ef = effective(MY_SCOPE());
     const noWait = ef.wait === 0 || ef.cap === 0; /* waiting disabled: go straight to the least-busy endpoint */
     const pick = free.length ? free[0] : noWait ? [...cands].sort((x, y) => x.inflight / x.slots - y.inflight / y.slots)[0] : cands[0];
-    queueMs = free.length || noWait ? 0 : Math.round(rnd(400, Math.min(2600, ef.wait * 1000)));
+    const waited = !free.length && !noWait;
+    queueMs = waited ? Math.round(rnd(400, Math.min(2600, ef.wait * 1000))) : 0;
     target = S.endpoints.find(e => e.id === pick.id);
     a.queued = queueMs > 0;
-    PG.last = { at: Date.now(), rid: 'req_' + Math.random().toString(16).slice(2, 12), model, cands, chosen: pick.id, queueMs, org: MY_SCOPE(), reason: free.length ? 'score' : queueMs ? 'queued' : 'least-busy' };
+    PG.last = { at: Date.now(), rid: 'req_' + Math.random().toString(16).slice(2, 12), model, cands, chosen: pick.id, queueMs, waited, org: MY_SCOPE(), reason: free.length ? 'score' : queueMs ? 'queued' : 'least-busy' };
   } else target = ctx.e;
   a.via = mode === 'lb' && CAN.routingDetail ? target.name : null; a.rid = mode === 'lb' ? PG.last?.rid : null;
   PG.msgs.push(a); setBusy(true); PG.stop = false; drawTranscript(); if (mode === 'lb') drawRouting();
@@ -1555,6 +1568,11 @@ function drawResponse({ e }) {
 function renderLbPlayground(root, params) {
   pgResetFor('lb:' + MY_SCOPE());
   if (!IS_ADMIN) PG.org = MY_ORG;
+  if (IS_ADMIN && !actOrgs().some(o => o.id === PG.org)) PG.org = actOrgs()[0]?.id || null;
+  if (!PG.org) {
+    root.innerHTML = `<section class="panel"><div class="empty">${icon('chat', 'big')}<h3>No organization to send from</h3><p>Playground requests are sent as a member of an internal organization. Your account does not belong to one.</p><a class="btn" href="#users">Go to Users</a></div></section>`;
+    return;
+  }
   const models = pgModels(MY_SCOPE());
   const want = params.get('model');
   if (want && models.includes(want)) PG.model = want; else if (!models.includes(PG.model)) PG.model = models[0] || null;
@@ -1587,7 +1605,7 @@ function drawRouting() {
   el.innerHTML = `<section class="panel" aria-labelledby="pg-route-h"><div class="panel-head"><h2 id="pg-route-h">Routing</h2>${L ? `<span class="sub">${tFmt.format(L.at)}</span>` : ''}</div><div class="panel-body" style="display:grid;gap:12px">
       ${L ? `<div class="route-pick">${icon('route')}<div style="min-width:0">${CAN.routingDetail ? `<div class="eyebrow" style="margin-bottom:4px">Routed to</div>${epLabel(chosen?.id, chosen?.name || L.chosen)}` : `<div class="eyebrow" style="margin-bottom:4px">Request ID</div><b class="mono" translate="no">${esc(L.rid)}</b>`}</div><span class="badge ${L.reason === 'queued' ? 'warn' : 'ok'} sm" style="margin-left:auto">${L.reason === 'queued' ? `Queued ${nf0.format(L.queueMs)} ms` : 'Immediate'}</span></div>
         ${CAN.routingDetail ? `<div><div class="section-title">Candidates · ${esc(L.model)}</div>${candTable(L.cands, L.chosen)}</div>` : ''}
-        <div><div class="section-title">Response headers</div><dl class="hdrs"><dt>x-queue-status</dt><dd>${L.queueMs ? 'queued' : '—'}</dd><dt>x-queue-wait-ms</dt><dd>${L.queueMs ? L.queueMs : '—'}</dd></dl></div>`
+        <div><div class="section-title">Response headers</div><dl class="hdrs"><dt>x-queue-status</dt><dd>${L.waited ? 'queued' : '—'}</dd><dt>x-queue-wait-ms</dt><dd>${L.waited ? L.queueMs : '—'}</dd></dl></div>`
       : preview ? `${CAN.routingDetail && preview.length ? `<div><div class="section-title">Candidates · ${esc(PG.model)}</div>${candTable(preview, null)}</div>` : ''}<p class="muted" style="font-size:13px;margin:0">${preview.length ? (IS_ADMIN ? `${preview.length} online endpoint${preview.length > 1 ? 's' : ''} can serve this model.` : 'This model is ready.') : 'No online endpoint in this pool serves this model.'}</p>`
       : '<p class="muted" style="font-size:13px;margin:0">Select a model to see where requests can go.</p>'}
     </div></section>
@@ -1649,9 +1667,23 @@ function openOrgDrawer(id) {
       <div><div class="section-title">API keys · ${keys.length} active</div><a class="text-link" style="font-size:13px" href="#keys?org=${o.id}">View keys for ${esc(o.name)}</a></div>
     </div>
     ${IS_ADMIN ? `<div class="dlg-foot" style="justify-content:space-between;align-items:center">
-      ${o.status === 'active' ? `<div style="display:flex;align-items:center;gap:10px;min-width:0"><button class="btn text-crit" type="button" data-archive-org="${o.id}">${icon('archive')}Archive</button></div>` : '<span></span>'}
+      ${o.status === 'active' ? `<div style="display:flex;align-items:center;gap:10px;min-width:0"><button class="btn text-crit" type="button" data-archive-org="${o.id}">${icon('archive')}Archive</button></div>` : `<span class="muted" style="font-size:13px">Archived organizations keep their usage history and audit records.</span><button class="btn primary" type="button" data-restore-org="${o.id}">Restore</button>`}
       ${o.status === 'active' ? `<button class="btn primary" type="button" data-edit-org="${o.id}">${icon('edit')}Edit Organization</button>` : ''}
     </div>` : ''}`);
+}
+function restoreForm(o) {
+  openForm({
+    title: `Restore ${o.name}`, desc: 'The organization becomes active again with the org admin you choose. Former memberships, API keys and invitations do not come back.', submit: 'Restore Organization',
+    fields: [{ name: 'admin', label: 'Org admin', type: 'select', options: [['', 'Choose an account…'], ...S.users.filter(u => u.status === 'active' && !u.service).map(u => [u.id, u.email ? `${u.name} · ${u.email}` : u.name])], validate: v => v ? '' : 'Choose who manages this organization.' }],
+    onSubmit: async (v) => {
+      await sleep(600);
+      const adm = userById(v.admin); o.status = 'active'; adm.ms.push({ org: o.id, role: 'admin' });
+      S.orgStats[o.id] = S.orgStats[o.id] || { running: 0, queued: 0, slot: 0, avg: 0, fbTimeout: 0, fbFull: 0 };
+      logAudit('Organization', o.id, o.name, 'Status', 'Archived', 'Active');
+      logAudit('User', o.id, adm.name, `Membership · ${o.name}`, 'Not a member', 'Org admin');
+      toast('ok', `${o.name} restored`, `${adm.name} is its org admin.`); route(true);
+    },
+  });
 }
 function orgForm(o) {
   openForm({
@@ -1762,7 +1794,7 @@ const ROLE_OPTS = [['member', 'Member · sees own usage'], ['admin', 'Org admin 
 function addMemberForm() {
   const o = orgById(MY_ORG);
   openForm({
-    title: `Add Member to ${o.name}`, desc: 'Enter the email of an existing account or of someone new. New people get an invitation and join when they accept it.', submit: 'Add Member',
+    title: `Add Member to ${o.name}`, desc: `We send an invitation to this email. The person joins ${o.name} after accepting it, whether or not they already have an account.`, submit: 'Send Invitation',
     fields: [
       { name: 'email', label: 'Email', placeholder: 'name@example.com', validate: v => {
         if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) return 'Enter an email address.';
@@ -1775,16 +1807,10 @@ function addMemberForm() {
     ],
     onSubmit: async (v) => {
       await sleep(600);
-      const u = S.users.find(x => x.email.toLowerCase() === v.email.toLowerCase());
-      if (u) {
-        u.ms.push({ org: o.id, role: v.role });
-        logAudit('User', o.id, u.name, `Membership · ${o.name}`, 'Not a member', roleLabel(v.role));
-        toast('ok', `${u.name} added`, `${roleLabel(v.role)} of ${o.name}.`);
-      } else {
-        S.invites.push({ id: 'i' + (++S.seq), org: o.id, email: v.email, role: v.role, by: ME.name, at: Date.now(), exp: Date.now() + 7 * D });
-        logAudit('User', o.id, v.email, 'Invitation', '—', `${roleLabel(v.role)} · expires in 7 days`);
-        toast('ok', 'Invitation sent', `${v.email} joins ${o.name} as ${roleLabel(v.role).toLowerCase()} after accepting. The invitation expires in 7 days.`);
-      }
+      /* The same result whether or not the email has an account, so nothing outside this organization can be inferred. */
+      S.invites.push({ id: 'i' + (++S.seq), org: o.id, email: v.email, role: v.role, by: ME.name, at: Date.now(), exp: Date.now() + 7 * D });
+      logAudit('User', o.id, v.email, 'Invitation', '—', `${roleLabel(v.role)} · expires in 7 days`);
+      toast('ok', 'Invitation sent', `${v.email} joins ${o.name} as ${roleLabel(v.role).toLowerCase()} after accepting. The invitation expires in 7 days.`);
       route(true);
     },
   });
@@ -1863,7 +1889,7 @@ function renderKeys(root, params) {
       <tbody>${list.map(k => { const u = k.account && userById(k.account), o = k.org && orgById(k.org); return `<tr>
         <th scope="row">${esc(k.name)}<div class="cell-sub" translate="no">${esc(k.prefix)}…</div></th>
         <td>${u ? `${esc(u.name)}<div class="cell-sub sans">${o ? esc(o.name) : ''}</div>` : '<span class="muted">Not attributed</span><div class="cell-sub sans">Issued before organizations</div>'}</td>
-        <td class="muted">${esc(k.issuer)}</td>
+        <td class="muted">${IS_ADMIN ? esc(k.issuer) : 'Global admin'}</td>
         <td class="num" style="color:var(--text-2)">${dFmt.format(k.created)}</td>
         <td class="num" style="color:var(--text-2)">${k.expires ? dFmt.format(k.expires) : 'Never'}</td>
         <td class="num" style="color:var(--text-2)">${k.last ? shortAgo(k.last) : '—'}</td>
@@ -1921,7 +1947,9 @@ function logAudit(cat, org, target, field, from, to) { S.audit.push({ at: Date.n
 const LIMITS = { wait: { min: 0, max: 600, unit: 'seconds', short: 's', label: 'Max wait', err: 'Enter a whole number of seconds from 0 to 600.' }, cap: { min: 0, max: 10000, unit: 'requests', short: 'req', label: 'Max queued', err: 'Enter a whole number from 0 to 10,000.' } };
 const cloneQueue = () => JSON.parse(JSON.stringify(S.queue));
 const fmtLimit = (k, v) => k === 'wait' ? `${v} s` : nf0.format(v);
-const flowWait = (v) => String(v).trim() === '0' ? 'Waiting disabled' : `Wait up to <b>${esc(String(v).trim() || '–')} s</b>`;
+const flowWait = (v, cap) => String(v).trim() === '0' || String(cap).trim() === '0' ? 'Waiting disabled' : `Wait up to <b>${esc(String(v).trim() || '–')} s</b>`;
+/* Global admins see the global defaults as an example; org admins see the values in effect for their organization. */
+const flowVals = () => IS_ADMIN ? S.draft.global : effective(MY_ORG);
 function renderSettings(root, sub, params) {
   if (!S.draft) S.draft = cloneQueue();
   const focusOrg = params.get('org');
@@ -1932,7 +1960,7 @@ function renderSettings(root, sub, params) {
       <section class="set-section" id="sec-queue" aria-labelledby="queue-h">
         <div class="set-head"><h2 id="queue-h">Request queue</h2>
           <p>When every endpoint that can serve a request is busy, the request waits here for a free slot. If the wait limit passes, or the queue is full, it goes straight to the least-busy endpoint. Requests are never rejected because of congestion.</p>
-          <div class="flow" aria-hidden="true"><span class="step">All endpoints busy</span>${icon('arrow')}<span class="step" id="flow-wait">${flowWait(S.draft.global.wait)}</span>${icon('arrow')}<span class="step">Slot frees: routed by TPS</span><span class="muted">or</span><span class="step">Limit reached: least-busy endpoint</span></div>
+          <div class="flow" aria-hidden="true"><span class="muted">${IS_ADMIN ? 'With the global defaults:' : `For ${esc(orgById(MY_ORG).name)}:`}</span><span class="step">All endpoints busy</span>${icon('arrow')}<span class="step" id="flow-wait">${flowWait(flowVals().wait, flowVals().cap)}</span>${icon('arrow')}<span class="step">Slot frees: routed by TPS</span><span class="muted">or</span><span class="step">Limit reached: least-busy endpoint</span></div>
         </div>
         ${IS_ADMIN ? '' : `<div class="banner info">${icon('lock')}<div class="grow">Only global admins can change queue limits. You are viewing the limits that apply to <strong>${esc(orgById(MY_ORG).name)}</strong>.</div></div>`}
         <div class="panel" style="margin-bottom:16px">
@@ -1989,7 +2017,7 @@ function srcText(orgId) {
 }
 function drawQueueAudit() {
   const ul = $('#audit-list'); if (!ul) return;
-  const rows = S.audit.filter(a => a.cat === 'Queue' && (IS_ADMIN || a.org === MY_ORG || a.org === null)).sort((a, b) => b.at - a.at).slice(0, 6);
+  const rows = S.audit.filter(a => a.cat === 'Queue' && (IS_ADMIN || a.org === MY_ORG || (a.org === null && (a.inh || []).includes(MY_ORG)))).sort((a, b) => b.at - a.at).slice(0, 6);
   ul.innerHTML = rows.length ? rows.map(r => `<li class="${r.fresh ? 'new' : ''}">${when(r.at)}<div><b>${IS_ADMIN ? esc(r.who) : 'Global admin'}</b> · ${esc(r.target)} · ${esc(r.field)}<div class="chg"><span class="from">${esc(r.from)}</span><span class="arrow" aria-label="changed to">→</span><span class="to">${esc(r.to)}</span></div></div></li>`).join('') : '<li class="muted" style="display:block">No changes to these limits yet.</li>';
 }
 function bindOverrideControls() {
@@ -2000,7 +2028,7 @@ function bindOverrideControls() {
       if (scope === 'global') {
         S.draft.global[kind] = raw;
         $$(`#ov-body input[data-kind="${kind}"]:disabled:not([type=checkbox])`).forEach(x => x.value = raw);
-        $('#flow-wait').innerHTML = flowWait(S.draft.global.wait);
+        $('#flow-wait').innerHTML = flowWait(S.draft.global.wait, S.draft.global.cap);
       } else { S.draft.overrides[scope] = S.draft.overrides[scope] || {}; S.draft.overrides[scope][kind] = raw; }
       if (inp.getAttribute('aria-invalid') === 'true') { inp.removeAttribute('aria-invalid'); document.getElementById(inp.id + '-err').innerHTML = ''; }
       zeroNotes(); refreshSources(); markDirty();
@@ -2073,7 +2101,11 @@ function wireSettings() {
     await sleep(650);
     const norm = (v) => v == null ? null : +String(v).trim().replace(/,/g, '');
     S.queue = { global: { wait: norm(snap.global.wait), cap: norm(snap.global.cap) }, overrides: Object.fromEntries(Object.entries(snap.overrides).map(([k, v]) => [k, { wait: norm(v.wait), cap: norm(v.cap) }])) };
-    changes.forEach(c => logAudit('Queue', c.org, c.target, c.field, c.from, c.to));
+    changes.forEach(c => {
+      logAudit('Queue', c.org, c.target, c.field, c.from, c.to);
+      /* Record which organizations inherited a global value when it changed, so each org admin sees only the changes that applied to them. */
+      if (c.org === null) { const key = c.field === 'Max wait' ? 'wait' : 'cap'; S.audit[S.audit.length - 1].inh = activeOrgs().filter(o => S.queue.overrides[o.id]?.[key] == null).map(o => o.id); }
+    });
     S.draft = cloneQueue(); S.dirty = false;
     route(true);
     toast('ok', 'Queue settings saved', `${changes.length} change${changes.length === 1 ? '' : 's'} recorded in the audit log. New requests use them now.`);
@@ -2182,13 +2214,21 @@ document.addEventListener('click', async (ev) => {
   }
   if ('newOrg' in ds) { orgForm(null); return; }
   if (ds.editOrg) { $('#drawer').close(); orgForm(orgById(ds.editOrg)); return; }
+  if (ds.restoreOrg) { $('#drawer').close(); restoreForm(orgById(ds.restoreOrg)); return; }
+  if (ds.acceptInvite) {
+    const i = S.invites.find(x => x.id === ds.acceptInvite); const o = orgById(i.org);
+    ME.ms.push({ org: o.id, role: i.role }); S.invites = S.invites.filter(x => x !== i);
+    S.audit.push({ at: Date.now(), who: ME.name, cat: 'User', org: o.id, target: ME.name, field: `Membership · ${o.name}`, from: 'Invited', to: roleLabel(i.role), fresh: true });
+    toast('ok', `You joined ${o.name}`, `${roleLabel(i.role)}. Switch to it from the organization menu.`); route(true); return;
+  }
   if (ds.archiveOrg) {
     const o = orgById(ds.archiveOrg); $('#drawer').close();
     const mem = S.users.filter(u => roleIn(u, o.id)), act = S.keys.filter(k => k.org === o.id && k.status === 'active');
-    const solo = mem.filter(u => u.ms.length === 1 && !u.sys).length;
-    if (await confirmDlg({ title: `Archive ${o.name}?`, desc: `All ${mem.length} membership${mem.length === 1 ? '' : 's'} end and ${act.length} API key${act.length === 1 ? ' is' : 's are'} revoked. ${solo ? `${solo} account${solo === 1 ? '' : 's'} with no other organization become${solo === 1 ? 's' : ''} unassigned. ` : ''}Usage history and audit records are kept.`, ok: 'Archive Organization' })) {
+    const solo = mem.filter(u => u.ms.length === 1 && !u.sys).length, inv = S.invites.filter(i => i.org === o.id);
+    if (await confirmDlg({ title: `Archive ${o.name}?`, desc: `All ${mem.length} membership${mem.length === 1 ? '' : 's'} end, ${act.length} API key${act.length === 1 ? ' is' : 's are'} revoked and ${inv.length} pending invitation${inv.length === 1 ? ' is' : 's are'} cancelled. ${solo ? `${solo} account${solo === 1 ? '' : 's'} with no other organization become${solo === 1 ? 's' : ''} unassigned. ` : ''}Usage history and audit records are kept.`, ok: 'Archive Organization' })) {
       act.forEach(k => { k.status = 'revoked'; logAudit('API key', o.id, `${k.name} (${k.prefix}…)`, 'Status', 'Active', 'Revoked (organization archived)'); });
       mem.forEach(u => { logAudit('User', o.id, u.name, `Membership · ${o.name}`, roleLabel(roleIn(u, o.id)), 'Not a member (organization archived)'); u.ms = u.ms.filter(m => m.org !== o.id); });
+      inv.forEach(i => logAudit('User', o.id, i.email, 'Invitation', 'Pending', 'Cancelled (organization archived)'));
       S.invites = S.invites.filter(i => i.org !== o.id);
       o.status = 'archived'; delete S.queue.overrides[o.id]; S.draft = null; logAudit('Organization', o.id, o.name, 'Status', 'Active', 'Archived'); toast('ok', `${o.name} archived`, `${mem.length} membership${mem.length === 1 ? '' : 's'} ended.`); route(true);
     }
@@ -2286,7 +2326,7 @@ function tick() {
     push('rps', +clamp(walk(S.series.rps[S.series.rps.length - 1].v, .7, 2, 11), 0, 20).toFixed(1));
     Object.entries(S.orgStats).forEach(([id, s]) => {
       const o = orgById(id); if (!o || o.status !== 'active') return;
-      s.running = Math.round(walk(s.running, 1, 0, o.k));
+      s.running = Math.round(walk(s.running, 1, 0, o.k - (s.reserved || 0))); /* reservations and running requests share the concurrency limit */
       s.slot = s.running >= o.k ? Math.round(walk(s.slot, 1, 0, 4)) : 0;
       s.queued = Math.round(walk(s.queued, 1.5, 0, Math.min(effective(id).cap, 14)));
       s.done = Math.round(walk(s.done || 0, 2, 0, 90));

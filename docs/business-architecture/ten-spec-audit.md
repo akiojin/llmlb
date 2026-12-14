@@ -248,3 +248,7 @@ Claude席の追加資料 `2685941b:docs/business-architecture/user-area-owner-de
 ### 追記　ALC本文との照合
 
 [ALC本文3件の相互レビュー](alc-spec-review.md)で、上記のPlaygroundの論点をAR-13・[AL-03](alc-spec-review.md#al-classification)として照合した。TEN-002 AC-025は受付時点の組織への計上を定める。画面からの実推論に枠と待機を適用するかは、#1005 Q14の適用範囲とO-18の検証用組織を確認して決める。第6節の指摘件数は変わらない。
+
+### 追記　UI本文のAdd Memberとの照合
+
+[UI本文の相互レビュー§3](ui-spec-review.md#add-member)に、UL-15とAU-03・AU-04の対応を追記した。K-03で組織管理者に委任された既存者追加と新規招待は、操作の入口を受け入れ基準に残せる。新規者の承認委任と既存者の所属成立時点は本節の判断待ちに直接重なる。未所属者の利用再開（AU-16）と同一宛先の公開申請の扱い（AM-20）も別に確認する。判断待ちの件数には重ねて加えない。

@@ -88,8 +88,8 @@
 | --- | --- | --- | --- | --- | --- |
 | `SPEC-TEN-001` | [`SPEC-33142d58`](SPEC-33142d58/spec.md) | アカウント・認証・APIキー（M1） | 3・草案 | SPEC-TEN-002、SPEC-AUD-001、#913、#947 | [認証 AC-002〜005・009〜015](SPEC-30cb8020/spec.md)。登録・承認と最後の全体管理者保護、JWTの失効、キーの発行・失効と利用者の判定。対応表18行（現行の認証と共通） |
 | `SPEC-TEN-002` | [`SPEC-46feb631`](SPEC-46feb631/spec.md) | 組織・所属・組織ロールと閲覧範囲（M1） | 2・草案 | SPEC-TEN-001、#913、#947 | [認証 AC-004・005・010・011](SPEC-30cb8020/spec.md)。組織の作成・複数所属・組織管理者への委任、選択した組織の認可範囲とキーの帰属。対応表10行 |
-| `SPEC-ALC-001` | [`SPEC-0c7ba206`](SPEC-0c7ba206/spec.md) | 組織の同時実行枠と組織枠待ち（M2） | 4・草案 | SPEC-ALC-002、#949、#1005、#1011 | [配分](SPEC-93f145d3/spec.md)（本文が名指し）、[推論](SPEC-0287c2d1/spec.md)。現行に組織枠はなく、新規 |
-| `SPEC-ALC-002` | [`SPEC-2fb5b95e`](SPEC-2fb5b95e/spec.md) | ノード混雑待ちのキュー（M2） | 4・草案 | SPEC-ALC-001、SPEC-ALC-007、SPEC-TEN-002、SPEC-AUD-001、#1005、#1011 | [配分](SPEC-93f145d3/spec.md)の待機と時間切れ（本文が名指し）、[推論](SPEC-0287c2d1/spec.md)、[Dashboard](SPEC-6d1e2454/spec.md) |
+| `SPEC-ALC-001` | [`SPEC-0c7ba206`](SPEC-0c7ba206/spec.md) | 組織の同時実行枠と組織枠待ち（M2） | 5・草案 | SPEC-ALC-002、#949、#1005、#1011 | [配分](SPEC-93f145d3/spec.md)（本文が名指し）、[推論](SPEC-0287c2d1/spec.md)。現行に組織枠はなく、新規 |
+| `SPEC-ALC-002` | [`SPEC-2fb5b95e`](SPEC-2fb5b95e/spec.md) | ノード混雑待ちのキュー（M2） | 5・草案 | SPEC-ALC-001、SPEC-ALC-007、SPEC-TEN-002、SPEC-AUD-001、#1005、#1011 | [配分](SPEC-93f145d3/spec.md)の待機と時間切れ（本文が名指し）、[推論](SPEC-0287c2d1/spec.md)、[Dashboard](SPEC-6d1e2454/spec.md) |
 | `SPEC-ALC-007` | [`SPEC-9fea2aaa`](SPEC-9fea2aaa/spec.md) | ノード容量とTPSによる選択（M3） | 3・草案 | SPEC-ALC-002、#1005 | [配分](SPEC-93f145d3/spec.md)のTPS順の選択（本文が名指し） |
 | `SPEC-UI-001` | [`SPEC-5165f92f`](SPEC-5165f92f/spec.md) | 管理画面の情報設計と権限別の表示（M1） | 5・草案 | SPEC-TEN-001、SPEC-TEN-002 | [Dashboard](SPEC-6d1e2454/spec.md)、[Playground](SPEC-f9a001de/spec.md)、[監査](SPEC-f8f85227/spec.md)、[認証](SPEC-30cb8020/spec.md)（対応表で共通）。[画面と入口の対応](#画面と入口の対応)の全入口が移行の対象 |
 | `SPEC-UI-002` | [`SPEC-e85ab89a`](SPEC-e85ab89a/spec.md) | 運用画面（M1〜M3） | 6・草案 | SPEC-UI-001、SPEC-TEN-002、SPEC-ALC-001・002・007、#1005 | [Dashboard](SPEC-6d1e2454/spec.md)の監視画面、[Playground](SPEC-f9a001de/spec.md)（対応表で共通） |

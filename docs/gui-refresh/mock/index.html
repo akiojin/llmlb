@@ -752,6 +752,7 @@ const S = {
     { id: 'i1', org: 'northwind', email: 'c.ito@northwind.example', role: 'member', by: 'hsato', at: now - 20 * H, exp: now + 148 * H },
     { id: 'i3', org: 'kestrel', email: 'ops@llmlb.internal', role: 'member', by: 'jtan', at: now - 5 * H, exp: now + 163 * H },
     { id: 'i2', org: 'harbor', email: 'h.sato@northwind.example', role: 'admin', by: 'ayamada', at: now - 3 * H, exp: now + 165 * H },
+    { id: 'i4', org: 'harbor', email: 'j.lee@kestrel.example', role: 'admin', by: 'ayamada', at: now - 2 * H, exp: now + 166 * H },
   ],
   keys: [
     { id: 'k1', name: 'CRM assistant', prefix: 'sk_live_7Qm2', account: 'u7', org: 'northwind', issuer: 'admin', created: now - 80 * D, expires: now + 285 * D, last: now - 60000, status: 'active' },
@@ -804,7 +805,10 @@ function seed() {
 }
 seed();
 /* Signed-in account. Users hold memberships (`ms`): several organizations, with a role in each. */
-const ME = S.users.find(u => u.id === (IS_ADMIN ? 'u1' : 'u5'));
+/* Mock only: `?account=<name>` signs in as another organization admin (for example `jlee`, who belongs to one organization), so the one-membership cases of UI-001/FR-023 can be tried. */
+const userById0 = (id) => S.users.find(u => u.id === id);
+const ME = IS_ADMIN ? userById0('u1') : (S.users.find(u => u.name === boot.get('account') && !u.sys && !u.service && u.ms.some(m => m.role === 'admin')) || userById0('u5'));
+if (!IS_ADMIN) MY_ORG = (ME.ms.find(m => m.role === 'admin') || ME.ms[0]).org;
 /* Mock only: the data lives in memory, so invitations accepted earlier in this tab are re-applied after the reload an organization switch performs. */
 const ACCEPTED_KEY = 'llmlb-mock-accepted-' + ME.id;
 JSON.parse(sessionStorage.getItem(ACCEPTED_KEY) || '[]').forEach(id => { const i = S.invites.find(x => x.id === id); if (!i) return; if (!ME.ms.some(m => m.org === i.org)) ME.ms.push({ org: i.org, role: i.role }); S.invites = S.invites.filter(x => x !== i); });
@@ -969,7 +973,7 @@ function renderNav(route) {
   }).join('');
   $('#update-pill').hidden = !IS_ADMIN || !!S.update.schedule;
   const pg = $('#pg-btn'); pg.hidden = !CAN.lbPlayground; if (route === 'lb-playground') pg.setAttribute('aria-current', 'page'); else pg.removeAttribute('aria-current');
-  const me = IS_ADMIN ? { n: 'admin', r: '全体管理者' } : { n: 'hsato', r: `${roleLabel(roleIn(ME, MY_ORG))} · ${orgById(MY_ORG).name}` };
+  const me = IS_ADMIN ? { n: 'admin', r: '全体管理者' } : { n: ME.name, r: `${roleLabel(roleIn(ME, MY_ORG))} · ${orgById(MY_ORG).name}` };
   renderContext();
   $('#user-name').textContent = me.n; $('#user-initial').textContent = me.n[0].toUpperCase(); $('#user-role').textContent = me.r;
 }
@@ -1957,7 +1961,7 @@ function renderAudit(root, params) {
   $$('[data-acat]').forEach(b => b.addEventListener('click', () => { const on = b.getAttribute('aria-pressed') !== 'true'; syncParams({ cat: on ? b.dataset.acat : null }); route(true); }));
   $('#a-clear')?.addEventListener('click', () => { syncParams({ q: null, cat: null }); route(true); });
 }
-function logAudit(cat, org, target, field, from, to) { S.audit.push({ at: Date.now() + S.audit.length % 7, who: IS_ADMIN ? 'admin' : 'hsato', cat, org, target, field, from, to, fresh: true }); }
+function logAudit(cat, org, target, field, from, to) { S.audit.push({ at: Date.now() + S.audit.length % 7, who: IS_ADMIN ? 'admin' : ME.name, cat, org, target, field, from, to, fresh: true }); }
 
 /* ═════════════ Settings ═════════════ */
 const LIMITS = { wait: { min: 0, max: 600, unit: '秒', short: 's', label: '待機上限', err: '0 から 600 までの整数（秒）を入力してください。' }, cap: { min: 0, max: 10000, unit: 'リクエスト', short: '件', label: 'キュー数上限', err: '0 から 10,000 までの整数を入力してください。' } };

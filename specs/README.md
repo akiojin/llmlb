@@ -80,7 +80,7 @@
 
 ### 将来仕様の一覧と現行仕様との対応
 
-2026-12-16に `work/gui-refresh-claude` の将来仕様8件をこのディレクトリへ取り込んだ（取込の記録は[統合時の付け合わせ](../docs/business-architecture/ten-spec-audit.md#ten-merge)）。本文はClaude席の最新版のまま変えていない。版・状態・段階は各本文の冒頭の表と一致させる。状態はどれも草案（本文の表記は「下書き（to-be）」）で、承認済みのものはない。過去のレビューは引用した版のまま残し、本文の「旧IDとの対応」で読み替える。
+2026-12-17に本人決定 O-08 などの決定済み事項から SEC-002・DATA-001 の第1版を作成し、計10件とした（下表の末尾2行）。2026-12-16に `work/gui-refresh-claude` の将来仕様8件をこのディレクトリへ取り込んだ（取込の記録は[統合時の付け合わせ](../docs/business-architecture/ten-spec-audit.md#ten-merge)）。本文はClaude席の最新版のまま変えていない。版・状態・段階は各本文の冒頭の表と一致させる。状態はどれも草案（本文の表記は「下書き（to-be）」）で、承認済みのものはない。過去のレビューは引用した版のまま残し、本文の「旧IDとの対応」で読み替える。
 
 「現行からの移行・回帰の基点」は、本文が名指しする現行仕様と、[コード → SPEC 対応表](#spec-map)で同じファイルを担う現行仕様を示す。現行仕様のACとの1対1の対応は本文にない場合があり、その扱いは[統合時の付け合わせ](../docs/business-architecture/ten-spec-audit.md#ten-merge)の未決定に記録した。
 
@@ -94,6 +94,8 @@
 | `SPEC-UI-001` | [`SPEC-5165f92f`](SPEC-5165f92f/spec.md) | 管理画面の情報設計と権限別の表示（M1） | 5・草案 | SPEC-TEN-001、SPEC-TEN-002 | [Dashboard](SPEC-6d1e2454/spec.md)、[Playground](SPEC-f9a001de/spec.md)、[監査](SPEC-f8f85227/spec.md)、[認証](SPEC-30cb8020/spec.md)（対応表で共通）。[画面と入口の対応](#画面と入口の対応)の全入口が移行の対象 |
 | `SPEC-UI-002` | [`SPEC-e85ab89a`](SPEC-e85ab89a/spec.md) | 運用画面（M1〜M3） | 6・草案 | SPEC-UI-001、SPEC-TEN-002、SPEC-ALC-001・002・007、#1005 | [Dashboard](SPEC-6d1e2454/spec.md)の監視画面、[Playground](SPEC-f9a001de/spec.md)（対応表で共通） |
 | `SPEC-UI-003` | [`SPEC-b0453ec1`](SPEC-b0453ec1/spec.md) | テナント管理・設定・監査画面（M1〜M2） | 6・草案 | SPEC-UI-001、SPEC-UI-002、SPEC-TEN-001、SPEC-TEN-002、SPEC-ALC-002、#913、#947、#1005 | [認証](SPEC-30cb8020/spec.md)のユーザー・キー管理、[監査](SPEC-f8f85227/spec.md)、[Dashboard](SPEC-6d1e2454/spec.md)の設定（対応表で共通） |
+| `SPEC-SEC-002` | [`SPEC-78a7e115`](SPEC-78a7e115/spec.md) | 入口・接続元・管理面の分離（M4） | 1・草案 | SPEC-TEN-001、SPEC-TEN-002、SPEC-DATA-001、SPEC-AUD-001、O-08 | [配分](SPEC-93f145d3/spec.md)の待受、[推論](SPEC-0287c2d1/spec.md) FR-002・NFR-001、[監査](SPEC-f8f85227/spec.md)の送信元、[認証](SPEC-30cb8020/spec.md) FR-010。現行は平文の単一待受で管理と推論を同居させ、転送ヘッダーを優先する |
+| `SPEC-DATA-001` | [`SPEC-de1fe3e3`](SPEC-de1fe3e3/spec.md) | 推論本文の保存方針と外部転送の制御（M0） | 1・草案 | SPEC-SEC-002、SPEC-TEN-002、SPEC-AUD-001、O-08、O-11、O-13、O-17、O-21、Q-13 | [推論](SPEC-0287c2d1/spec.md) FR-003・FR-007・FR-010・AC-003、[Dashboard](SPEC-6d1e2454/spec.md) FR-017・AC-013、[Playground](SPEC-f9a001de/spec.md) FR-007・AC-006。現行は組織ごとのクラウド転送の許可がなく、Viewer がAPIから本文を取得できる |
 
 本文の配置先は上表のリンク先。[コード → SPEC 対応表](#spec-map)の「仕様」欄に、各本文の「コード対応（対応表への登録）」の行どおりに仕様IDを登録した（TEN-001 18行、TEN-002 10行、ALC-001 3行、ALC-002 5行、ALC-007 3行、UI-001 3行、UI-002 3行、UI-003 7行。重なりを含む）。現行IDも残した。新規の実装パスは作成時に登録する。
 
@@ -155,7 +157,7 @@
 | 推奨で確定 | 10 | 10件とも確定済み。追加承認は不要。 |
 | 実測後に確定 | 3 | O-01・O-03・O-15をM2の計測計画に入れ、結果を基に方式や閾値を選ぶ。 |
 | 関係者への確認が必要 | 13 | O-16は確定済み。残る12件について契約・値・期限・手順を確認する。 |
-| インタビュー必須 | 2 | O-04とO-08のみ。方式を選ぶ前に必要な条件を聞き取る。 |
+| インタビュー必須 | 2 | O-04とO-08のみ。2026-12-16に両件とも本人決定（O-08は下表、O-04を含む記録は `051e1f8f:specs/README.md`）。 |
 
 Codex席の26件（O-01〜O-22、U-01・U-02、P-01・P-02）に、旧表の外で追っていた**Q-10（監視間隔）とQ-13（管理監査）を追加**した。共通26件のうちO-03は実測、O-08はインタビュー、U-01は営業確認が決め手のため、Claude席の区分に揃えた。[現行のQ番号](#observed-questions)は論点の出典を示す。複数所属と #1005 の既決事項は再集計しない。
 
@@ -172,7 +174,7 @@ Kは組織の同時実行枠の上限を表す。右端には確定済みの行�
 | O-05 | 契約枠の単位と値（Q-03） | 関係者への確認が必要 | 論理要求1件を1枠とし、ストリームは終端まで保持する。逐次再試行は同じ枠を使い、接続数は別に計測する。 | 商品責任者と容量担当がプラン・プール別のKとモデル別の重みを決める。 |
 | O-06 | CCSの社内最低枠（Q-04） | 関係者への確認が必要 | O-02の配分規則を共通に使い、CCSの予約量だけを別に設定する。 | CCS開発責任者と営業が障害時にも確保する最低枠を決める。 |
 | O-07 | Kを超える一時実行 | 推奨で確定 | 当面、余剰があってもKを超える追加実行を認めない。 | 実行中と予約の合計で判定すれば、同時実行上限と販売可能な容量の前提を揃えられる。 |
-| O-08 | VPN・TLSの終端 | インタビュー必須 | 終端位置は未選定。推論URLは1つにし、管理経路を分離する。送信元IPだけで顧客を決めず、接続元の顧客識別とキー帰属の矛盾は拒否する。 | ネットワーク担当にVPN・TLSの終端候補、顧客の識別方法、重複アドレス、証明書、顧客画面への経路を聞く。 |
+| O-08 | VPN・TLSの終端 | **確定（本人決定）** | llmlb自身でTLSを終端する。中継点での復号は採らない。推論URLは1つにし、管理経路を分離する。送信元IPだけで顧客を決めず、接続元の顧客識別とキー帰属の矛盾は拒否する。 | 2026-12-16の本人決定（記録は `051e1f8f:docs/interviews/decision-materials.md`）。本文は[SEC-002](SPEC-78a7e115/spec.md)とクラウド転送の境界の[DATA-001](SPEC-de1fe3e3/spec.md)。VPNの終端場所、顧客の識別方法、重複アドレス、mTLS、証明書、顧客画面への経路は両本文の未決定に残した。 |
 | O-09 | 専有先の満杯時の扱い（Q-04） | 関係者への確認が必要 | 専有を組織専用の物理ノード集合とし、その中で待機・即時選択する。共有先へは流さない。 | 営業と顧客が物理専有か予約枠か、契約上の保証範囲と他プール利用の可否を確認する。 |
 | O-10 | 認証強度（Q-08） | 関係者への確認が必要 | 再設定情報の通常ログ出力を止め、既存ログを棚卸しする。外部試験前に管理者の多要素認証、キーの期限・緊急失効を必須にする。 | 認証基盤担当が本人確認、引渡し、復旧、鍵保管、交換周期、試行制限を確認する。 |
 | O-11 | 本文の保存（Q-02） | 関係者への確認が必要 | 既定では要求・応答本文を保存しない。例外は組織別に承認・監査し、保存した本文の閲覧は許可された全体管理者に限定する。 | 運用・データ責任者が社内調査の目的、保存期間、閲覧者と承認手順を決める。 |
@@ -292,7 +294,7 @@ node scripts/checks/check-spec-map.mjs llmlb/src/web/dashboard/src/pages
 | ディレクトリ | ファイル | 仕様 | 範囲・未仕様の理由 |
 | --- | --- | --- | --- |
 | `llmlb` | `build.rs` | 未仕様 | ビルド時の処理は6仕様の範囲外 |
-| `llmlb/src` | `main.rs`、`server.rs`、`shutdown.rs` | [SPEC-93f145d3](SPEC-93f145d3/spec.md) | 一部。初期化後の待受、ポート再試行、通常終了の条件 |
+| `llmlb/src` | `main.rs`、`server.rs`、`shutdown.rs` | [SPEC-93f145d3](SPEC-93f145d3/spec.md)、[SPEC-78a7e115](SPEC-78a7e115/spec.md) | 一部。初期化後の待受、ポート再試行、通常終了の条件。顧客の推論入口のTLS終端（SEC-002） |
 | `llmlb/src` | `bootstrap.rs` | [SPEC-93f145d3](SPEC-93f145d3/spec.md)、[SPEC-30cb8020](SPEC-30cb8020/spec.md)、[SPEC-f8f85227](SPEC-f8f85227/spec.md) | 一部。死活監視・アカウント・署名秘密・監査の初期化 |
 | `llmlb/src` | `config.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md) | 一部。埋め込みモデルの既定値。設定全般は未記載 |
 | `llmlb/src` | `lib.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-93f145d3](SPEC-93f145d3/spec.md)、[SPEC-30cb8020](SPEC-30cb8020/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md)、[SPEC-f8f85227](SPEC-f8f85227/spec.md) | 関連。AppStateの負荷・認証・画面イベント・監査の共有状態 |
@@ -318,7 +320,7 @@ node scripts/checks/check-spec-map.mjs llmlb/src/web/dashboard/src/pages
 
 | ディレクトリ | ファイル | 仕様 | 範囲・未仕様の理由 |
 | --- | --- | --- | --- |
-| `llmlb/src/api` | `mod.rs`、`router.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-f8f85227](SPEC-f8f85227/spec.md) | 一部。推論経路と全体の監査層 |
+| `llmlb/src/api` | `mod.rs`、`router.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-f8f85227](SPEC-f8f85227/spec.md)、[SPEC-78a7e115](SPEC-78a7e115/spec.md) | 一部。推論経路と全体の監査層。推論と管理面の経路の分離（SEC-002） |
 | `llmlb/src/api/router` | `auth.rs` | [SPEC-30cb8020](SPEC-30cb8020/spec.md)、[SPEC-33142d58](SPEC-33142d58/spec.md) | 認証・アカウント・キー |
 | `llmlb/src/api/router` | `dashboard.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md)、[SPEC-f9a001de](SPEC-f9a001de/spec.md)、[SPEC-f8f85227](SPEC-f8f85227/spec.md) | 一部。画面・履歴閲覧・LB試行・TPSベンチマーク・監査 |
 | `llmlb/src/api/router` | `endpoints.rs` | [SPEC-30cb8020](SPEC-30cb8020/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md)、[SPEC-f9a001de](SPEC-f9a001de/spec.md) | 一部。接続先管理・直接試行。上流ログや個別モデル情報は入口の権限を記録 |
@@ -327,14 +329,14 @@ node scripts/checks/check-spec-map.mjs llmlb/src/web/dashboard/src/pages
 | `llmlb/src/api/router` | `models.rs` | [SPEC-30cb8020](SPEC-30cb8020/spec.md)、[SPEC-46feb631](SPEC-46feb631/spec.md) | 一部。登録・削除・同期用一覧・配布マニフェストの経路と権限 |
 | `llmlb/src/api/router` | `system.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。更新画面からの操作。認証不要の版・状態照会の条件は未記載 |
 | `llmlb/src/api/router` | `tests.rs` | [SPEC-30cb8020](SPEC-30cb8020/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md)、[SPEC-f8f85227](SPEC-f8f85227/spec.md) | 関連。認証・ルートのテスト |
-| `llmlb/src/api` | `anthropic.rs`、`audio.rs`、`images.rs`、`proxy.rs`、`responses.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-93f145d3](SPEC-93f145d3/spec.md)、[SPEC-0c7ba206](SPEC-0c7ba206/spec.md)、[SPEC-2fb5b95e](SPEC-2fb5b95e/spec.md)、[SPEC-9fea2aaa](SPEC-9fea2aaa/spec.md) | 推論の転送・候補選択・待機経路の違い |
+| `llmlb/src/api` | `anthropic.rs`、`audio.rs`、`images.rs`、`proxy.rs`、`responses.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-93f145d3](SPEC-93f145d3/spec.md)、[SPEC-0c7ba206](SPEC-0c7ba206/spec.md)、[SPEC-2fb5b95e](SPEC-2fb5b95e/spec.md)、[SPEC-9fea2aaa](SPEC-9fea2aaa/spec.md)、[SPEC-78a7e115](SPEC-78a7e115/spec.md)、[SPEC-de1fe3e3](SPEC-de1fe3e3/spec.md) | 推論の転送・候補選択・待機経路の違い。転送ヘッダーの扱い（SEC-002）、クラウド転送の組織別許可（DATA-001） |
 | `llmlb/src/api` | `api_keys.rs` | [SPEC-30cb8020](SPEC-30cb8020/spec.md)、[SPEC-33142d58](SPEC-33142d58/spec.md)、[SPEC-46feb631](SPEC-46feb631/spec.md)、[SPEC-b0453ec1](SPEC-b0453ec1/spec.md) | 本人用キーの発行・管理 |
 | `llmlb/src/api` | `auth.rs` | [SPEC-30cb8020](SPEC-30cb8020/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md)、[SPEC-33142d58](SPEC-33142d58/spec.md) | 認証・登録受付と申請通知の開始 |
 | `llmlb/src/api` | `registration_requests.rs`、`users.rs` | [SPEC-30cb8020](SPEC-30cb8020/spec.md)、[SPEC-33142d58](SPEC-33142d58/spec.md)、[SPEC-46feb631](SPEC-46feb631/spec.md)、[SPEC-b0453ec1](SPEC-b0453ec1/spec.md) | 登録申請・ユーザー管理 |
 | `llmlb/src/api` | `audit_log.rs` | [SPEC-f8f85227](SPEC-f8f85227/spec.md)、[SPEC-b0453ec1](SPEC-b0453ec1/spec.md) | 監査の検索・統計・検証 |
 | `llmlb/src/api` | `benchmarks.rs` | [SPEC-f9a001de](SPEC-f9a001de/spec.md) | 一部。サーバーのTPS測定の起動・参照権限、入力範囲、配分と標本 |
 | `llmlb/src/api` | `catalog.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。モデル追加時の検索。キャッシュ制御は未記載 |
-| `llmlb/src/api` | `cloud_models.rs`、`cloud_proxy.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md) | 一部。クラウドモデルの列挙と転送。プロバイダー別の詳細は未記載 |
+| `llmlb/src/api` | `cloud_models.rs`、`cloud_proxy.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-de1fe3e3](SPEC-de1fe3e3/spec.md) | 一部。クラウドモデルの列挙と転送。プロバイダー別の詳細は未記載。組織別の転送許可（DATA-001） |
 | `llmlb/src/api` | `dashboard.rs`、`dashboard_ws.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。監視データと更新。イベント契約全般は未記載 |
 | `llmlb/src/api` | `endpoints.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md)、[SPEC-f9a001de](SPEC-f9a001de/spec.md) | 一部。接続先の管理・直接指定 |
 | `llmlb/src/api` | `error.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-30cb8020](SPEC-30cb8020/spec.md) | 関連。APIエラーの応答 |
@@ -347,13 +349,13 @@ node scripts/checks/check-spec-map.mjs llmlb/src/web/dashboard/src/pages
 | `llmlb/src/api/anthropic` | `convert.rs`、`streaming.rs`、`tests.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md) | Messagesの変換とストリーミング |
 | `llmlb/src/api/dashboard` | `clients.rs`、`endpoint_stats.rs`、`model_catalog.rs`、`notifications.rs`、`overview.rs`、`settings.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md)、[SPEC-2fb5b95e](SPEC-2fb5b95e/spec.md)、[SPEC-e85ab89a](SPEC-e85ab89a/spec.md)、[SPEC-b0453ec1](SPEC-b0453ec1/spec.md) | 一部。監視・管理画面の取得と設定 |
 | `llmlb/src/api/dashboard` | `tests.rs`、`token_stats.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。監視・管理画面の取得と設定 |
-| `llmlb/src/api/dashboard` | `request_history.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md)、[SPEC-f9a001de](SPEC-f9a001de/spec.md) | 一部。Requestsの保存本文、一覧・詳細・JSONとCSV、LBの試行照合 |
+| `llmlb/src/api/dashboard` | `request_history.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md)、[SPEC-f9a001de](SPEC-f9a001de/spec.md)、[SPEC-de1fe3e3](SPEC-de1fe3e3/spec.md) | 一部。Requestsの保存本文、一覧・詳細・JSONとCSV、LBの試行照合。Viewer・監視用ロールへ本文を返さない（DATA-001） |
 | `llmlb/src/api/dashboard/tests` | `history_query.rs`、`ip_alert_threshold.rs`、`overview_stats.rs`、`stats_query.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 関連。履歴・閾値・統計のテスト |
 | `llmlb/src/api/endpoints` | `model_management.rs`、`tests.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。モデル配備・削除と接続先テスト。個別モデル情報の取得APIは未記載 |
 | `llmlb/src/api/models` | `tests.rs` | 未仕様 | 登録・配布APIのテスト |
 | `llmlb/src/api/models/tests` | `artifacts.rs`、`hf_client.rs`、`manifest.rs`、`model_name.rs`、`status_types.rs` | 未仕様 | 登録名・配布資材・マニフェスト・状態型のテスト |
 | `llmlb/src/api/openai` | `catalog.rs`、`model_filter.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。公開モデル一覧と絞り込み |
-| `llmlb/src/api/openai` | `cloud.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md) | クラウドへの分岐 |
+| `llmlb/src/api/openai` | `cloud.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-de1fe3e3](SPEC-de1fe3e3/spec.md) | クラウドへの分岐。組織別の転送許可（DATA-001） |
 | `llmlb/src/api/openai` | `proxy_post.rs`、`tests.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-93f145d3](SPEC-93f145d3/spec.md)、[SPEC-0c7ba206](SPEC-0c7ba206/spec.md)、[SPEC-2fb5b95e](SPEC-2fb5b95e/spec.md) | POSTの候補選択・転送とテスト |
 | `llmlb/src/api/openai/tests` | `client_ip.rs`、`cloud_prefix.rs`、`image_proxy.rs`、`list_models.rs`、`payload.rs`、`routing.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md) | 関連。推論APIのテスト |
 | `llmlb/src/api/openai/tests` | `streaming_tps.rs`、`timeout_policy.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md) | 関連。推論APIのテスト |
@@ -393,7 +395,7 @@ node scripts/checks/check-spec-map.mjs llmlb/src/web/dashboard/src/pages
 | `llmlb/src/auth` | `cookie.rs`、`email.rs`、`jwt.rs`、`middleware.rs`、`mod.rs`、`password.rs` | [SPEC-30cb8020](SPEC-30cb8020/spec.md)、[SPEC-33142d58](SPEC-33142d58/spec.md)、[SPEC-46feb631](SPEC-46feb631/spec.md) | 本人確認・セッション・権限・パスワード |
 | `llmlb/src/auth` | `bootstrap.rs` | [SPEC-30cb8020](SPEC-30cb8020/spec.md)、[SPEC-33142d58](SPEC-33142d58/spec.md) | 初回管理者の有無の判定と作成 |
 | `llmlb/src/auth/middleware` | `tests.rs` | [SPEC-30cb8020](SPEC-30cb8020/spec.md) | 関連。認証・認可のテスト |
-| `llmlb/src/audit` | `hash_chain.rs`、`middleware.rs`、`mod.rs`、`types.rs`、`writer.rs` | [SPEC-f8f85227](SPEC-f8f85227/spec.md) | 除外経路・記録・非同期書込・ハッシュ鎖 |
+| `llmlb/src/audit` | `hash_chain.rs`、`middleware.rs`、`mod.rs`、`types.rs`、`writer.rs` | [SPEC-f8f85227](SPEC-f8f85227/spec.md)、[SPEC-78a7e115](SPEC-78a7e115/spec.md) | 除外経路・記録・非同期書込・ハッシュ鎖。顧客の推論入口での送信元（SEC-002） |
 | `llmlb/src/db` | `api_keys.rs`、`password_reset_tokens.rs`、`registration_requests.rs`、`users.rs` | [SPEC-30cb8020](SPEC-30cb8020/spec.md)、[SPEC-33142d58](SPEC-33142d58/spec.md)、[SPEC-46feb631](SPEC-46feb631/spec.md) | キー・再設定・登録申請・利用者 |
 | `llmlb/src/db` | `audit_log.rs` | [SPEC-f8f85227](SPEC-f8f85227/spec.md) | 監査の保存・検索 |
 | `llmlb/src/db` | `cloud_metrics.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md) | プロバイダー別の日次集計・保持窓 |
@@ -402,7 +404,7 @@ node scripts/checks/check-spec-map.mjs llmlb/src/web/dashboard/src/pages
 | `llmlb/src/db` | `migrations.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-f8f85227](SPEC-f8f85227/spec.md) | 一部。SQLの適用と監査鎖の方式移行。旧チェックサム互換の詳細は未記載 |
 | `llmlb/src/db` | `mod.rs`、`traits.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-30cb8020](SPEC-30cb8020/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 関連。履歴・ユーザー・接続先の永続化境界 |
 | `llmlb/src/db` | `models.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。登録済みモデルの参照。登録情報の変更手順は未記載 |
-| `llmlb/src/db` | `request_history.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 推論履歴の記録・表示 |
+| `llmlb/src/db` | `request_history.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md)、[SPEC-de1fe3e3](SPEC-de1fe3e3/spec.md) | 推論履歴の記録・表示。本文の保存とロールに応じた返却（DATA-001） |
 | `llmlb/src/db/audit_log` | `archive.rs`、`batch_hash.rs`、`statistics.rs`、`tests.rs` | [SPEC-f8f85227](SPEC-f8f85227/spec.md) | 退避・検証・統計 |
 | `llmlb/src/db/audit_log/tests` | `archive_pool.rs`、`archive_run.rs`、`batch_hashes.rs`、`client_ip_filter.rs`、`fts.rs`、`migration.rs` | [SPEC-f8f85227](SPEC-f8f85227/spec.md) | 関連。監査DBのテスト |
 | `llmlb/src/db/audit_log/tests` | `query.rs`、`row_mapping.rs`、`token_statistics.rs`、`where_clause.rs` | [SPEC-f8f85227](SPEC-f8f85227/spec.md) | 関連。監査DBのテスト |

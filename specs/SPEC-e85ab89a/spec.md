@@ -14,7 +14,7 @@
 
 **材料（決定済みのものだけを使う）**
 
-- 統合モックの現行形（版 `aa36c994`）: 全体管理者の Overview・Endpoints・Models、組織管理者の Overview・Models、Endpoint Playground、LB Playground。
+- [日本語の統合モック](../../docs/gui-refresh/mock/index.html)と[設計の統合案](../../docs/gui-refresh/design-proposal.md)はClaude席の `6f9fc701` から取り込んだ（UI-001の参照元 `be99ae2c` と同一）。対象は全体管理者の Overview・Endpoints・Models、組織管理者の Overview・Models、Endpoint Playground、LB Playground。
 - [#1005](https://github.com/akiojin/llmlb/issues/1005) のうちダッシュボード表示に関わる決定。
   - Q11: 組織別に待機数・平均待機時間・フォールバック件数を出す。待機順位は返さない。
   - Q16: 組織枠待ちは待機上限の対象外。

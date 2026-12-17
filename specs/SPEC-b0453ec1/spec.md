@@ -14,7 +14,7 @@
 
 **材料（決定済みのものだけを使う）**
 
-- 統合モックの現行形（版 `aa36c994`）: 全体管理者の Organizations・Users・API Keys・Audit Log・Settings、組織管理者の Organization・Members・API Keys・Settings。
+- [日本語の統合モック](../../docs/gui-refresh/mock/index.html)と[設計の統合案](../../docs/gui-refresh/design-proposal.md)はClaude席の `6f9fc701` から取り込んだ（UI-001の参照元 `be99ae2c` と同一）。対象は全体管理者の Organizations・Users・API Keys・Audit Log・Settings、組織管理者の Organization・Members・API Keys・Settings。
 - 版7は[2026-12-16 本人決定](../../docs/interviews/decision-materials.md)を採用する。旧モックの閲覧限定よりも本文の停止条件を優先する。
 - [#1005](https://github.com/akiojin/llmlb/issues/1005) のうちダッシュボードの設定と監査に関わる決定。
   - Q1: 設定はダッシュボードで変える。Q2: 再起動なしで次の要求から反映する。

@@ -370,7 +370,8 @@ fn sign_admin_jwt_expiring_at(
     jsonwebtoken::encode(
         &jsonwebtoken::Header::default(),
         &claims,
-        &jsonwebtoken::EncodingKey::from_secret(support::lb::test_jwt_secret().as_bytes()),
+        &jsonwebtoken::EncodingKey::from_secret(support::lb::test_jwt_secret().as_bytes())
+            .expect("valid test signing key"),
     )
     .expect("sign jwt")
 }

@@ -2,7 +2,7 @@
 //!
 //! Stops a running server.
 
-use crate::lock::{is_process_running, lock_path, read_lock_info, stop_process};
+use crate::lock::{lock_path, read_lock_info, stop_process};
 use clap::Args;
 use std::time::Duration;
 
@@ -32,7 +32,7 @@ pub async fn execute(args: &StopArgs) -> Result<(), anyhow::Error> {
     };
 
     // PIDが存在するか確認
-    if !is_process_running(lock_info.pid) {
+    if !lock_info.check_running()? {
         // ロックファイルは存在するがプロセスは存在しない（残留ロック）
         let path = lock_path(port);
         std::fs::remove_file(&path)?;
@@ -54,7 +54,7 @@ pub async fn execute(args: &StopArgs) -> Result<(), anyhow::Error> {
     let timeout = Duration::from_secs(args.timeout);
     let start = std::time::Instant::now();
     while start.elapsed() < timeout {
-        if !is_process_running(lock_info.pid) {
+        if !lock_info.check_running()? {
             println!("Server stopped successfully");
             return Ok(());
         }

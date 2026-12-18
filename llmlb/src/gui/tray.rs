@@ -200,9 +200,9 @@ where
     }));
 
     let menu_proxy = event_loop.create_proxy();
-    MenuEvent::set_event_handler(Some(move |event| {
+    MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |event| {
         let _ = menu_proxy.send_event(RuntimeEvent::Menu(event));
-    }));
+    })));
 
     #[allow(deprecated)]
     event_loop

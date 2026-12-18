@@ -87,13 +87,27 @@ pub fn lock_path(port: u16) -> PathBuf {
 ///
 /// # Returns
 ///
-/// プロセスが存在する場合は `true`、存在しない場合は `false`
+/// PIDの不存在を確認できた場合だけ `false`。照会失敗時は再起動を避けるため `true`。
 pub fn is_process_running(pid: u32) -> bool {
+    check_process(pid).unwrap_or_else(|error| {
+        warn!(%pid, %error, "Cannot determine process status; assuming running");
+        true
+    })
+}
+
+impl LockInfo {
+    /// 残留ロックの削除や停止シグナルの送信前は、照会失敗を呼び出し元へ返す。
+    pub(crate) fn check_running(&self) -> std::io::Result<bool> {
+        check_process(self.pid)
+    }
+}
+
+fn check_process(pid: u32) -> std::io::Result<bool> {
     use sysinfo::{Pid, ProcessesToUpdate, System};
 
-    let mut system = System::new();
+    let mut system = System::new().map_err(std::io::Error::other)?;
     system.refresh_processes(ProcessesToUpdate::All, true);
-    system.process(Pid::from_u32(pid)).is_some()
+    Ok(system.process(Pid::from_u32(pid)).is_some())
 }
 
 /// ロックファイルからロック情報を読み取る
@@ -293,7 +307,10 @@ impl ServerLock {
 
         // 既存ロックファイルをチェック
         if let Some(existing_info) = read_lock_info(port)? {
-            if is_process_running(existing_info.pid) {
+            if existing_info
+                .check_running()
+                .map_err(LockError::AcquireFailed)?
+            {
                 // 既存プロセスが生存中 → エラー
                 return Err(LockError::AlreadyRunning {
                     port: existing_info.port,

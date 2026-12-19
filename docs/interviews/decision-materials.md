@@ -7,7 +7,7 @@
 | 判断 | 本人が決めたこと | 反映した本文と、決定済み・本文化待ちの範囲 |
 | --- | --- | --- |
 | O-04　DBと可用性 | 単一バイナリで配布でき、運用が単純なSQLite単体を維持する。可用性の要件が上がった時点でPostgreSQLへ移る。外販の開始だけでは切り替えない。 | [AVL-001](../../specs/SPEC-4c669dbd/spec.md) AC-003〜008で単体復旧と将来の移行を区別。AC-001・002は切替構成に限る。AC-009は単体停止と接続維持を分け、AC-010で監査の欠測を確認する。 |
-| O-08　顧客接続 | VPN経由の顧客からのTLS接続はllmlb自身が終端する。中継点での復号は採用しない。 | [SEC-002](../business-architecture/spec-outline.md#sec-002)の入口と[DATA-001](../business-architecture/spec-outline.md#data-001)のクラウド転送の境界は決定済み・本文化待ち。 |
+| O-08　顧客接続 | VPN経由の顧客からのTLS接続はllmlb自身が終端する。中継点での復号は採用しない。 | [SEC-002](../../specs/SPEC-78a7e115/spec.md) FR-001〜008と[DATA-001](../../specs/SPEC-de1fe3e3/spec.md) FR-001〜003に反映済み。顧客画面の具体的な経路は[Q-SE2-05](security-data.md)で関係者確認。 |
 | T-2　本番キー | A＋B。個人キーは発行者アカウントの無効化で即時停止する。組織共有キーは帰属組織で一覧・停止できる。 | [TEN-001](../../specs/SPEC-33142d58/spec.md) AC-023〜025、[TEN-002](../../specs/SPEC-46feb631/spec.md) AC-050〜053、[UI-003](../../specs/SPEC-b0453ec1/spec.md) AC-054〜056に反映。停止操作の証跡は[AUD-001](../../specs/SPEC-a826b293/spec.md) AC-001・009に反映。 |
 | T-2・Q-14　削除済みID | 監査ログのアカウントIDを削除後も無期限に残す。削除後90日で匿名化する案は不採用。 | TEN-001 FR-019・AC-026とUI-003 AC-057に反映。移管・保全・検証は[AUD-001](../../specs/SPEC-a826b293/spec.md) AC-008・013、[AVL-001](../../specs/SPEC-4c669dbd/spec.md) AC-003・006に反映。 |
 

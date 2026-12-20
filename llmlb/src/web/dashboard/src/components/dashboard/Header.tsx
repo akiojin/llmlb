@@ -86,10 +86,27 @@ export function Header({
           <div className="flex items-center gap-3">
             <h1 className="text-lg font-semibold tracking-tight">{title}</h1>
             <span id="current-version" className="sr-only">Current v{displayVersion}</span>
-            {updateState === 'failed' && <a href="#settings" className="text-xs text-destructive">Update failed</a>}
-            {(updateState === 'applying' || updateState === 'draining') && <span className="text-xs">Updating...</span>}
-            {updateState === 'available' && updateLatest && (
-              <a className="text-xs text-accent-foreground" href="#settings">v{updateLatest} available</a>
+            {!minimalViewer && (
+              <p className="flex items-center gap-1.5 text-xs">
+                {updateState && updateState !== 'up_to_date' && (
+                  <>
+                    <span
+                      aria-hidden="true"
+                      className={`h-2 w-2 rounded-full ${updateState === 'failed' ? 'bg-red-500' : 'bg-yellow-500'}`}
+                    />
+                    {updateState === 'failed' && <a href="#settings" className="text-destructive">Update failed</a>}
+                    {(updateState === 'applying' || updateState === 'draining') && <span>Updating...</span>}
+                    {updateState === 'available' && (
+                      <a className="text-accent-foreground" href="#settings">
+                        {updateLatest ? `v${updateLatest} available` : 'Update available'}
+                      </a>
+                    )}
+                  </>
+                )}
+                {updateState === 'up_to_date' && (
+                  <span className="h-2 w-2 rounded-full bg-green-500" role="img" aria-label="Up to date" title="Up to date" />
+                )}
+              </p>
             )}
           </div>
 

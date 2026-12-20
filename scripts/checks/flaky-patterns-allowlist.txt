@@ -293,8 +293,6 @@ fixed-wait|llmlb/tests/e2e-playwright/specs/dashboard/statistics-tab.spec.ts|322
 # (a) #754/#763・#748/#753: 既存の待機/状態poll/モック遅延候補。FR-005に従い挙動・assertを維持、内容変更と追加は再検査。
 fixed-wait|llmlb/tests/e2e-playwright/specs/dashboard/statistics-tab.spec.ts|322691833-31|3
 # (a) #754/#763・#748/#753: 既存の待機/状態poll/モック遅延候補。FR-005に従い挙動・assertを維持、内容変更と追加は再検査。
-fixed-wait|llmlb/tests/e2e-playwright/specs/dashboard/ux-criteria.spec.ts|2625106082-31|1
-# (a) #754/#763・#748/#753: 既存の待機/状態poll/モック遅延候補。FR-005に従い挙動・assertを維持、内容変更と追加は再検査。
 fixed-wait|llmlb/tests/e2e-playwright/specs/workflows/api-key-openai-e2e.spec.ts|3141135716-30|1
 # (a) #754/#763・#748/#753: 既存の待機/状態poll/モック遅延候補。FR-005に従い挙動・assertを維持、内容変更と追加は再検査。
 fixed-wait|llmlb/tests/e2e-playwright/specs/workflows/api-key-openai-e2e.spec.ts|322691833-31|1

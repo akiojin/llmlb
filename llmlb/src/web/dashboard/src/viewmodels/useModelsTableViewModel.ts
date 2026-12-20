@@ -25,6 +25,7 @@ export type SupportedApi =
 
 export interface AggregatedModel {
   id: string
+  availability?: string
   bestStatus: LifecycleStatus
   ready: boolean
   supportedApis: SupportedApi[]
@@ -214,7 +215,7 @@ interface DeleteDialogState {
 export interface ModelsTableViewModel {
   search: string
   setSearch: (value: string) => void
-  statusFilter: LifecycleStatus | 'all'
+  statusFilter: LifecycleStatus | 'available' | 'unavailable' | 'all'
   setStatusFilter: (value: string) => void
   capabilityFilters: Record<string, boolean>
   setCapabilityFilter: (key: string, checked: boolean) => void
@@ -246,7 +247,7 @@ export function useModelsTableViewModel({ models, endpoints, viewerMode = false 
   viewerMode?: boolean
 }): ModelsTableViewModel {
   const [search, setSearch] = useState('')
-  const [statusFilter, setStatusFilter] = useState<LifecycleStatus | 'all'>('all')
+  const [statusFilter, setStatusFilter] = useState<LifecycleStatus | 'available' | 'unavailable' | 'all'>('all')
   const [capabilityFilters, setCapabilityFilters] = useState<Record<string, boolean>>({})
   const [sortField, setSortField] = useState<SortField>('id')
   const [sortDirection, setSortDirection] = useState<SortDirection>('asc')
@@ -319,10 +320,25 @@ export function useModelsTableViewModel({ models, endpoints, viewerMode = false 
     [capabilityFilters]
   )
 
+  const inventory = useMemo(() => {
+    const status = new Map(endpoints.map(endpoint => [endpoint.id, endpoint.status]))
+    return aggregatedWithStatsFallback.map(model => {
+      const sources = model.endpointIds.map(id => status.get(id))
+      const availability = sources.length && sources.every(value => value === 'offline')
+        ? 'Unavailable · All endpoints offline'
+        : model.bestStatus === 'caching' ? 'Caching'
+        : model.ready && sources.includes('online') ? 'Available'
+        : sources.length === 0 ? 'Unavailable · No endpoints' : 'Unavailable · No ready endpoint'
+      return { ...model, availability }
+    })
+  }, [aggregatedWithStatsFallback, endpoints])
+
   const filtered = useMemo(() => {
-    return aggregatedWithStatsFallback.filter((m) => {
+    return inventory.filter((m) => {
       if (search && !m.id.toLowerCase().includes(search.toLowerCase())) return false
-      if (statusFilter !== 'all' && m.bestStatus !== statusFilter) return false
+      if (statusFilter === 'available' || statusFilter === 'unavailable') {
+        if (!m.availability.toLowerCase().startsWith(statusFilter)) return false
+      } else if (statusFilter !== 'all' && m.bestStatus !== statusFilter) return false
       if (activeApiFilters.length > 0) {
         for (const api of activeApiFilters) {
           if (!m.supportedApis.includes(api as SupportedApi)) return false
@@ -330,7 +346,7 @@ export function useModelsTableViewModel({ models, endpoints, viewerMode = false 
       }
       return true
     })
-  }, [aggregatedWithStatsFallback, search, statusFilter, activeApiFilters])
+  }, [inventory, search, statusFilter, activeApiFilters])
 
   const sorted = useMemo(() => {
     return [...filtered].sort((a, b) => {
@@ -391,7 +407,7 @@ export function useModelsTableViewModel({ models, endpoints, viewerMode = false 
 
   return {
     search, setSearch, statusFilter,
-    setStatusFilter: (value) => setStatusFilter(value as LifecycleStatus | 'all'),
+    setStatusFilter: (value) => setStatusFilter(value as LifecycleStatus | 'available' | 'unavailable' | 'all'),
     capabilityFilters,
     setCapabilityFilter: (key, checked) => setCapabilityFilters((prev) => ({ ...prev, [key]: checked })),
     columnVisibility,

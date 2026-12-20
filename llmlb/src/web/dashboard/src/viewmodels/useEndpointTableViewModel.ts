@@ -10,9 +10,14 @@ import { sortEndpoints, type EndpointSortDirection as SortDirection,
   type EndpointSortField as SortField } from '@/components/dashboard/endpointSorting'
 
 const PAGE_SIZE = 10
-type StatusFilter = 'all' | DashboardEndpoint['status']
+function hasErrors(endpoint: DashboardEndpoint) {
+  return endpoint.status === 'online' && endpoint.total_requests > 0
+    && endpoint.successful_requests / endpoint.total_requests < 0.95
+}
+
+type StatusFilter = 'all' | 'attention' | DashboardEndpoint['status']
 const STATUS_FILTER_VALUES = [
-  'all', 'online', 'pending', 'offline', 'error',
+  'all', 'attention', 'online', 'pending', 'offline', 'error',
 ] as const satisfies readonly StatusFilter[]
 const TYPE_FILTER_VALUES = [
   'all', 'xllm', 'ollama', 'vllm', 'sglang', 'lmdeploy', 'xinference', 'lemonade',
@@ -136,9 +141,7 @@ export function useEndpointTableViewModel(endpoints: DashboardEndpoint[]): Endpo
   const refreshEndpoints = (id: string) =>
     invalidateDashboardSubscriptions(queryClient, { changed: 'endpoints', id })
   const [search, setSearch] = useState('')
-  const [statusFilter, setStatusFilter] = useState<
-    'all' | 'online' | 'pending' | 'offline' | 'error'
-  >('all')
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const [typeFilter, setTypeFilter] = useState<'all' | EndpointType>('all')
   const [sortField, setSortField] = useState<SortField>('status')
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc')
@@ -225,6 +228,7 @@ export function useEndpointTableViewModel(endpoints: DashboardEndpoint[]): Endpo
         endpoint.name.toLowerCase().includes(search.toLowerCase()) ||
         endpoint.base_url.toLowerCase().includes(search.toLowerCase())
       const matchesStatus = statusFilter === 'all' || endpoint.status === statusFilter
+        || (statusFilter === 'attention' && (endpoint.status === 'error' || hasErrors(endpoint)))
       const matchesType = typeFilter === 'all' || endpoint.endpoint_type === typeFilter
       return matchesSearch && matchesStatus && matchesType
     })
@@ -259,7 +263,7 @@ export function useEndpointTableViewModel(endpoints: DashboardEndpoint[]): Endpo
       ? endpoint.failed_requests / endpoint.total_requests : 0
     return {
       ...endpoint,
-      statusLabel: getStatusLabel(endpoint.status),
+      statusLabel: hasErrors(endpoint) ? 'Online · Errors' : getStatusLabel(endpoint.status),
       typeLabel: getTypeLabel(endpoint.endpoint_type),
       errorLabel: classifyEndpointLastError(endpoint.last_error)?.label,
       errorCountLabel: `(${endpoint.error_count} errors)`,

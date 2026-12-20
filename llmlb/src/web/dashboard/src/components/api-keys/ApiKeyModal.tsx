@@ -1,3 +1,4 @@
+import { ManagementSurface } from '@/components/ui/management-surface'
 import { useApiKeyModalViewModel } from '@/viewmodels/useApiKeyModalViewModel'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -44,11 +45,12 @@ import {
 } from 'lucide-react'
 
 interface ApiKeyModalProps {
+  inline?: boolean
   open: boolean
   onOpenChange: (open: boolean) => void
 }
 
-export function ApiKeyModal({ open, onOpenChange }: ApiKeyModalProps) {
+export function ApiKeyModal({ open, onOpenChange, inline }: ApiKeyModalProps) {
   const {
     isAdmin, createOpen, deleteKey, setDeleteKey, newKeyName, setNewKeyName,
     newKeyExpires, setNewKeyExpires, selectedPermissions, permissionOptions,
@@ -60,17 +62,9 @@ export function ApiKeyModal({ open, onOpenChange }: ApiKeyModalProps) {
 
   return (
     <>
-      <Dialog open={open} onOpenChange={handleMainOpenChange}>
-        <DialogContent id="api-keys-modal" className="max-w-3xl max-h-[80vh] overflow-hidden">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Key className="h-5 w-5" />
-              API Keys
-            </DialogTitle>
-            <DialogDescription>
-              Manage your API keys for programmatic access.
-            </DialogDescription>
-          </DialogHeader>
+      <ManagementSurface id="api-keys-modal" inline={inline} open={open} onOpenChange={handleMainOpenChange}
+        title={<> <Key className="h-5 w-5" /> API Keys </>}
+        description="Manage your API keys for programmatic access.">
 
           <div className="space-y-4 py-4">
             {/* Actions */}
@@ -216,8 +210,7 @@ export function ApiKeyModal({ open, onOpenChange }: ApiKeyModalProps) {
               )}
             </ScrollArea>
           </div>
-        </DialogContent>
-      </Dialog>
+      </ManagementSurface>
 
       {/* Create Key Dialog */}
       <Dialog open={createOpen} onOpenChange={handleCreateOpenChange}>

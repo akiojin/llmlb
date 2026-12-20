@@ -28,28 +28,27 @@ import {
   DialogTrigger,
   DialogDescription,
 } from '@/components/ui/dialog'
+import { Navigation } from '@/components/dashboard/Navigation'
+import { ApiKeyModal } from '@/components/api-keys/ApiKeyModal'
+import { UserModal } from '@/components/users/UserModal'
+import AuditLogPage from './AuditLog'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Label } from '@/components/ui/label'
 import { Input } from '@/components/ui/input'
 import {
   AlertCircle,
   AlertTriangle,
-  Globe,
   History,
-  FileText,
-  BarChart3,
   ArrowUpCircle,
   ExternalLink,
   Loader2,
   RefreshCcw,
-  Users,
-  Settings,
   Undo2,
   Calendar,
   Clock,
   Zap,
-  Package,
   ShieldCheck,
+  Settings,
 } from 'lucide-react'
 
 export default function Dashboard() {
@@ -57,7 +56,7 @@ export default function Dashboard() {
     user, isViewer, isAdmin, data, isLoading, error, errorMessage, refetch,
     isLoadingHistory, endpointsData, isLoadingEndpoints, lastRefreshed, fetchTimeMs,
     systemVersion, viewerModels, isLoadingViewerModels, refetchViewerModels,
-    modelsView, setModelsView, historyItems, activeTab, setActiveTab, updateBanner: update,
+    modelsView, setModelsView, historyItems, activeTab, updateBanner: update,
     activityData, activityStatus, activityConnectionStatus, activityByEndpoint, todayRequests,
   } = useDashboardViewModel()
   const {
@@ -71,6 +70,128 @@ export default function Dashboard() {
     downloadProgress, onCheck, onApply, onForceApply, onRollback, onSchedule, onCancelSchedule,
     scheduleInfo, scheduleDescription, downloadProgressPercent, restartLabel,
   } = update
+
+  const settings = (
+    <Tabs defaultValue="authentication">
+      <TabsList className="grid w-full grid-cols-3">
+        <TabsTrigger value="authentication">
+          <ShieldCheck className="mr-1.5 h-3.5 w-3.5" />
+          Auth
+        </TabsTrigger>
+        <TabsTrigger value="schedule">
+          <Calendar className="mr-1.5 h-3.5 w-3.5" />
+          Schedule
+        </TabsTrigger>
+        <TabsTrigger value="history">
+          <History className="mr-1.5 h-3.5 w-3.5" />
+          History
+        </TabsTrigger>
+      </TabsList>
+
+      <TabsContent value="authentication" className="space-y-4 pt-4">
+        <div className="rounded-lg border border-border p-4">
+          <div className="space-y-1">
+            <Label className="text-sm font-medium">Authentication required</Label>
+            <p className="text-sm text-muted-foreground">
+              All external and management APIs always require a valid API key or an authenticated dashboard session. Unauthenticated requests receive 401.
+            </p>
+          </div>
+        </div>
+      </TabsContent>
+
+      <TabsContent value="schedule" className="space-y-4 pt-4">
+        <div className="space-y-3">
+          <Label
+            className={`flex items-center gap-2 cursor-pointer rounded-lg border p-3 ${scheduleMode === 'immediate' ? 'border-primary bg-primary/5' : 'border-border'}`}
+          >
+            <input
+              type="radio"
+              name="scheduleMode"
+              value="immediate"
+              checked={scheduleMode === 'immediate'}
+              onChange={() => setScheduleMode('immediate')}
+              className="accent-primary"
+            />
+            <Zap className="h-4 w-4" />
+            <span>Immediate</span>
+          </Label>
+          <Label
+            className={`flex items-center gap-2 cursor-pointer rounded-lg border p-3 ${scheduleMode === 'idle' ? 'border-primary bg-primary/5' : 'border-border'}`}
+          >
+            <input
+              type="radio"
+              name="scheduleMode"
+              value="idle"
+              checked={scheduleMode === 'idle'}
+              onChange={() => setScheduleMode('idle')}
+              className="accent-primary"
+            />
+            <Clock className="h-4 w-4" />
+            <span>When idle (in_flight = 0)</span>
+          </Label>
+          <Label
+            className={`flex items-center gap-2 cursor-pointer rounded-lg border p-3 ${scheduleMode === 'scheduled' ? 'border-primary bg-primary/5' : 'border-border'}`}
+          >
+            <input
+              type="radio"
+              name="scheduleMode"
+              value="scheduled"
+              checked={scheduleMode === 'scheduled'}
+              onChange={() => setScheduleMode('scheduled')}
+              className="accent-primary"
+            />
+            <Calendar className="h-4 w-4" />
+            <span>Scheduled time</span>
+          </Label>
+          {scheduleMode === 'scheduled' && (
+            <Input
+              type="datetime-local"
+              value={scheduledAt}
+              onChange={(e) => setScheduledAt(e.target.value)}
+              className="mt-2"
+            />
+          )}
+        </div>
+        <Button
+          className="w-full"
+          onClick={() => void onSchedule()}
+          disabled={isScheduling || (scheduleMode === 'scheduled' && !scheduledAt)}
+        >
+          {isScheduling && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+          {scheduleMode === 'immediate' ? 'Apply now' : 'Schedule'}
+        </Button>
+      </TabsContent>
+
+      <TabsContent value="history" className="pt-4">
+        {isLoadingUpdateHistory ? (
+          <p role="status" className="text-sm text-muted-foreground">Loading update history...</p>
+        ) : updateHistoryError ? (
+          <p role="alert" className="text-sm text-destructive">Failed to load update history: {updateHistoryError}</p>
+        ) : updateHistory.length > 0 ? (
+          <ol aria-label="Update history" className="max-h-80 space-y-3 overflow-y-auto">
+            {updateHistory.map((entry, index) => (
+              <li key={`${entry.timestamp}-${entry.kind}-${index}`} className="rounded-lg border border-border p-3">
+                <div className="flex items-center justify-between gap-3 text-sm">
+                  <span className={entry.kind === 'failed' ? 'font-medium text-destructive' : 'font-medium'}>
+                    {entry.kind === 'failed' ? 'Failed' : entry.kind === 'rollback' ? 'Rolled back' : 'Applied'}
+                  </span>
+                  <span className="font-mono text-muted-foreground">v{entry.version}</span>
+                </div>
+                <time dateTime={entry.timestamp} className="mt-1 block text-xs text-muted-foreground">
+                  {new Date(entry.timestamp).toLocaleString()}
+                </time>
+                {entry.message && <p className="mt-2 break-words text-sm text-muted-foreground">{entry.message}</p>}
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            Update history will be available after the first update completes.
+          </p>
+        )}
+      </TabsContent>
+    </Tabs>
+  )
 
   const updateBanner = (
     <section className="mb-6">
@@ -143,144 +264,6 @@ export default function Dashboard() {
               </a>
             )}
 
-            {/* Settings button */}
-            {isAdmin && (
-              <Dialog open={isSettingsOpen} onOpenChange={setIsSettingsOpen}>
-                <DialogTrigger asChild>
-                  <Button variant="outline" size="icon" title="Settings">
-                    <Settings className="h-4 w-4" />
-                  </Button>
-                </DialogTrigger>
-                <DialogContent className="sm:max-w-lg">
-                  <DialogHeader>
-                    <DialogTitle>Settings</DialogTitle>
-                    <DialogDescription>
-                      Configure access control, update scheduling, and history.
-                    </DialogDescription>
-                  </DialogHeader>
-                  <Tabs defaultValue="authentication">
-                    <TabsList className="grid w-full grid-cols-3">
-                      <TabsTrigger value="authentication">
-                        <ShieldCheck className="mr-1.5 h-3.5 w-3.5" />
-                        Auth
-                      </TabsTrigger>
-                      <TabsTrigger value="schedule">
-                        <Calendar className="mr-1.5 h-3.5 w-3.5" />
-                        Schedule
-                      </TabsTrigger>
-                      <TabsTrigger value="history">
-                        <History className="mr-1.5 h-3.5 w-3.5" />
-                        History
-                      </TabsTrigger>
-                    </TabsList>
-
-                    <TabsContent value="authentication" className="space-y-4 pt-4">
-                      <div className="rounded-lg border border-border p-4">
-                        <div className="space-y-1">
-                          <Label className="text-sm font-medium">Authentication required</Label>
-                          <p className="text-sm text-muted-foreground">
-                            All external and management APIs always require a valid API key or an authenticated dashboard session. Unauthenticated requests receive 401.
-                          </p>
-                        </div>
-                      </div>
-                    </TabsContent>
-
-                    <TabsContent value="schedule" className="space-y-4 pt-4">
-                      <div className="space-y-3">
-                        <Label
-                          className={`flex items-center gap-2 cursor-pointer rounded-lg border p-3 ${scheduleMode === 'immediate' ? 'border-primary bg-primary/5' : 'border-border'}`}
-                        >
-                          <input
-                            type="radio"
-                            name="scheduleMode"
-                            value="immediate"
-                            checked={scheduleMode === 'immediate'}
-                            onChange={() => setScheduleMode('immediate')}
-                            className="accent-primary"
-                          />
-                          <Zap className="h-4 w-4" />
-                          <span>Immediate</span>
-                        </Label>
-                        <Label
-                          className={`flex items-center gap-2 cursor-pointer rounded-lg border p-3 ${scheduleMode === 'idle' ? 'border-primary bg-primary/5' : 'border-border'}`}
-                        >
-                          <input
-                            type="radio"
-                            name="scheduleMode"
-                            value="idle"
-                            checked={scheduleMode === 'idle'}
-                            onChange={() => setScheduleMode('idle')}
-                            className="accent-primary"
-                          />
-                          <Clock className="h-4 w-4" />
-                          <span>When idle (in_flight = 0)</span>
-                        </Label>
-                        <Label
-                          className={`flex items-center gap-2 cursor-pointer rounded-lg border p-3 ${scheduleMode === 'scheduled' ? 'border-primary bg-primary/5' : 'border-border'}`}
-                        >
-                          <input
-                            type="radio"
-                            name="scheduleMode"
-                            value="scheduled"
-                            checked={scheduleMode === 'scheduled'}
-                            onChange={() => setScheduleMode('scheduled')}
-                            className="accent-primary"
-                          />
-                          <Calendar className="h-4 w-4" />
-                          <span>Scheduled time</span>
-                        </Label>
-                        {scheduleMode === 'scheduled' && (
-                          <Input
-                            type="datetime-local"
-                            value={scheduledAt}
-                            onChange={(e) => setScheduledAt(e.target.value)}
-                            className="mt-2"
-                          />
-                        )}
-                      </div>
-                      <Button
-                        className="w-full"
-                        onClick={() => void onSchedule()}
-                        disabled={isScheduling || (scheduleMode === 'scheduled' && !scheduledAt)}
-                      >
-                        {isScheduling && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                        {scheduleMode === 'immediate' ? 'Apply now' : 'Schedule'}
-                      </Button>
-                    </TabsContent>
-
-                    <TabsContent value="history" className="pt-4">
-                      {isLoadingUpdateHistory ? (
-                        <p role="status" className="text-sm text-muted-foreground">Loading update history...</p>
-                      ) : updateHistoryError ? (
-                        <p role="alert" className="text-sm text-destructive">Failed to load update history: {updateHistoryError}</p>
-                      ) : updateHistory.length > 0 ? (
-                        <ol aria-label="Update history" className="max-h-80 space-y-3 overflow-y-auto">
-                          {updateHistory.map((entry, index) => (
-                            <li key={`${entry.timestamp}-${entry.kind}-${index}`} className="rounded-lg border border-border p-3">
-                              <div className="flex items-center justify-between gap-3 text-sm">
-                                <span className={entry.kind === 'failed' ? 'font-medium text-destructive' : 'font-medium'}>
-                                  {entry.kind === 'failed' ? 'Failed' : entry.kind === 'rollback' ? 'Rolled back' : 'Applied'}
-                                </span>
-                                <span className="font-mono text-muted-foreground">v{entry.version}</span>
-                              </div>
-                              <time dateTime={entry.timestamp} className="mt-1 block text-xs text-muted-foreground">
-                                {new Date(entry.timestamp).toLocaleString()}
-                              </time>
-                              {entry.message && <p className="mt-2 break-words text-sm text-muted-foreground">{entry.message}</p>}
-                            </li>
-                          ))}
-                        </ol>
-                      ) : (
-                        <p className="text-sm text-muted-foreground">
-                          Update history will be available after the first update completes.
-                        </p>
-                      )}
-                    </TabsContent>
-                  </Tabs>
-                </DialogContent>
-              </Dialog>
-            )}
-
             <Button
               variant="outline"
               onClick={onCheck}
@@ -302,6 +285,25 @@ export default function Dashboard() {
               )}
               Check for updates
             </Button>
+            {/* Settings button */}
+            {isAdmin && activeTab !== 'settings' && (
+              <Dialog open={isSettingsOpen} onOpenChange={setIsSettingsOpen}>
+                <DialogTrigger asChild>
+                  <Button variant="outline" size="icon" title="Settings">
+                    <Settings className="h-4 w-4" />
+                  </Button>
+                </DialogTrigger>
+                <DialogContent className="sm:max-w-lg">
+                  <DialogHeader>
+                    <DialogTitle>Settings</DialogTitle>
+                    <DialogDescription>
+                      Configure access control, update scheduling, and history.
+                    </DialogDescription>
+                  </DialogHeader>
+                  {settings}
+                </DialogContent>
+              </Dialog>
+            )}
             {showRestartButton && (
               <Button
                 onClick={onApply}
@@ -428,7 +430,6 @@ export default function Dashboard() {
     </section>
   )
 
-
   if (error) {
     return (
       <div className="flex h-screen w-full items-center justify-center bg-background">
@@ -450,122 +451,130 @@ export default function Dashboard() {
     )
   }
 
+  const throughput = new Map(data?.endpoint_tps?.map(row => [row.endpoint_id, row.aggregate_tps]))
+  const ranked = (endpointsData ?? [])
+    .filter(endpoint => endpoint.status === 'online' && throughput.get(endpoint.id) != null)
+    .map(endpoint => ({ ...endpoint, tps: throughput.get(endpoint.id) ?? 0 }))
+    .sort((a, b) => b.tps - a.tps)
+  const reports = ['statistics', 'history', 'clients', 'logs']
+  const section = reports.includes(activeTab) ? 'overview' : activeTab
+  const titles: Record<string, string> = {
+    overview: 'Overview', endpoints: 'Endpoints', models: 'Models', users: 'Users',
+    orgs: 'Organizations', keys: 'API Keys', audit: 'Audit log', settings: 'Settings',
+  }
+  const goHome = () => { window.location.hash = 'overview' }
+
   return (
-    <div className="min-h-screen bg-background">
-      {/* Background Grid */}
-      <div className="fixed inset-0 bg-grid opacity-20 pointer-events-none" />
-
-      {/* Header */}
-      <Header
-        user={user}
-        isConnected={!error}
-        lastRefreshed={lastRefreshed}
-        fetchTimeMs={fetchTimeMs}
-        systemVersion={systemVersion}
-        updateState={applyTimedOut ? undefined : update.updateState}
-        updateLatest={update.updateLatest}
-        minimalViewer={isViewer}
-        activityStatus={activityConnectionStatus}
-        isActivityStale={activityStatus === 'stale'}
-      />
-
-      {/* Main Content */}
-      <main className="relative mx-auto max-w-[1600px] px-4 py-6 sm:px-6 lg:px-8">
-        {!isViewer && updateBanner}
-        <section className="mb-8">
-          <OperationsOverview
-            overview={data}
-            isLoading={isLoading}
-            activity={activityData}
-            activityStatus={activityStatus}
-            todayRequests={todayRequests}
-          />
-        </section>
-
-        {isViewer ? (
-          <section className="mb-8">
-            <ModelsTable
+    <div className="console-layout">
+      <Navigation active={section} admin={isAdmin} username={user?.username} version={systemVersion} />
+      <div className="min-w-0">
+        <Header
+          title={titles[section]}
+          user={user}
+          isConnected={!error}
+          lastRefreshed={lastRefreshed}
+          fetchTimeMs={fetchTimeMs}
+          systemVersion={systemVersion}
+          updateState={applyTimedOut ? undefined : update.updateState}
+          updateLatest={update.updateLatest}
+          minimalViewer={isViewer}
+          activityStatus={activityConnectionStatus}
+          isActivityStale={activityStatus === 'stale'}
+        />
+        <main aria-label={titles[section]} className="mx-auto max-w-[1600px] space-y-5 p-4 lg:p-6">
+          {section === 'overview' && isAdmin && (
+            <nav aria-label="Reports" className="report-links">
+              {Object.entries({ overview: 'Summary', statistics: 'Usage', history: 'Requests', clients: 'Traffic', logs: 'System' })
+                .map(([id, label]) => <a key={id} href={'#' + id} aria-current={activeTab === id ? 'page' : undefined}>{label}</a>)}
+            </nav>
+          )}
+          {activeTab === 'overview' && (
+            <>
+              <OperationsOverview
+                overview={data}
+                isLoading={isLoading}
+                activity={activityData}
+                activityStatus={activityStatus}
+                todayRequests={todayRequests}
+                showLinks={isAdmin}
+              />
+              {isAdmin && (
+                <section className="rounded-lg border bg-card p-5">
+                  <h2 className="text-sm font-semibold">Output speed by endpoint</h2>
+                  <p className="mb-4 text-xs text-muted-foreground">Online endpoints with measured token throughput</p>
+                  {ranked.length === 0 && <p className="text-sm text-muted-foreground">No measurements available</p>}
+                  {ranked.map(endpoint => (
+                    <div key={endpoint.id} className="grid grid-cols-[1fr_2fr_auto] items-center gap-3 py-2 text-sm">
+                      <span className="truncate">{endpoint.name}</span>
+                      <div className="h-2 rounded bg-muted">
+                        <div className="h-full rounded bg-primary" style={{ width: (endpoint.tps / (ranked[0].tps || 1)) * 100 + '%' }} />
+                      </div>
+                      <span className="font-mono">{endpoint.tps.toFixed(1)} tok/s</span>
+                    </div>
+                  ))}
+                  {(endpointsData ?? []).some(endpoint => endpoint.status !== 'online' || throughput.get(endpoint.id) == null) && (
+                    <details className="mt-3 border-t pt-3 text-sm">
+                      <summary className="cursor-pointer">Excluded from ranking</summary>
+                      {endpointsData?.filter(endpoint => endpoint.status !== 'online' || throughput.get(endpoint.id) == null).map(endpoint => (
+                        <p key={endpoint.id} className="mt-2 text-muted-foreground">
+                          {endpoint.name} · {endpoint.status !== 'online' ? endpoint.status : 'No measured token throughput'}
+                        </p>
+                      ))}
+                    </details>
+                  )}
+                </section>
+              )}
+              {isAdmin && updateBanner}
+            </>
+          )}
+          {isAdmin && (activeTab === 'endpoints' || activeTab === 'overview') && (
+            <EndpointTable
+              endpoints={endpointsData || []}
+              isLoading={isLoadingEndpoints}
+              activityByEndpoint={activityByEndpoint}
+              isActivityStale={activityStatus === 'stale'}
+            />
+          )}
+          {activeTab === 'models' && (
+            <ModelsTable viewerMode={isViewer}
               models={viewerModels || []}
               endpoints={endpointsData || []}
               isLoading={isLoadingViewerModels}
-              onRefresh={() => {
-                void refetchViewerModels()
-              }}
+              onRefresh={() => { void refetchViewerModels() }}
               view={modelsView}
               onViewChange={setModelsView}
-              viewerMode
             />
-          </section>
-        ) : (
-          <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-            <TabsList className="grid w-full grid-cols-6 lg:w-auto lg:inline-grid">
-              <TabsTrigger value="endpoints" className="gap-2">
-                <Globe className="h-4 w-4" />
-                <span className="hidden sm:inline">Endpoints</span>
-              </TabsTrigger>
-              <TabsTrigger value="models" className="gap-2">
-                <Package className="h-4 w-4" />
-                <span className="hidden sm:inline">Models</span>
-              </TabsTrigger>
-              <TabsTrigger value="statistics" className="gap-2">
-                <BarChart3 className="h-4 w-4" />
-                <span className="hidden sm:inline">Usage</span>
-              </TabsTrigger>
-              <TabsTrigger value="history" className="gap-2">
-                <History className="h-4 w-4" />
-                <span className="hidden sm:inline">Requests</span>
-              </TabsTrigger>
-              <TabsTrigger value="clients" className="gap-2">
-                <Users className="h-4 w-4" />
-                <span className="hidden sm:inline">Traffic</span>
-              </TabsTrigger>
-              <TabsTrigger value="logs" className="gap-2">
-                <FileText className="h-4 w-4" />
-                <span className="hidden sm:inline">System</span>
-              </TabsTrigger>
-            </TabsList>
-
-            <TabsContent value="endpoints" className="animate-fade-in">
-              <EndpointTable
-                endpoints={endpointsData || []}
-                isLoading={isLoadingEndpoints}
-                activityByEndpoint={activityByEndpoint}
-                isActivityStale={activityStatus === 'stale'}
-              />
-            </TabsContent>
-
-            <TabsContent value="models" className="animate-fade-in">
-              <ModelsTable
-                models={viewerModels || []}
-                endpoints={endpointsData || []}
-                isLoading={isLoadingViewerModels}
-                onRefresh={() => { void refetchViewerModels() }}
-                view={modelsView}
-                onViewChange={setModelsView}
-              />
-            </TabsContent>
-
-            <TabsContent value="statistics" className="animate-fade-in">
-              <TokenStatsSection />
-            </TabsContent>
-
-            <TabsContent value="history" className="animate-fade-in">
-              <RequestHistoryTable
-                history={historyItems}
-                isLoading={isLoadingHistory}
-              />
-            </TabsContent>
-
-            <TabsContent value="clients" className="animate-fade-in">
-              <ClientsTab />
-            </TabsContent>
-
-            <TabsContent value="logs" className="animate-fade-in">
-              <LogViewer />
-            </TabsContent>
-          </Tabs>
-        )}
-      </main>
+          )}
+          {activeTab === 'statistics' && <TokenStatsSection />}
+          {activeTab === 'history' && <RequestHistoryTable history={historyItems} isLoading={isLoadingHistory} />}
+          {activeTab === 'clients' && <ClientsTab />}
+          {activeTab === 'logs' && <LogViewer />}
+          {activeTab === 'users' && <UserModal inline open onOpenChange={goHome} />}
+          {activeTab === 'keys' && <ApiKeyModal inline open onOpenChange={goHome} />}
+          {activeTab === 'audit' && <AuditLogPage inline onBack={goHome} />}
+          {activeTab === 'orgs' && (
+            <section className="rounded-lg border bg-card p-6">
+              <h2 className="font-semibold">Organization management is unavailable</h2>
+              <p className="mt-2 text-sm text-muted-foreground">This server does not support organizations or memberships.</p>
+              <a className="mt-4 inline-block text-sm underline" href="#users">Manage user accounts</a>
+            </section>
+          )}
+          {activeTab === 'settings' && (
+            <>
+              <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-5">
+                <div><h2 className="font-semibold">Account</h2><p className="text-sm text-muted-foreground">{user?.username}</p></div>
+                <Button variant="outline" asChild><a href="/dashboard/change-password.html">Change password</a></Button>
+              </section>
+              {isAdmin && updateBanner}
+              {isAdmin && (
+                <section className="rounded-lg border bg-card p-5">
+                  {settings}
+                </section>
+              )}
+            </>
+          )}
+        </main>
+      </div>
     </div>
   )
 }

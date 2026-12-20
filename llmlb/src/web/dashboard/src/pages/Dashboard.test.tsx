@@ -120,6 +120,7 @@ describe('Dashboard', () => {
   let api: ReturnType<typeof stubDashboardApis>
 
   beforeEach(() => {
+    window.history.replaceState(null, '', '/dashboard/')
   vi.spyOn(registrationRequestsApi, 'list').mockResolvedValue([])
     api = stubDashboardApis()
     // Freeze polling without freezing React Query's notifications or DOM waits.
@@ -155,19 +156,45 @@ describe('Dashboard', () => {
     expect(within(operations).getByText('42.5 tok/s')).toBeInTheDocument()
   })
 
-  it('lists the registered endpoints on the default tab', async () => {
+  it('opens operations first and navigates to the endpoint inventory', async () => {
     renderPage(<Dashboard />)
-
-    expect(await screen.findByText('gpu-box-1')).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: 'Endpoints' })).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
-      'Endpoints',
-      'Models',
-      'Usage',
-      'Requests',
-      'Traffic',
-      'System',
+    await screen.findByText('gpu-box-1')
+    const nav = within(screen.getByRole('navigation', { name: 'Dashboard' }))
+    expect(nav.getAllByRole('link').map(link => link.textContent)).toEqual([
+      'Overview', 'Endpoints', 'Models', 'Organizations', 'Users', 'API Keys', 'Audit log', 'Settings',
     ])
+    expect(nav.getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page')
+    await userEvent.setup().click(nav.getByRole('link', { name: 'Endpoints' }))
+    await waitFor(() => expect(nav.getByRole('link', { name: 'Endpoints' })).toHaveAttribute('aria-current', 'page'))
+    expect(await screen.findByText('gpu-box-1')).toBeInTheDocument()
+  })
+
+  it('compares measured online throughput without treating a missing sample as zero', async () => {
+    const endpoints = [
+      endpoint,
+      { ...endpoint, id: 'ep-2', name: 'No sample' },
+      { ...endpoint, id: 'ep-3', name: 'Offline', status: 'offline' as const },
+    ]
+    api.getEndpoints.mockResolvedValue(endpoints)
+    api.getOverview.mockResolvedValue({
+      ...overview,
+      endpoint_tps: endpoints.map(({ id }, i) => ({
+        endpoint_id: id, aggregate_tps: [0, null, 15][i], model_count: 1, total_output_tokens: 0, total_requests: 1,
+      })),
+    })
+    renderPage(<Dashboard />)
+    expect(await screen.findByText('0.0 tok/s')).toBeInTheDocument()
+    expect(screen.queryByText('15.0 tok/s')).not.toBeInTheDocument()
+    expect(screen.getAllByText('No sample')).toHaveLength(1)
+  })
+
+  it('does not expose tenant or operational controls to a viewer through a direct URL', async () => {
+    window.history.replaceState(null, '', '/dashboard/#users')
+    renderPage(<Dashboard />, { user: viewerUser })
+    expect(await screen.findByText('Healthy')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Users' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Audit log' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page')
   })
 
   it('shows the request history when the Requests tab is selected', async () => {
@@ -175,7 +202,7 @@ describe('Dashboard', () => {
     await screen.findByText('gpu-box-1')
     expect(screen.queryByText('history-only-model')).not.toBeInTheDocument()
 
-    await userEvent.setup().click(screen.getByRole('tab', { name: 'Requests' }))
+    await userEvent.setup().click(screen.getByRole('link', { name: 'Requests' }))
 
     expect(await screen.findByText('history-only-model')).toBeInTheDocument()
     expect(api.getRequestResponses).toHaveBeenCalledWith({ limit: 100 })
@@ -253,7 +280,7 @@ describe('Dashboard', () => {
     act(() => FakeWebSocket.latest().receive(JSON.stringify({ changed: 'metrics' })))
     await waitFor(() => expect(screen.getByTestId('activity-connection-status')).toHaveTextContent('Update delayed'))
     expect(screen.getByTestId('activity-connection-status')).toHaveTextContent('Live · WebSocket')
-    expect(screen.getByTestId('activity-connection-status')).not.toHaveTextContent('WebSocket 未接続')
+    expect(screen.getByTestId('activity-connection-status')).not.toHaveTextContent('WebSocket offline')
     expect(screen.getByRole('region', { name: 'Request activity' })).toHaveTextContent('Last known activity')
   })
 

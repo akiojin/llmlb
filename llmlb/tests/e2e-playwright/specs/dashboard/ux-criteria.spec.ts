@@ -32,15 +32,12 @@ test.describe('UX Criteria @dashboard @ux', () => {
     await expect(dashboard.userModal).toBeVisible();
   });
 
-  test('UX-04: All tabs reachable in ≤ 1 click', async ({ page }) => {
-    const tabs = ['Endpoints', 'Models', 'Usage', 'Requests', 'Traffic', 'System'];
-    for (const tabName of tabs) {
-      const tab = page.locator(`button[role="tab"]:has-text("${tabName}")`);
-      if (await tab.isVisible({ timeout: 3000 }).catch(() => false)) {
-        // 1 click to reach tab content
-        await tab.click();
-        await expect(tab).toHaveAttribute('aria-selected', 'true');
-      }
+  test('UX-04: All sections reachable in ≤ 1 click', async ({ page }) => {
+    for (const label of ['Endpoints', 'Models', 'Usage', 'Requests', 'Traffic', 'System']) {
+      await page.getByRole('link', { name: 'Overview', exact: true }).click();
+      const link = page.getByRole('link', { name: label, exact: true });
+      await link.click();
+      await expect(link).toHaveAttribute('aria-current', 'page');
     }
   });
 
@@ -87,19 +84,13 @@ test.describe('UX Criteria @dashboard @ux', () => {
 
   // --- Keyboard Navigation Tests ---
 
-  test('UX-07: Tab navigation works with keyboard', async ({ page }) => {
-    // Focus on the first tab
-    const firstTab = page.locator('button[role="tab"]').first();
-    await firstTab.focus();
-
-    // Press ArrowRight to move to next tab
-    await page.keyboard.press('ArrowRight');
-    await page.waitForTimeout(200);
-
-    // The focused tab should change
-    const focusedTab = page.locator('button[role="tab"]:focus');
-    const count = await focusedTab.count();
-    expect(count).toBeGreaterThan(0);
+  test('UX-07: Sidebar navigation works with keyboard', async ({ page }) => {
+    const nav = page.getByRole('navigation', { name: 'Dashboard' });
+    await nav.getByRole('link', { name: 'Overview' }).focus();
+    await page.keyboard.press('Tab');
+    await expect(nav.getByRole('link', { name: 'Endpoints' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('main', { name: 'Endpoints' })).toBeVisible();
   });
 
   test('UX-08: Modals are dismissible via Escape key', async ({ page }) => {

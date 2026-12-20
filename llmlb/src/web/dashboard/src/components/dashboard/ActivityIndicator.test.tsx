@@ -53,7 +53,7 @@ describe('request activity indicator (Issue #937)', () => {
     expect(screen.getByTestId('activity-queued-bar')).toHaveStyle({ width: '25%' })
     expect(screen.getByTestId('activity-queued-bar')).toHaveClass('activity-queue-stripes')
     expect(screen.getByText('2 / 4')).toBeInTheDocument()
-    expect(screen.getByText('+1 待ち')).toBeInTheDocument()
+    expect(screen.getByText('+1 queued')).toBeInTheDocument()
     expect(screen.queryByRole('img')).not.toBeInTheDocument()
   })
 })

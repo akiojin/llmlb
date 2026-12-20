@@ -109,7 +109,7 @@ export const ActivityIndicator = memo(function ActivityIndicator({
           <span className="whitespace-nowrap text-xs tabular-nums" title={limit ? 'Active / concurrency limit' : 'No configured concurrency limit'}>{active} / {limit ?? '∞'}</span>
         </div>
         <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-          <span>{active} active</span>{queued > 0 ? <span className="font-medium text-foreground">+{queued} 待ち</span> : <span>{queued} queued</span>}
+          <span>{active} active</span>{queued > 0 ? <span className="font-medium text-foreground">+{queued} queued</span> : <span>{queued} queued</span>}
         </div>
       </> : <span className="text-xs text-muted-foreground">Waiting for activity</span> : <>
         <div className="flex gap-3 text-xs tabular-nums text-muted-foreground">{activity ? <><span>{active} active</span><span>{queued} queued</span>{active + queued === 0 ? <span>Idle</span> : null}</> : <span>Waiting for activity</span>}</div>

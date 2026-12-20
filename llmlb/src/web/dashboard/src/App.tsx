@@ -79,6 +79,11 @@ function App() {
     )
   }
 
+  if (!isLoggedIn || user?.must_change_password) return null
+  if (user?.role !== 'admin' && (route.type === 'playground' || route.type === 'audit-log')) {
+    return <Dashboard />
+  }
+
   switch (route.type) {
     case 'audit-log':
       return <AuditLogPage onBack={navigateToDashboard} />

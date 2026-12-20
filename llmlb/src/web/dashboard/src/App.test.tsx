@@ -1,7 +1,7 @@
 import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { adminUser, deferred, renderWithProviders, type TestUser } from '@/test/render'
+import { adminUser, viewerUser, deferred, renderWithProviders, type TestUser } from '@/test/render'
 import App from './App'
 
 // App owns routing only. Each page has its own test file, so the pages are
@@ -49,6 +49,12 @@ describe('App', () => {
 
     expect(screen.queryByText('Loading...')).not.toBeInTheDocument()
     expect(screen.getByTestId('page')).toHaveTextContent('dashboard')
+  })
+
+  it.each(['#playground/ep-42', '#audit-log'])('rejects a viewer at %s', async hash => {
+    window.location.hash = hash
+    renderWithProviders(<App />, { user: viewerUser })
+    expect(await screen.findByTestId('page')).toHaveTextContent('dashboard')
   })
 
   it.each([

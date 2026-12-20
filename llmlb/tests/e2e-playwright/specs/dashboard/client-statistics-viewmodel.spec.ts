@@ -106,7 +106,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         body: await page.screenshot({ animations: 'disabled', fullPage: true }), contentType: 'image/png',
       })
 
-      await page.getByRole('tab', { name: /traffic/i }).click()
+      await page.getByRole('link', { name: /traffic/i }).click()
       const rankingRow = page.getByRole('row').filter({ hasText: ip })
       await visible(rankingRow)
       expect(gets.ranking).toBe(1)
@@ -151,7 +151,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       expect(gets.detail).toBe(1)
       expect(gets.apiKeys).toBe(1)
 
-      await page.getByRole('tab', { name: /usage/i }).click()
+      await page.getByRole('link', { name: /usage/i }).click()
       await visible(page.getByRole('img', { name: 'Token Statistics' }))
       const dailyDate = page.locator('div.font-medium').filter({ hasText: /^2026-10-01$/ })
       const monthlyDate = page.locator('div.font-medium').filter({ hasText: /^2026-10$/ })
@@ -167,7 +167,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await page.getByRole('tab', { name: 'Daily', exact: true }).click()
       await visible(dailyDate)
 
-      await page.getByRole('tab', { name: /system/i }).click()
+      await page.getByRole('link', { name: /system/i }).click()
       const logList = page.locator('#logs-router-list')
       await visible(logList.getByText('log-poll-1', { exact: true }))
       await page.clock.runFor(4900)

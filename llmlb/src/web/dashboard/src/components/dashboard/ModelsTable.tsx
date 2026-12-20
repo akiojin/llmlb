@@ -305,6 +305,7 @@ export function ModelsTable({
             <Badge variant={getLifecycleBadgeVariant(m.bestStatus)}>
               {m.lifecycleLabel}
             </Badge>
+            {m.availability !== m.lifecycleLabel && <span className="text-xs text-muted-foreground">{m.availability}</span>}
           </div>
         ),
       },
@@ -438,7 +439,7 @@ export function ModelsTable({
     return (
       <Card>
         <CardHeader>
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <CardTitle className="flex items-center gap-2">
               <Package className="h-5 w-5" />
               Models
@@ -446,7 +447,7 @@ export function ModelsTable({
                 {aggregatedWithStatsFallback.length}
               </Badge>
             </CardTitle>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {viewToggle}
               {onRefresh && (
                 <Button variant="outline" size="sm" onClick={onRefresh}>
@@ -532,7 +533,7 @@ export function ModelsTable({
   return (
     <Card>
       <CardHeader>
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <CardTitle className="flex items-center gap-2">
             <Package className="h-5 w-5" />
             Models
@@ -540,7 +541,7 @@ export function ModelsTable({
               {aggregatedWithStatsFallback.length}
             </Badge>
           </CardTitle>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {viewToggle}
             <Button variant="outline" size="sm" onClick={() => setAddWizardOpen(true)}>
               <Plus className="h-4 w-4 mr-1" />
@@ -576,12 +577,17 @@ export function ModelsTable({
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All Status</SelectItem>
+              <SelectItem value="available">Available</SelectItem>
+              <SelectItem value="unavailable">Unavailable</SelectItem>
               <SelectItem value="registered">Registered</SelectItem>
               <SelectItem value="caching">Caching</SelectItem>
               <SelectItem value="pending">Pending</SelectItem>
               <SelectItem value="error">Error</SelectItem>
             </SelectContent>
           </Select>
+          {(search || statusFilter !== 'all' || activeApiFilters.length > 0) && (
+            <Button variant="ghost" size="sm" onClick={() => { setSearch(''); setStatusFilter('all'); activeApiFilters.forEach(key => setCapabilityFilter(key, false)) }}>Clear filters</Button>
+          )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="outline" size="sm">

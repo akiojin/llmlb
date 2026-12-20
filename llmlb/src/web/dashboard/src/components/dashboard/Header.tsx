@@ -18,7 +18,6 @@ import { NotificationSettingsModal } from '@/components/notifications/Notificati
 import { ActivityConnectionStatus } from './ActivityConnectionStatus'
 import {
   Bell,
-  Cpu,
   Key,
   KeyRound,
   LogOut,
@@ -40,6 +39,7 @@ type UpdateStateSummary =
   | undefined
 
 interface HeaderProps {
+  title?: string
   user: { username: string; role: string } | null
   isConnected?: boolean
   lastRefreshed?: Date | null
@@ -53,6 +53,7 @@ interface HeaderProps {
 }
 
 export function Header({
+  title = 'Overview',
   user,
   isConnected = true,
   lastRefreshed,
@@ -82,56 +83,19 @@ export function Header({
     <>
       <header className="sticky top-0 z-40 border-b border-border/50 bg-background/80 backdrop-blur-xl">
         <div className="mx-auto flex min-h-16 max-w-[1600px] flex-wrap items-center justify-between gap-y-2 px-4 py-2 sm:px-6 lg:px-8">
-          {/* Logo */}
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10 glow-sm">
-              <Cpu className="h-5 w-5 text-primary" />
-            </div>
-            <div>
-              <h1 className="font-display text-lg font-semibold tracking-tight">
-                LLM Load Balancer
-              </h1>
-              <p className="text-xs text-muted-foreground flex items-center gap-1.5">
-                Dashboard
-                <span id="current-version" className="font-mono text-[11px]">
-                  Current v{displayVersion}
-                </span>
-                {!minimalViewer && (
-                  <>
-                    {updateState && updateState !== 'up_to_date' && (
-                      <span className="inline-flex items-center gap-1">
-                        <span
-                          className={`h-1.5 w-1.5 rounded-full ${
-                            updateState === 'failed'
-                              ? 'bg-red-500'
-                              : 'bg-yellow-500'
-                          }`}
-                        />
-                        <span className="text-[10px]">
-                          {updateState === 'available' && updateLatest
-                            ? `v${updateLatest} available`
-                            : updateState === 'draining' || updateState === 'applying'
-                              ? 'Updating...'
-                              : updateState === 'failed'
-                                ? 'Update failed'
-                                : ''}
-                        </span>
-                      </span>
-                    )}
-                    {updateState === 'up_to_date' && (
-                      <span className="inline-flex items-center gap-1">
-                        <span className="h-1.5 w-1.5 rounded-full bg-green-500" />
-                      </span>
-                    )}
-                  </>
-                )}
-              </p>
-            </div>
+            <h1 className="text-lg font-semibold tracking-tight">{title}</h1>
+            <span id="current-version" className="sr-only">Current v{displayVersion}</span>
+            {updateState === 'failed' && <a href="#settings" className="text-xs text-destructive">Update failed</a>}
+            {(updateState === 'applying' || updateState === 'draining') && <span className="text-xs">Updating...</span>}
+            {updateState === 'available' && updateLatest && (
+              <a className="text-xs text-accent-foreground" href="#settings">v{updateLatest} available</a>
+            )}
           </div>
 
           {/* Status Indicators */}
           {!minimalViewer && (
-            <div className="hidden items-center gap-4 text-xs text-muted-foreground md:flex">
+            <div className="hidden flex-col items-start gap-0.5 text-[11px] text-muted-foreground xl:flex">
             {/* Connection Status */}
             <span id="connection-status" className="flex items-center gap-1.5">
               <span

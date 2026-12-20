@@ -144,7 +144,7 @@ export const DASHBOARD_SCREEN: StaticScreen = {
   landmark: (page) => page.locator(DashboardSelectors.header.themeToggle),
 };
 
-/** Dashboard tabs: the Radix tab value and the label the tab shows. */
+/** Dashboard sidebar and report links, with stable screen IDs. */
 const DASHBOARD_TABS = [
   { value: 'endpoints', label: 'Endpoints' },
   { value: 'models', label: 'Models' },
@@ -161,10 +161,10 @@ function tabScreen({ value, label }: (typeof DASHBOARD_TABS)[number]): StaticScr
     title: `Dashboard ${label} tab`,
     reach: async (visit) => {
       await openDashboard(visit);
-      await visit.page.getByRole('tab', { name: label, exact: true }).click();
+      await visit.page.getByRole('link', { name: label, exact: true }).click();
     },
     landmark: (page) =>
-      page.locator(`[role="tabpanel"][data-state="active"][id$="-content-${value}"]`),
+      page.locator(`a[href="#${value}"][aria-current="page"]`),
   };
 }
 
@@ -296,7 +296,7 @@ export const CANONICAL_SCREENS: readonly CanonicalScreen[] = [
     title: 'Model Add Wizard modal',
     reach: async (visit) => {
       await openDashboard(visit);
-      await visit.page.getByRole('tab', { name: 'Models', exact: true }).click();
+      await visit.page.getByRole('link', { name: 'Models', exact: true }).click();
       await visit.page.getByRole('button', { name: 'Add Model' }).click();
     },
     landmark: (page) =>

@@ -78,6 +78,7 @@ import { ModelIdentity } from './ModelIdentity'
 interface ModelsTableProps {
   models: RegisteredModelView[]
   endpoints: DashboardEndpoint[]
+  endpointsKnown?: boolean
   isLoading: boolean
   onRefresh?: () => void
   viewerMode?: boolean
@@ -239,6 +240,7 @@ function EndpointStatsRow({
 export function ModelsTable({
   models,
   endpoints,
+  endpointsKnown,
   isLoading,
   onRefresh,
   viewerMode = false,
@@ -276,7 +278,7 @@ export function ModelsTable({
     deleteDialog, openDeleteDialog, setDeleteDialogOpen, columnVisibility, setColumnVisible,
     aggregatedWithStatsFallback, getModelTraffic, modelEndpoints, activeApiFilters, sorted, viewerFiltered,
     openPlayground,
-  } = useModelsTableViewModel({ models, endpoints, viewerMode })
+  } = useModelsTableViewModel({ models, endpoints, endpointsKnown, viewerMode })
 
   const columns: ColumnDef[] = [
       {
@@ -804,7 +806,7 @@ function ModelRow({
                   ))
                 ) : (
                   <div className="py-2 px-3 text-xs text-muted-foreground">
-                    No endpoints currently serve this model
+                    {model.endpointStatusUnknown ? 'Endpoint status unknown' : 'No endpoints currently serve this model'}
                   </div>
                 )}
               </div>

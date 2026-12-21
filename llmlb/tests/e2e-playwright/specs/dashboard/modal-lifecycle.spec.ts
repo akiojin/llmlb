@@ -9,36 +9,27 @@ test.describe('Modal Lifecycle @dashboard @navigation', () => {
     await dashboard.goto();
   });
 
-  test('MOD-01: API Keys modal opens and closes via button', async ({ page }) => {
-    await dashboard.apiKeysButton.click();
-    const modal = page.locator('[role="dialog"]:has-text("API Keys")');
-    await expect(modal).toBeVisible({ timeout: 5000 });
+  for (const action of ['Cancel', 'Escape']) {
+    test(`API key creation closes via ${action}`, async ({ page }) => {
+      await dashboard.apiKeysButton.click();
+      await page.getByRole('button', { name: 'Create Key' }).click();
+      const modal = page.getByRole('dialog', { name: 'Create API Key' });
+      await expect(modal).toBeVisible();
+      if (action === 'Cancel') await modal.getByRole('button', { name: action }).click();
+      else await page.keyboard.press(action);
+      await expect(modal).not.toBeVisible();
+      await expect(dashboard.apiKeysModal).toBeVisible();
+    });
+  }
 
-    // Close via close button (X button in the dialog)
-    const closeButton = modal.locator('button[aria-label="Close"], button:has(svg.lucide-x)').first();
-    if (await closeButton.isVisible({ timeout: 2000 }).catch(() => false)) {
-      await closeButton.click();
-    } else {
-      await page.keyboard.press('Escape');
-    }
-    await expect(modal).not.toBeVisible({ timeout: 5000 });
-  });
-
-  test('MOD-02: API Keys modal closes via Escape key', async ({ page }) => {
-    await dashboard.apiKeysButton.click();
-    const modal = page.locator('[role="dialog"]:has-text("API Keys")');
-    await expect(modal).toBeVisible({ timeout: 5000 });
-
-    await page.keyboard.press('Escape');
-    await expect(modal).not.toBeVisible({ timeout: 5000 });
-  });
-
-  test('MOD-03: User modal opens and closes (admin)', async ({ page }) => {
+  test('MOD-03: User creation closes via Escape', async ({ page }) => {
     await dashboard.openManageUsersModal();
-    await expect(dashboard.userModal).toBeVisible();
-
+    await page.getByRole('button', { name: 'Add User' }).click();
+    const modal = page.getByRole('dialog', { name: 'Create User' });
+    await expect(modal).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(dashboard.userModal).not.toBeVisible({ timeout: 5000 });
+    await expect(modal).not.toBeVisible();
+    await expect(dashboard.userModal).toBeVisible();
   });
 
   test('MOD-05: Endpoint detail modal opens and closes', async ({ page, endpoint }) => {
@@ -70,8 +61,10 @@ test.describe('Modal Lifecycle @dashboard @navigation', () => {
     await dashboard.goto();
     await expect(page.getByRole('link', { name: 'Failed requests', exact: true })).toBeVisible();
     await dashboard.goToHistoryTab();
+    await page.unrouteAll({ behavior: 'wait' });
+    // Persistence can lag the first fetch. Allow the live dashboard's 10s refresh to run.
     const row = dashboard.getHistoryRows().filter({ hasText: endpoint.model });
-    await expect(row).toHaveCount(1);
+    await expect(row).toHaveCount(1, { timeout: 20000 });
     await row.click();
     const requestModal = dashboard.getHistoryDetailModal();
     await expect(requestModal).toBeVisible();

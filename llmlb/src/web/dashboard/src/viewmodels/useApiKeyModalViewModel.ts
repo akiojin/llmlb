@@ -1,5 +1,6 @@
+import { useCredentialCopy } from './useCredentialCopy'
 import { queryKeys } from '@/lib/queryKeys'
-import { useEffect, useState, useRef, type RefObject } from 'react'
+import { useState, useRef, type RefObject } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   apiKeysApi,
@@ -136,9 +137,7 @@ export function useApiKeyModalViewModel({ open, onOpenChange }: ApiKeyModalOptio
     }
   }
 
-  useEffect(() => {
-    if (open) return () => cleanupManualCopyBuffer()
-  }, [open])
+  const beginCopy = useCredentialCopy(open ? createdKey : null)
 
   const handleMainOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) {
@@ -235,11 +234,13 @@ export function useApiKeyModalViewModel({ open, onOpenChange }: ApiKeyModalOptio
   })
 
   const handleCopy = async (text: string, id: string) => {
+    const signal = beginCopy()
     try {
-      const { method } = await copyToClipboard(text)
+      const { method } = await copyToClipboard(text, signal)
+      if (signal.aborted) return
       if (method !== 'manual') {
         setCopiedId(id)
-        setTimeout(() => setCopiedId(null), 2000)
+        setTimeout(() => { if (!signal.aborted) setCopiedId(null) }, 2000)
         toast({ title: 'Copied full API key' })
         return
       }
@@ -247,7 +248,7 @@ export function useApiKeyModalViewModel({ open, onOpenChange }: ApiKeyModalOptio
       setCopiedId(null)
       if (id === 'created') {
         setShowKey('created')
-        window.setTimeout(() => selectCreatedKeyForManualCopy(text), 0)
+        window.setTimeout(() => { if (!signal.aborted) selectCreatedKeyForManualCopy(text) }, 0)
       } else {
         selectTextForManualCopy(text)
       }
@@ -256,6 +257,7 @@ export function useApiKeyModalViewModel({ open, onOpenChange }: ApiKeyModalOptio
         description: 'Press Ctrl+C to copy the selected value.',
       })
     } catch {
+      if (signal.aborted) return
       toast({ title: 'Failed to copy', variant: 'destructive' })
     }
   }

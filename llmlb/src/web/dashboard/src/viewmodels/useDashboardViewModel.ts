@@ -1,4 +1,4 @@
-import { useState, useMemo, useSyncExternalStore } from 'react'
+import { useState, useMemo, useEffect, useSyncExternalStore } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { modelsApi, type RegisteredModelView, type ModelsView } from '@/lib/api/models'
 import { systemApi, type VersionResponse } from '@/lib/api/system'
@@ -46,8 +46,14 @@ export function useDashboardViewModel(): DashboardViewModel {
   const isViewer = user?.role !== 'admin'
   const isAdmin = user?.role === 'admin'
   const { isConnected: wsConnected } = useDashboardWebSocket({ enabled: !isViewer })
-  const page = useSyncExternalStore(subscribeNavigation, readPage)
+  const requestedPage = useSyncExternalStore(subscribeNavigation, readPage)
+  const page = requestedPage === 'audit-log' ? 'audit' : requestedPage
   const activeTab = pages.includes(page) || (isAdmin && adminPages.includes(page)) ? page : 'overview'
+  useEffect(() => {
+    if (requestedPage === 'audit-log') {
+      window.history.replaceState(window.history.state, '', '#' + activeTab)
+    }
+  }, [requestedPage, activeTab])
   // When WebSocket is connected, reduce polling frequency
   const pollingInterval = wsConnected ? 10000 : 5000
 

@@ -136,8 +136,8 @@ export const DASHBOARD_SCREEN: StaticScreen = {
   id: 'dashboard',
   kind: 'page',
   title: 'Dashboard',
-  // `/dashboard/#` is what the in-app back button leaves behind.
-  url: /\/dashboard\/#?$/,
+  // Legacy pages clear the hash; the sidebar links to the explicit overview.
+  url: /\/dashboard\/(?:#(?:overview)?)?$/,
   reach: async (visit) => {
     await openDashboard(visit);
   },
@@ -220,13 +220,13 @@ export const CANONICAL_SCREENS: readonly CanonicalScreen[] = [
     id: 'audit-log',
     kind: 'hash-route',
     title: 'Audit Log',
-    url: /\/dashboard\/#audit-log$/,
+    url: /\/dashboard\/#audit$/,
     reach: async (visit) => {
       const dashboard = await openDashboard(visit);
       await dashboard.openAuditLog();
     },
-    landmark: (page) => page.getByRole('heading', { name: 'Audit Log', exact: true }),
-    backButton: (page) => page.getByRole('button', { name: 'Dashboard', exact: true }),
+    landmark: (page) => page.getByRole('main', { name: 'Audit log' }),
+    backButton: (page) => page.getByRole('link', { name: 'Overview', exact: true }),
   },
   {
     id: 'endpoint-playground',
@@ -248,22 +248,24 @@ export const CANONICAL_SCREENS: readonly CanonicalScreen[] = [
   {
     id: 'modal-api-keys',
     kind: 'modal',
-    title: 'API Keys modal',
+    title: 'Create API key dialog',
     reach: async (visit) => {
       const dashboard = await openDashboard(visit);
       await dashboard.openApiKeys();
+      await visit.page.getByRole('button', { name: 'Create Key' }).click();
     },
-    landmark: (page) => page.locator(DashboardSelectors.modals.apiKeysModal),
+    landmark: (page) => page.getByRole('dialog', { name: 'Create API Key' }),
   },
   {
     id: 'modal-manage-users',
     kind: 'modal',
-    title: 'Manage Users modal',
+    title: 'Create user dialog',
     reach: async (visit) => {
       const dashboard = await openDashboard(visit);
       await dashboard.openManageUsersModal();
+      await visit.page.getByRole('button', { name: 'Add User' }).click();
     },
-    landmark: (page) => page.locator(DashboardSelectors.modals.userModal),
+    landmark: (page) => page.getByRole('dialog', { name: 'Create User' }),
   },
   {
     id: 'modal-endpoint-detail',

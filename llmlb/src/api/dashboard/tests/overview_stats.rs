@@ -703,6 +703,7 @@ fn test_action_items_count_offline_and_error_endpoints_independently() {
         .expect("endpoint errors action item should exist");
 
     assert_eq!(offline.count, 2);
+    assert_eq!(offline.severity, "critical");
     assert_eq!(errors.count, 1);
 }
 

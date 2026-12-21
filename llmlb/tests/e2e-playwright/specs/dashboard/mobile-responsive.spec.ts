@@ -48,38 +48,14 @@ test.describe('Mobile Responsive @dashboard', () => {
     await expect(page).toHaveURL(/#lb-playground/)
   })
 
-  test('MR-05: mobile viewport can access API Keys from the dropdown', async ({ page }) => {
-    await ensureDashboardLogin(page)
-
-    const headerBtn = page.locator('#api-keys-button')
-    await expect(headerBtn).not.toBeVisible()
-
-    const userButton = page.locator('button:has(svg.lucide-user)')
-    await userButton.click()
-    await page.waitForTimeout(300)
-
-    const apiKeysItem = page.locator('[role="menuitem"]:has-text("API Keys")')
-    await expect(apiKeysItem).toBeVisible({ timeout: 5000 })
-    await apiKeysItem.click()
-
-    const modal = page.locator('[role="dialog"]:has-text("API Keys")')
-    await expect(modal).toBeVisible({ timeout: 5000 })
-  })
-
-  test('MR-06: mobile viewport can access Audit Log from the dropdown', async ({ page }) => {
-    await ensureDashboardLogin(page)
-
-    const headerBtn = page.locator('#audit-log-button')
-    await expect(headerBtn).not.toBeVisible()
-
-    const userButton = page.locator('button:has(svg.lucide-user)')
-    await userButton.click()
-    await page.waitForTimeout(300)
-
-    const auditLogItem = page.locator('[role="menuitem"]:has-text("Audit Log")')
-    if (await auditLogItem.isVisible({ timeout: 3000 }).catch(() => false)) {
-      await auditLogItem.click()
-      await expect(page).toHaveURL(/#audit-log/)
-    }
-  })
+  for (const name of ['API Keys', 'Audit log']) {
+    test(`mobile navigation opens ${name} and keeps the last update visible`, async ({ page }) => {
+      await ensureDashboardLogin(page)
+      await expect(page.locator('#last-refreshed')).toHaveText(/Last updated: \d/)
+      await page.getByRole('button', { name: 'Navigation', exact: true }).click()
+      await page.getByRole('link', { name, exact: true }).click()
+      await expect(page.getByRole('main', { name })).toBeVisible()
+      await expect(page.locator('#last-refreshed')).toBeVisible()
+    })
+  }
 })

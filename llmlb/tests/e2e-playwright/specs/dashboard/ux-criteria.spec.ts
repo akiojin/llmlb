@@ -1,6 +1,5 @@
 import { test, expect } from '@playwright/test';
 import { DashboardPage } from '../../pages/dashboard.page';
-import { DashboardSelectors } from '../../helpers/selectors';
 
 test.describe('UX Criteria @dashboard @ux', () => {
   let dashboard: DashboardPage;
@@ -21,14 +20,11 @@ test.describe('UX Criteria @dashboard @ux', () => {
   test('UX-02: Audit Log reachable in ≤ 1 click (admin)', async ({ page }) => {
     // 1 click: header button
     await dashboard.auditLogButton.click();
-    await expect(page).toHaveURL(/#audit-log/);
+    await expect(page).toHaveURL(/#audit$/);
   });
 
   test('UX-03: Manage Users reachable in ≤ 2 clicks', async ({ page }) => {
-    // Click 1: open dropdown
-    await dashboard.openUserDropdown();
-    // Click 2: click Manage Users
-    await page.locator(DashboardSelectors.userDropdown.manageUsers).click();
+    await page.getByRole('link', { name: 'Users', exact: true }).click();
     await expect(dashboard.userModal).toBeVisible();
   });
 
@@ -61,10 +57,12 @@ test.describe('UX Criteria @dashboard @ux', () => {
   test('UX-06: All header buttons are proper button elements', async ({ page }) => {
     // Verify header interactive elements are <button> elements (semantic HTML)
     // Icon-only buttons (theme-toggle, refresh) may lack visible text but must be <button>
+    const nav = page.getByRole('navigation', { name: 'Dashboard' });
+    await expect(nav.getByRole('link', { name: 'API Keys' })).toHaveAttribute('href', '#keys');
+    await expect(nav.getByRole('link', { name: 'Audit log' })).toHaveAttribute('href', '#audit');
     const buttons = [
       { id: '#theme-toggle', hasText: false },
       { id: '#lb-playground-button', hasText: true },
-      { id: '#api-keys-button', hasText: true },
       { id: '#refresh-button', hasText: false },
     ];
 
@@ -94,9 +92,9 @@ test.describe('UX Criteria @dashboard @ux', () => {
   });
 
   test('UX-08: Modals are dismissible via Escape key', async ({ page }) => {
-    // Open API Keys modal
     await dashboard.apiKeysButton.click();
-    const modal = page.locator('[role="dialog"]:has-text("API Keys")');
+    await page.getByRole('button', { name: 'Create Key' }).click();
+    const modal = page.getByRole('dialog', { name: 'Create API Key' });
     await expect(modal).toBeVisible({ timeout: 5000 });
 
     // Press Escape

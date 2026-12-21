@@ -29,6 +29,7 @@ import {
   DialogDescription,
 } from '@/components/ui/dialog'
 import { Navigation } from '@/components/dashboard/Navigation'
+import { NotificationSettings } from '@/components/notifications/NotificationSettings'
 import { ApiKeyModal } from '@/components/api-keys/ApiKeyModal'
 import { UserModal } from '@/components/users/UserModal'
 import AuditLogPage from './AuditLog'
@@ -54,10 +55,10 @@ import {
 export default function Dashboard() {
   const {
     user, isViewer, isAdmin, data, isLoading, error, errorMessage, refetch,
-    isLoadingHistory, endpointsData, isLoadingEndpoints, lastRefreshed, fetchTimeMs,
+    isLoadingHistory, endpointsData, isLoadingEndpoints, endpointsKnown, lastRefreshed, fetchTimeMs,
     systemVersion, viewerModels, isLoadingViewerModels, refetchViewerModels,
     modelsView, setModelsView, historyItems, activeTab, updateBanner: update,
-    activityData, activityStatus, activityConnectionStatus, activityByEndpoint, todayRequests,
+    activityData, retryActivity, activityUpdatedAt, activityStatus, activityConnectionStatus, activityByEndpoint, todayRequests,
   } = useDashboardViewModel()
   const {
     isApplyingUpdate, isApplyingForceUpdate, isForceUpdateDialogOpen, setIsForceUpdateDialogOpen,
@@ -439,7 +440,7 @@ export default function Dashboard() {
         <div>
           <h2 className="text-lg font-semibold">Failed to load dashboard</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            {errorMessage}
+            {lastRefreshed && 'Update delayed · '}{errorMessage}
           </p>
         </div>
         <Button variant="link" onClick={() => refetch()}>
@@ -480,6 +481,18 @@ export default function Dashboard() {
           isActivityStale={activityStatus === 'stale'}
         />
         <main aria-label={titles[section]} className="mx-auto max-w-[1600px] space-y-5 p-4 lg:p-6">
+          {error && activeTab !== 'overview' && (
+            <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border p-3 text-sm">
+              Overview update delayed
+              <Button variant="outline" size="sm" onClick={() => refetch()}>Retry overview</Button>
+            </div>
+          )}
+          {activityStatus === 'stale' && (
+            <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border p-3 text-sm">
+              Activity update delayed · Last updated: {activityUpdatedAt ? new Date(activityUpdatedAt).toLocaleTimeString() : '—'}
+              <Button variant="outline" size="sm" onClick={() => retryActivity()}>Retry activity</Button>
+            </div>
+          )}
           {section === 'overview' && isAdmin && (
             <nav aria-label="Reports" className="report-links">
               {Object.entries({ overview: 'Summary', statistics: 'Usage', history: 'Requests', clients: 'Traffic', logs: 'System' })
@@ -538,6 +551,7 @@ export default function Dashboard() {
             <ModelsTable viewerMode={isViewer}
               models={viewerModels || []}
               endpoints={endpointsData || []}
+              endpointsKnown={endpointsKnown}
               isLoading={isLoadingViewerModels}
               onRefresh={() => { void refetchViewerModels() }}
               view={modelsView}
@@ -565,6 +579,7 @@ export default function Dashboard() {
                 <div><h2 className="font-semibold">Account</h2><p className="text-sm text-muted-foreground">{user?.username}</p></div>
                 <Button variant="outline" asChild><a href="/dashboard/change-password.html">Change password</a></Button>
               </section>
+              {isAdmin && <NotificationSettings />}
               {isAdmin && updateBanner}
               {isAdmin && (
                 <section className="rounded-lg border bg-card p-5">

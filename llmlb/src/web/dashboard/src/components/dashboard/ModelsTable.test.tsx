@@ -137,6 +137,24 @@ describe('ModelsTable', () => {
     expect(within(caching).getByTitle('Not Ready')).toBeInTheDocument()
   })
 
+  it.each(['Available', 'Unavailable'])('excludes unknown rows from %s', async name => {
+    const user = userEvent.setup()
+    await renderTable({ endpointsKnown: false, models: [model({ name: 'unknown', endpoint_ids: ['ep-1'] })] })
+    expect(rowFor('unknown')).toHaveTextContent('—')
+    await user.click(screen.getByRole('combobox'))
+    await user.click(await screen.findByRole('option', { name }))
+    expect(screen.getByText('No models match the filter criteria')).toBeInTheDocument()
+  })
+
+  it('keeps a ready local model unavailable when every known endpoint is offline', async () => {
+    await renderTable({
+      endpointsKnown: true,
+      endpoints: [endpoint({ status: 'offline' })],
+      models: [model({ name: 'offline-local', ready: true, endpoint_ids: ['ep-1'] })],
+    })
+    expect(rowFor('offline-local')).toHaveTextContent('Unavailable · All endpoints offline')
+  })
+
   it('uses cloud readiness without requiring a local endpoint', async () => {
     await renderTable({ models: [
       model({ name: 'openai:example', owned_by: 'openai', ready: true, endpoint_ids: [] }),

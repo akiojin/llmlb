@@ -90,7 +90,7 @@ export function OperationsOverview({ overview, isLoading, activity, activityStat
             <MetricCell dataStat="active-requests" label="Active" value={activity ? metricValue(activeRequests) : loadingValue ?? metricValue(activeRequests)} activeState={activeState} icon={<Cpu className="h-3.5 w-3.5" />} />
             <MetricCell dataStat="queued-requests" label="Queued" value={activity ? metricValue(queuedRequests) : loadingValue ?? metricValue(queuedRequests)} detail="waiting" icon={<Clock className="h-3.5 w-3.5" />} />
             <MetricCell dataStat="requests-per-second" label="Req/s" value={averageRate} detail="5-second average" icon={<Activity className="h-3.5 w-3.5" />} />
-            <MetricCell dataStat="success-rate" label="Success" value={operations?.success_rate == null ? "—" : formatPercentage(operations.success_rate)} detail={metricValue(operations?.failed_requests) + " failed"} icon={<CheckCircle2 className="h-3.5 w-3.5" />} />
+            <MetricCell dataStat="success-rate" label="Success · All time" value={operations?.success_rate == null ? "—" : formatPercentage(operations.success_rate)} detail={metricValue(operations?.failed_requests) + " failed"} icon={<CheckCircle2 className="h-3.5 w-3.5" />} />
             <MetricCell dataStat="output-tps" label="Output TPS" value={loadingValue ?? tpsValue(operations?.output_tps)} detail={`${metricValue(operations?.total_output_tokens)} output tokens`} icon={<Gauge className="h-3.5 w-3.5" />} />
             <MetricCell dataStat="total-endpoints" label="Endpoints" value={loadingValue ?? `${metricValue(operations?.online_endpoints)} / ${metricValue(operations?.total_endpoints)}`} detail="online / total" icon={<Server className="h-3.5 w-3.5" />} />
           </div>

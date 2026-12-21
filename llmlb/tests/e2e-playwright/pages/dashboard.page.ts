@@ -187,7 +187,7 @@ export class DashboardPage {
    */
   async openAuditLog() {
     await this.auditLogButton.click();
-    await this.page.waitForURL('**/dashboard/#audit-log');
+    await this.page.waitForURL('**/dashboard/#audit');
   }
 
   /**
@@ -215,8 +215,7 @@ export class DashboardPage {
    * Opens Manage Users modal via the user dropdown (admin only).
    */
   async openManageUsersModal() {
-    await this.openUserDropdown();
-    await this.page.locator(DashboardSelectors.userDropdown.manageUsers).click();
+    await this.page.getByRole('link', { name: 'Users', exact: true }).click();
     await expect(this.userModal).toBeVisible();
   }
 

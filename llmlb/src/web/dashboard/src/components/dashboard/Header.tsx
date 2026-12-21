@@ -10,23 +10,14 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { ApiKeyModal } from '@/components/api-keys/ApiKeyModal'
-import { UserModal } from '@/components/users/UserModal'
-import { usePendingRegistrationCountViewModel } from '@/viewmodels/useRegistrationRequestsViewModel'
-import { Badge } from '@/components/ui/badge'
-import { NotificationSettingsModal } from '@/components/notifications/NotificationSettingsModal'
 import { ActivityConnectionStatus } from './ActivityConnectionStatus'
 import {
-  Bell,
-  Key,
   KeyRound,
   LogOut,
   Moon,
   Network,
-  ShieldCheck,
   Sun,
   User,
-  Users,
   RefreshCw,
 } from 'lucide-react'
 
@@ -67,10 +58,6 @@ export function Header({
 }: HeaderProps) {
   const { logout } = useAuth()
   const { theme, toggleTheme } = useTheme()
-  const [apiKeyModalOpen, setApiKeyModalOpen] = useState(false)
-  const [userModalOpen, setUserModalOpen] = useState(false)
-  const { pendingCount } = usePendingRegistrationCountViewModel(user?.role === 'admin')
-  const [notificationModalOpen, setNotificationModalOpen] = useState(false)
   const [isRefreshing, setIsRefreshing] = useState(false)
   const displayVersion = systemVersion ?? '--'
 
@@ -111,53 +98,20 @@ export function Header({
           </div>
 
           {/* Status Indicators */}
-          {!minimalViewer && (
-            <div className="hidden flex-col items-start gap-0.5 text-[11px] text-muted-foreground xl:flex">
-            {/* Connection Status */}
-            <span id="connection-status" className="flex items-center gap-1.5">
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  isConnected ? 'bg-green-500' : 'bg-red-500'
-                }`}
-              />
-              {`Connection: ${isConnected ? 'Online' : 'Offline'}`}
-            </span>
-
-            {/* Last Refreshed */}
-            {lastRefreshed && (
-              <span id="last-refreshed">
-                {`Last updated: ${lastRefreshed.toLocaleTimeString()}`}
+          <div className="flex flex-col items-start gap-0.5 text-[11px] text-muted-foreground">
+            {!minimalViewer && (
+              <span id="connection-status" className="flex items-center gap-1.5">
+                <span className={`h-2 w-2 rounded-full ${isConnected ? 'bg-green-500' : 'bg-red-500'}`} />
+                {`Connection: ${isConnected ? 'Online' : 'Offline'}`}
               </span>
             )}
-            {!lastRefreshed && (
-              <span id="last-refreshed">{'Last updated: --:--:--'}</span>
-            )}
-
-            {/* Performance Metrics */}
-            {fetchTimeMs !== null && fetchTimeMs !== undefined && (
-              <span id="refresh-metrics">{`Fetch time: ${fetchTimeMs}ms`}</span>
-            )}
-            {(fetchTimeMs === null || fetchTimeMs === undefined) && (
-              <span id="refresh-metrics">{'Fetch time: --ms'}</span>
-            )}
-            </div>
-          )}
+            <span id="last-refreshed">Last updated: {lastRefreshed?.toLocaleTimeString() ?? '--:--:--'}</span>
+            {!minimalViewer && <span id="refresh-metrics">Fetch time: {fetchTimeMs ?? '--'}ms</span>}
+          </div>
 
           {/* Actions */}
           <div className="flex flex-wrap items-center justify-end gap-2">
             {activityStatus ? <ActivityConnectionStatus status={activityStatus} isStale={isActivityStale} /> : null}
-            {/* API Keys Button */}
-            <Button
-              id="api-keys-button"
-              variant="outline"
-              size="sm"
-              onClick={() => setApiKeyModalOpen(true)}
-              className="hidden sm:inline-flex"
-            >
-              <Key className="mr-2 h-4 w-4" />
-              API Keys
-            </Button>
-
             <Button
               id="lb-playground-button"
               variant="outline"
@@ -170,21 +124,6 @@ export function Header({
               <Network className="mr-2 h-4 w-4" />
               LB Playground
             </Button>
-
-            {user?.role === 'admin' && (
-              <Button
-                id="audit-log-button"
-                variant="outline"
-                size="sm"
-                className="hidden lg:inline-flex"
-                onClick={() => {
-                  window.location.hash = 'audit-log'
-                }}
-              >
-                <ShieldCheck className="mr-2 h-4 w-4" />
-                Audit Log
-              </Button>
-            )}
 
             {/* Refresh Button */}
             <Button
@@ -237,13 +176,6 @@ export function Header({
 
                 {/* Mobile-only items */}
                 <DropdownMenuItem
-                  onClick={() => setApiKeyModalOpen(true)}
-                  className="sm:hidden"
-                >
-                  <Key className="mr-2 h-4 w-4" />
-                  API Keys
-                </DropdownMenuItem>
-                <DropdownMenuItem
                   onClick={() => {
                     window.location.hash = 'lb-playground'
                   }}
@@ -253,30 +185,6 @@ export function Header({
                   LB Playground
                 </DropdownMenuItem>
                 <DropdownMenuSeparator className="sm:hidden" />
-
-                {/* Admin-only items */}
-                {user?.role === 'admin' && (
-                  <>
-                    <DropdownMenuItem onClick={() => setUserModalOpen(true)}>
-                      <Users className="mr-2 h-4 w-4" />
-                      Manage Users
-                      {pendingCount > 0 && <Badge className="ml-auto" data-testid="pending-registration-count" aria-label={`${pendingCount} pending registrations`}>{pendingCount}</Badge>}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => setNotificationModalOpen(true)}>
-                      <Bell className="mr-2 h-4 w-4" />
-                      Notifications
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onClick={() => {
-                        window.location.hash = 'audit-log'
-                      }}
-                    >
-                      <ShieldCheck className="mr-2 h-4 w-4" />
-                      Audit Log
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                  </>
-                )}
 
                 <DropdownMenuItem
                   onClick={() => {
@@ -296,15 +204,6 @@ export function Header({
         </div>
       </header>
 
-      {/* Modals */}
-      <ApiKeyModal open={apiKeyModalOpen} onOpenChange={setApiKeyModalOpen} />
-      {user?.role === 'admin' && <UserModal open={userModalOpen} onOpenChange={setUserModalOpen} />}
-      {user?.role === 'admin' && (
-        <NotificationSettingsModal
-          open={notificationModalOpen}
-          onOpenChange={setNotificationModalOpen}
-        />
-      )}
     </>
   )
 }

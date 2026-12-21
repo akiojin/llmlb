@@ -75,6 +75,7 @@ test.describe('Screen Navigation @dashboard @navigation', () => {
       const auditLogBtn = page.locator(DashboardSelectors.header.auditLogButton);
       await expect(auditLogBtn).not.toBeVisible();
 
+      await expect(page.getByRole('link', { name: 'Users', exact: true })).toHaveCount(0);
       // User dropdown should NOT contain admin-only items
       await page.locator(DashboardSelectors.header.userDropdownTrigger).click();
       await page.waitForTimeout(300);

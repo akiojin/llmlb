@@ -9,21 +9,14 @@ import App from './App'
 vi.mock('@/pages/Dashboard', () => ({
   default: () => <div data-testid="page">dashboard</div>,
 }))
-vi.mock('@/pages/AuditLog', () => ({
-  default: ({ onBack }: { onBack: () => void }) => (
-    <div data-testid="page">
-      audit-log <button onClick={onBack}>back</button>
-    </div>
-  ),
-}))
 vi.mock('@/pages/LoadBalancerPlayground', () => ({
   default: ({ initialModel }: { initialModel?: string }) => (
     <div data-testid="page">lb-playground model={initialModel ?? 'none'}</div>
   ),
 }))
 vi.mock('@/pages/EndpointPlayground', () => ({
-  default: ({ endpointId }: { endpointId: string }) => (
-    <div data-testid="page">playground endpoint={endpointId}</div>
+  default: ({ endpointId, onBack }: { endpointId: string; onBack: () => void }) => (
+    <div data-testid="page">playground endpoint={endpointId}<button onClick={onBack} aria-label="back" /></div>
   ),
 }))
 
@@ -59,7 +52,7 @@ describe('App', () => {
 
   it.each([
     ['', 'dashboard'],
-    ['#audit-log', 'audit-log back'],
+    ['#audit-log', 'dashboard'],
     ['#lb-playground', 'lb-playground model=none'],
     ['#lb-playground?model=gpt-oss%3A20b', 'lb-playground model=gpt-oss:20b'],
     ['#playground/ep-42', 'playground endpoint=ep-42'],
@@ -73,15 +66,15 @@ describe('App', () => {
     await renderAt('')
 
     await act(async () => {
-      window.location.hash = '#audit-log'
+      window.location.hash = '#playground/ep-42'
       window.dispatchEvent(new HashChangeEvent('hashchange'))
     })
 
-    expect(screen.getByTestId('page')).toHaveTextContent('audit-log')
+    expect(screen.getByTestId('page')).toHaveTextContent('playground endpoint=ep-42')
   })
 
   it('returns to the dashboard and clears the hash when a page calls onBack', async () => {
-    await renderAt('#audit-log')
+    await renderAt('#playground/ep-42')
 
     await userEvent.setup().click(screen.getByRole('button', { name: 'back' }))
 

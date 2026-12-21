@@ -26,6 +26,7 @@ export type SupportedApi =
 export interface AggregatedModel {
   id: string
   availability?: string
+  endpointStatusUnknown?: boolean
   ownedBy?: string
   bestStatus: LifecycleStatus
   ready: boolean
@@ -243,9 +244,10 @@ export interface ModelsTableViewModel {
 }
 
 /** Models data, filters and commands; JSX and column renderers belong to the View. */
-export function useModelsTableViewModel({ models, endpoints, viewerMode = false }: {
+export function useModelsTableViewModel({ models, endpoints, endpointsKnown = true, viewerMode = false }: {
   models: RegisteredModelView[]
   endpoints: DashboardEndpoint[]
+  endpointsKnown?: boolean
   viewerMode?: boolean
 }): ModelsTableViewModel {
   const [search, setSearch] = useState('')
@@ -328,14 +330,15 @@ export function useModelsTableViewModel({ models, endpoints, viewerMode = false 
       const sources = model.endpointIds.map(id => status.get(id))
       const cloud = ['openai', 'google', 'anthropic'].includes(model.ownedBy ?? '')
       const availability = cloud ? (model.ready ? 'Available' : 'Unavailable')
+        : !endpointsKnown ? '—'
         : sources.length && sources.every(value => value === 'offline')
         ? 'Unavailable · All endpoints offline'
         : model.bestStatus === 'caching' ? 'Caching'
         : model.ready && sources.includes('online') ? 'Available'
         : sources.length === 0 ? 'Unavailable · No endpoints' : 'Unavailable · No ready endpoint'
-      return { ...model, availability }
+      return { ...model, availability, endpointStatusUnknown: !cloud && !endpointsKnown }
     })
-  }, [aggregatedWithStatsFallback, endpoints])
+  }, [aggregatedWithStatsFallback, endpoints, endpointsKnown])
 
   const filtered = useMemo(() => {
     return inventory.filter((m) => {

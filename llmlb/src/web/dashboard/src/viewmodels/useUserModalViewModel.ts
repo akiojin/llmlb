@@ -1,7 +1,8 @@
+import { useCredentialCopy } from './useCredentialCopy'
 import { useAuth } from '@/hooks/useAuth'
 import { useRegistrationRequestsViewModel, type RegistrationRequestsViewModel } from './useRegistrationRequestsViewModel'
 import { queryKeys } from '@/lib/queryKeys'
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { usersApi, type User, type CreateUserResponse } from '@/lib/api'
 import {
@@ -164,12 +165,11 @@ export function useUserModalViewModel({ open, onOpenChange }: UserModalOptions):
     setFormEmail('')
   }
 
-  // Clear displayed credentials on departure, but keep results that arrive later.
+  // Only the result dialog dismisses a generated password. Reset editable fields on navigation.
   const [wasOpen, setWasOpen] = useState(open)
   if (wasOpen !== open) {
     setWasOpen(open)
     if (!open) {
-      setGeneratedPassword(null)
       setCopied(false)
       setCreateOpen(false)
       setEditUser(null)
@@ -178,9 +178,7 @@ export function useUserModalViewModel({ open, onOpenChange }: UserModalOptions):
     }
   }
 
-  useEffect(() => {
-    if (open) return () => cleanupManualCopyBuffer()
-  }, [open])
+  const beginCopy = useCredentialCopy(open ? generatedPassword : null)
 
   const handleMainOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) {
@@ -238,11 +236,13 @@ export function useUserModalViewModel({ open, onOpenChange }: UserModalOptions):
 
   const handleCopyPassword = async () => {
     if (!generatedPassword) return
+    const signal = beginCopy()
     try {
-      const { method } = await copyToClipboard(generatedPassword)
+      const { method } = await copyToClipboard(generatedPassword, signal)
+      if (signal.aborted) return
       if (method !== 'manual') {
         setCopied(true)
-        setTimeout(() => setCopied(false), 2000)
+        setTimeout(() => { if (!signal.aborted) setCopied(false) }, 2000)
         toast({ title: 'Copied to clipboard' })
         return
       }
@@ -254,6 +254,7 @@ export function useUserModalViewModel({ open, onOpenChange }: UserModalOptions):
         description: 'Press Ctrl+C to copy the selected value.',
       })
     } catch {
+      if (signal.aborted) return
       toast({ title: 'Failed to copy', variant: 'destructive' })
     }
   }

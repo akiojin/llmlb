@@ -1,4 +1,6 @@
 import { Activity, Boxes, Building2, Cpu, KeyRound, Menu, Server, Settings, ShieldCheck, Users, X } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
+import { usePendingRegistrationCountViewModel } from '@/viewmodels/useRegistrationRequestsViewModel'
 import { useState } from 'react'
 
 const groups = [
@@ -26,6 +28,7 @@ interface NavigationProps {
 }
 
 export function Navigation({ active, admin, username, version }: NavigationProps) {
+  const { pendingCount } = usePendingRegistrationCountViewModel(admin)
   const [open, setOpen] = useState(false)
   return (
     <aside className="console-rail" onKeyDown={event => {
@@ -49,9 +52,13 @@ export function Navigation({ active, admin, username, version }: NavigationProps
             <h2 className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">{group.title}</h2>
             {group.items.filter(item => admin || ['overview', 'models', 'keys', 'settings'].includes(item.id))
               .map(({ id, icon: Icon, label }) => (
-                <a key={id} href={'#' + id} onClick={() => setOpen(false)}
+                <a key={id} id={id === 'keys' ? 'api-keys-button' : id === 'audit' ? 'audit-log-button' : undefined}
+                  aria-label={label} href={'#' + id} onClick={() => setOpen(false)}
                   aria-current={active === id ? 'page' : undefined}>
                   <Icon size={17} aria-hidden />{label}
+                  {id === 'users' && pendingCount > 0 && (
+                    <Badge className="ml-auto" data-testid="pending-registration-count" aria-label={`${pendingCount} pending registrations`}>{pendingCount}</Badge>
+                  )}
                 </a>
               ))}
           </div>

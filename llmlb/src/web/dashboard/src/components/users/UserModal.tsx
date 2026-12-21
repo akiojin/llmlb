@@ -370,6 +370,7 @@ export function UserModal({ open, onOpenChange, inline }: UserModalProps) {
               <Button
                 variant="outline"
                 size="icon"
+                aria-label="Copy initial password"
                 onClick={handleCopyPassword}
               >
                 {copied ? (

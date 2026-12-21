@@ -4,6 +4,9 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  apiKeysApi,
+  auditLogApi,
+  usersApi,
   dashboardApi,
   modelsApi,
   systemApi,
@@ -12,6 +15,7 @@ import {
   type RequestResponsesPage,
   type SystemInfo,
 } from '@/lib/api'
+import * as clipboard from '@/lib/utils'
 import { FakeWebSocket } from '@/test/fake-websocket'
 import { deferred, renderPage, viewerUser } from '@/test/render'
 import Dashboard from './Dashboard'
@@ -120,6 +124,7 @@ describe('Dashboard', () => {
   let api: ReturnType<typeof stubDashboardApis>
 
   beforeEach(() => {
+    window.history.replaceState(null, '', '/dashboard/')
   vi.spyOn(registrationRequestsApi, 'list').mockResolvedValue([])
     api = stubDashboardApis()
     // Freeze polling without freezing React Query's notifications or DOM waits.
@@ -155,19 +160,45 @@ describe('Dashboard', () => {
     expect(within(operations).getByText('42.5 tok/s')).toBeInTheDocument()
   })
 
-  it('lists the registered endpoints on the default tab', async () => {
+  it('opens operations first and navigates to the endpoint inventory', async () => {
     renderPage(<Dashboard />)
-
-    expect(await screen.findByText('gpu-box-1')).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: 'Endpoints' })).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
-      'Endpoints',
-      'Models',
-      'Usage',
-      'Requests',
-      'Traffic',
-      'System',
+    await screen.findByText('gpu-box-1')
+    const nav = within(screen.getByRole('navigation', { name: 'Dashboard' }))
+    expect(nav.getAllByRole('link').map(link => link.textContent)).toEqual([
+      'Overview', 'Endpoints', 'Models', 'Organizations', 'Users', 'API Keys', 'Audit log', 'Settings',
     ])
+    expect(nav.getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page')
+    await userEvent.setup().click(nav.getByRole('link', { name: 'Endpoints' }))
+    await waitFor(() => expect(nav.getByRole('link', { name: 'Endpoints' })).toHaveAttribute('aria-current', 'page'))
+    expect(await screen.findByText('gpu-box-1')).toBeInTheDocument()
+  })
+
+  it('compares measured online throughput without treating a missing sample as zero', async () => {
+    const endpoints = [
+      endpoint,
+      { ...endpoint, id: 'ep-2', name: 'No sample' },
+      { ...endpoint, id: 'ep-3', name: 'Offline', status: 'offline' as const },
+    ]
+    api.getEndpoints.mockResolvedValue(endpoints)
+    api.getOverview.mockResolvedValue({
+      ...overview,
+      endpoint_tps: endpoints.map(({ id }, i) => ({
+        endpoint_id: id, aggregate_tps: [0, null, 15][i], model_count: 1, total_output_tokens: 0, total_requests: 1,
+      })),
+    })
+    renderPage(<Dashboard />)
+    expect(await screen.findByText('0.0 tok/s')).toBeInTheDocument()
+    expect(screen.queryByText('15.0 tok/s')).not.toBeInTheDocument()
+    expect(screen.getAllByText('No sample')).toHaveLength(1)
+  })
+
+  it('does not expose tenant or operational controls to a viewer through a direct URL', async () => {
+    window.history.replaceState(null, '', '/dashboard/#users')
+    renderPage(<Dashboard />, { user: viewerUser })
+    expect(await screen.findByText('Healthy')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Users' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Audit log' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page')
   })
 
   it('shows the request history when the Requests tab is selected', async () => {
@@ -175,10 +206,126 @@ describe('Dashboard', () => {
     await screen.findByText('gpu-box-1')
     expect(screen.queryByText('history-only-model')).not.toBeInTheDocument()
 
-    await userEvent.setup().click(screen.getByRole('tab', { name: 'Requests' }))
+    await userEvent.setup().click(screen.getByRole('link', { name: 'Requests' }))
 
     expect(await screen.findByText('history-only-model')).toBeInTheDocument()
     expect(api.getRequestResponses).toHaveBeenCalledWith({ limit: 100 })
+  })
+
+  it('keeps navigation and the audit log usable if overview fails', async () => {
+    api.getOverview.mockRejectedValue(new Error('overview unavailable'))
+    const list = vi.spyOn(auditLogApi, 'list').mockResolvedValue({ items: [], total: 0, page: 1, per_page: 20 })
+    renderPage(<Dashboard />)
+    await screen.findByText('overview unavailable')
+    await userEvent.setup().click(screen.getByRole('link', { name: 'Audit log' }))
+    await waitFor(() => expect(list).toHaveBeenCalled())
+    expect(screen.getByRole('main', { name: 'Audit log' })).toBeInTheDocument()
+    expect(screen.queryByText('overview unavailable')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Retry overview' })).toBeInTheDocument()
+  })
+
+  it.each(['Escape', 'Cancel'])('returns focus to Create Key after %s', async action => {
+    vi.spyOn(apiKeysApi, 'list').mockResolvedValue([])
+    const user = userEvent.setup()
+    renderPage(<Dashboard />)
+    await user.click(await screen.findByRole('link', { name: 'API Keys' }))
+    const trigger = await screen.findByRole('button', { name: 'Create Key' })
+    await user.click(trigger)
+    const dialog = await screen.findByRole('dialog', { name: 'Create API Key' })
+    if (action === 'Escape') await user.keyboard('{Escape}')
+    else await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(trigger).toHaveFocus())
+  })
+
+  it.each(['Users', 'API Keys'])('delivers a late %s creation result only on return', async section => {
+    const users = section === 'Users'
+    const pending = deferred<void>()
+    vi.spyOn(usersApi, 'list').mockResolvedValue([])
+    vi.spyOn(apiKeysApi, 'list').mockResolvedValue([])
+    const createUser = vi.spyOn(usersApi, 'create').mockImplementation(async () => {
+      await pending.promise
+      return {
+        user: { id: 'new', username: 'new@example.com', role: 'viewer', created_at: '2026-10-01', email: null },
+        generated_password: 'test-only',
+      }
+    })
+    const createKey = vi.spyOn(apiKeysApi, 'create').mockImplementation(async () => {
+      await pending.promise
+      return { id: 'new', name: 'demo', key: 'test-only', key_prefix: 'demo', created_at: '2026-10-01', permissions: [] }
+    })
+    const user = userEvent.setup()
+    renderPage(<Dashboard />)
+    const navigate = async (name: string) => {
+      await user.click(await screen.findByRole('link', { name }))
+      await screen.findByRole('main', { name })
+    }
+    await navigate(section)
+    await user.click(await screen.findByRole('button', { name: users ? 'Add User' : 'Create Key' }))
+    const dialog = within(await screen.findByRole('dialog'))
+    await user.type(dialog.getByLabelText(users ? 'Email' : 'Name'), users ? 'new@example.com' : 'demo')
+    await user.click(dialog.getByRole('button', { name: 'Create' }))
+    await waitFor(() => expect(users ? createUser : createKey).toHaveBeenCalledOnce())
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }))
+    await navigate('Overview')
+    await act(async () => { pending.resolve() })
+    const result = users ? 'User Created Successfully' : 'API Key Created Successfully'
+    expect(screen.queryByText(result)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('link', { name: section }))
+    expect(await screen.findByText(result)).toBeInTheDocument()
+    const copy = deferred<clipboard.ClipboardCopyResult>()
+    const write = vi.spyOn(clipboard, 'copyToClipboard').mockReturnValue(copy.promise)
+    const manual = vi.spyOn(clipboard, 'selectTextForManualCopy')
+    await user.click(screen.getByRole('button', { name: users ? 'Copy initial password' : 'Copy full API key' }))
+    const signal = write.mock.calls[0][1]
+    // History navigation can leave the section even while the password dialog is open.
+    await act(async () => {
+      window.location.hash = 'overview'
+      window.dispatchEvent(new HashChangeEvent('hashchange'))
+    })
+    await screen.findByRole('main', { name: 'Overview' })
+    expect(signal?.aborted).toBe(true)
+    await act(async () => { copy.resolve({ method: 'manual' }) })
+    expect(manual).not.toHaveBeenCalled()
+    expect(screen.queryByText(result)).not.toBeInTheDocument()
+    if (users) {
+      await user.click(screen.getByRole('link', { name: section }))
+      await user.click(await screen.findByRole('button', { name: 'I have saved the password' }))
+      await navigate('Overview')
+    }
+    await navigate(section)
+    expect(screen.queryByText(result)).not.toBeInTheDocument()
+  })
+
+  it('denies the legacy audit link to viewers before requesting logs', async () => {
+    window.history.replaceState(null, '', '/dashboard/#audit-log')
+    const list = vi.spyOn(auditLogApi, 'list')
+    renderPage(<Dashboard />, { user: viewerUser })
+    await screen.findByRole('main', { name: 'Overview' })
+    expect(window.location.hash).toBe('#overview')
+    expect(list).not.toHaveBeenCalled()
+    expect(screen.getByText('Success · All time')).toBeInTheDocument()
+  })
+
+  it('redirects the legacy audit link to the admin dashboard section', async () => {
+    window.history.replaceState(null, '', '/dashboard/#audit-log')
+    vi.spyOn(auditLogApi, 'list').mockResolvedValue({ items: [], total: 0, page: 1, per_page: 20 })
+    renderPage(<Dashboard />)
+    expect(await screen.findByRole('main', { name: 'Audit log' })).toBeInTheDocument()
+    expect(window.location.hash).toBe('#audit')
+  })
+
+  it('marks local model availability unknown when endpoints fail', async () => {
+    window.history.replaceState(null, '', '/dashboard/#models')
+    vi.spyOn(dashboardApi, 'getAllModelStats').mockResolvedValue([])
+    api.getEndpoints.mockRejectedValue(new Error('offline'))
+    api.getRegistered.mockResolvedValue([{
+      name: 'local-model', ready: true, lifecycle_status: 'registered',
+      tags: [], endpoint_ids: ['ep-1'], supported_apis: [],
+    }])
+    renderPage(<Dashboard />)
+    const row = await screen.findByRole('row', { name: /local-model/ })
+    expect(row).not.toHaveTextContent(/available/i)
+    expect(row).toHaveTextContent('—')
   })
 
   it('shows the error state and reloads on Try again', async () => {
@@ -253,8 +400,11 @@ describe('Dashboard', () => {
     act(() => FakeWebSocket.latest().receive(JSON.stringify({ changed: 'metrics' })))
     await waitFor(() => expect(screen.getByTestId('activity-connection-status')).toHaveTextContent('Update delayed'))
     expect(screen.getByTestId('activity-connection-status')).toHaveTextContent('Live · WebSocket')
-    expect(screen.getByTestId('activity-connection-status')).not.toHaveTextContent('WebSocket 未接続')
+    expect(screen.getByTestId('activity-connection-status')).not.toHaveTextContent('WebSocket offline')
     expect(screen.getByRole('region', { name: 'Request activity' })).toHaveTextContent('Last known activity')
+    const requests = api.getActivity.mock.calls.length
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry activity' }))
+    expect(api.getActivity).toHaveBeenCalledTimes(requests + 1)
   })
 
   // Keep the real ViewModels and query hooks: these counts tie their declared

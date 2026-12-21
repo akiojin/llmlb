@@ -90,7 +90,7 @@ async function stubCatalog(page: Page): Promise<CatalogStub> {
 }
 
 async function openWizard(page: Page) {
-  await page.click('button[role="tab"]:has-text("Models")');
+  await page.click('a[href="#models"]');
   const addButton = page.getByRole('button', { name: 'Add Model' });
   await expect(addButton).toBeVisible({ timeout: 10000 });
   await addButton.click();

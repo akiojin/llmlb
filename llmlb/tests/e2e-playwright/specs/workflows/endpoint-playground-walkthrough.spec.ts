@@ -105,7 +105,7 @@ test.describe('Endpoint Playground Walkthrough @playground', () => {
     await deleteDialog.getByRole('button', { name: 'Delete' }).click()
 
     // Confirm endpoint is removed from UI (best-effort; also cleaned up via API in afterEach).
-    await expect(page.getByText(endpointName)).toBeHidden({ timeout: 20000 })
+    await expect(rowAfterReturn).toBeHidden({ timeout: 20000 })
 
     // Also confirm via API.
     const deletedCount = await deleteEndpointsByName(request, endpointName)

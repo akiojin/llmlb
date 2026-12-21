@@ -395,7 +395,7 @@ pub(super) fn collect_action_items(operations: &DashboardOperations) -> Vec<Dash
     }
     if operations.offline_endpoints > 0 {
         items.push(DashboardActionItem {
-            severity: "warning".to_string(),
+            severity: "critical".to_string(),
             title: "Offline endpoints".to_string(),
             detail: "Registered endpoints are offline and cannot serve traffic.".to_string(),
             count: operations.offline_endpoints,

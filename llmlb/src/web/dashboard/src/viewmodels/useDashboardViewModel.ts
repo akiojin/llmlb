@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect, useSyncExternalStore } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { modelsApi, type RegisteredModelView, type ModelsView } from '@/lib/api/models'
 import { systemApi, type VersionResponse } from '@/lib/api/system'
@@ -21,7 +21,6 @@ export interface DashboardViewModel extends Omit<DashboardDataViewModel, 'system
   setModelsView: (view: ModelsView) => void
   historyItems: RequestHistoryItem[]
   activeTab: string
-  setActiveTab: (tab: string) => void
   updateBanner: SystemUpdateViewModel
   errorMessage: string
   activityStatus: 'live' | 'polling' | 'stale'
@@ -29,20 +28,32 @@ export interface DashboardViewModel extends Omit<DashboardDataViewModel, 'system
   activityByEndpoint: ReadonlyMap<string, RequestActivity>
 }
 
-const DASHBOARD_TABS = ['endpoints', 'models', 'statistics', 'history', 'clients', 'logs']
+const pages = ['overview', 'models', 'keys', 'settings']
+const adminPages = ['endpoints', 'users', 'orgs', 'audit', 'statistics', 'history', 'clients', 'logs']
 
-function readInitialTab(): string {
-  const tabParam = new URLSearchParams(window.location.search).get('tab')
-  return tabParam && DASHBOARD_TABS.includes(tabParam) ? tabParam : 'endpoints'
+function subscribeNavigation(notify: () => void) {
+  window.addEventListener('hashchange', notify)
+  return () => window.removeEventListener('hashchange', notify)
+}
+
+function readPage() {
+  return window.location.hash.slice(1).split('?')[0] || new URLSearchParams(window.location.search).get('tab') || 'overview'
 }
 
 /** Own the page's connection, queries, derived state and commands; the page only renders. */
 export function useDashboardViewModel(): DashboardViewModel {
   const { user } = useAuth()
-  const isViewer = user?.role === 'viewer'
+  const isViewer = user?.role !== 'admin'
   const isAdmin = user?.role === 'admin'
   const { isConnected: wsConnected } = useDashboardWebSocket({ enabled: !isViewer })
-  const [activeTab, setActiveTab] = useState(readInitialTab)
+  const requestedPage = useSyncExternalStore(subscribeNavigation, readPage)
+  const page = requestedPage === 'audit-log' ? 'audit' : requestedPage
+  const activeTab = pages.includes(page) || (isAdmin && adminPages.includes(page)) ? page : 'overview'
+  useEffect(() => {
+    if (requestedPage === 'audit-log') {
+      window.history.replaceState(window.history.state, '', '#' + activeTab)
+    }
+  }, [requestedPage, activeTab])
   // When WebSocket is connected, reduce polling frequency
   const pollingInterval = wsConnected ? 10000 : 5000
 
@@ -95,12 +106,12 @@ export function useDashboardViewModel(): DashboardViewModel {
     }))
   }, [requestResponsesData])
 
-  const updateBanner = useSystemUpdateViewModel(systemInfo, isAdmin)
+  const updateBanner = useSystemUpdateViewModel(systemInfo, isAdmin, activeTab)
   return {
     ...dashboard, user, isViewer, isAdmin, systemVersion,
     viewerModels: viewerModels ?? [], isLoadingViewerModels,
     refetchViewerModels: () => { void refetchViewerModels() },
-    modelsView, setModelsView, historyItems, activeTab, setActiveTab, updateBanner,
+    modelsView, setModelsView, historyItems, activeTab, updateBanner,
     errorMessage: dashboard.error instanceof Error ? dashboard.error.message : 'An error occurred',
     activityStatus, activityConnectionStatus, activityByEndpoint,
   }

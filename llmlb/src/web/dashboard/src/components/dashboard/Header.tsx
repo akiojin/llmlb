@@ -10,24 +10,14 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { ApiKeyModal } from '@/components/api-keys/ApiKeyModal'
-import { UserModal } from '@/components/users/UserModal'
-import { usePendingRegistrationCountViewModel } from '@/viewmodels/useRegistrationRequestsViewModel'
-import { Badge } from '@/components/ui/badge'
-import { NotificationSettingsModal } from '@/components/notifications/NotificationSettingsModal'
 import { ActivityConnectionStatus } from './ActivityConnectionStatus'
 import {
-  Bell,
-  Cpu,
-  Key,
   KeyRound,
   LogOut,
   Moon,
   Network,
-  ShieldCheck,
   Sun,
   User,
-  Users,
   RefreshCw,
 } from 'lucide-react'
 
@@ -40,6 +30,7 @@ type UpdateStateSummary =
   | undefined
 
 interface HeaderProps {
+  title?: string
   user: { username: string; role: string } | null
   isConnected?: boolean
   lastRefreshed?: Date | null
@@ -53,6 +44,7 @@ interface HeaderProps {
 }
 
 export function Header({
+  title = 'Overview',
   user,
   isConnected = true,
   lastRefreshed,
@@ -66,10 +58,6 @@ export function Header({
 }: HeaderProps) {
   const { logout } = useAuth()
   const { theme, toggleTheme } = useTheme()
-  const [apiKeyModalOpen, setApiKeyModalOpen] = useState(false)
-  const [userModalOpen, setUserModalOpen] = useState(false)
-  const { pendingCount } = usePendingRegistrationCountViewModel(user?.role === 'admin')
-  const [notificationModalOpen, setNotificationModalOpen] = useState(false)
   const [isRefreshing, setIsRefreshing] = useState(false)
   const displayVersion = systemVersion ?? '--'
 
@@ -82,101 +70,48 @@ export function Header({
     <>
       <header className="sticky top-0 z-40 border-b border-border/50 bg-background/80 backdrop-blur-xl">
         <div className="mx-auto flex min-h-16 max-w-[1600px] flex-wrap items-center justify-between gap-y-2 px-4 py-2 sm:px-6 lg:px-8">
-          {/* Logo */}
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10 glow-sm">
-              <Cpu className="h-5 w-5 text-primary" />
-            </div>
-            <div>
-              <h1 className="font-display text-lg font-semibold tracking-tight">
-                LLM Load Balancer
-              </h1>
-              <p className="text-xs text-muted-foreground flex items-center gap-1.5">
-                Dashboard
-                <span id="current-version" className="font-mono text-[11px]">
-                  Current v{displayVersion}
-                </span>
-                {!minimalViewer && (
+            <h1 className="text-lg font-semibold tracking-tight">{title}</h1>
+            <span id="current-version" className="sr-only">Current v{displayVersion}</span>
+            {!minimalViewer && (
+              <p className="flex items-center gap-1.5 text-xs">
+                {updateState && updateState !== 'up_to_date' && (
                   <>
-                    {updateState && updateState !== 'up_to_date' && (
-                      <span className="inline-flex items-center gap-1">
-                        <span
-                          className={`h-1.5 w-1.5 rounded-full ${
-                            updateState === 'failed'
-                              ? 'bg-red-500'
-                              : 'bg-yellow-500'
-                          }`}
-                        />
-                        <span className="text-[10px]">
-                          {updateState === 'available' && updateLatest
-                            ? `v${updateLatest} available`
-                            : updateState === 'draining' || updateState === 'applying'
-                              ? 'Updating...'
-                              : updateState === 'failed'
-                                ? 'Update failed'
-                                : ''}
-                        </span>
-                      </span>
-                    )}
-                    {updateState === 'up_to_date' && (
-                      <span className="inline-flex items-center gap-1">
-                        <span className="h-1.5 w-1.5 rounded-full bg-green-500" />
-                      </span>
+                    <span
+                      aria-hidden="true"
+                      className={`h-2 w-2 rounded-full ${updateState === 'failed' ? 'bg-red-500' : 'bg-yellow-500'}`}
+                    />
+                    {updateState === 'failed' && <a href="#settings" className="text-destructive">Update failed</a>}
+                    {(updateState === 'applying' || updateState === 'draining') && <span>Updating...</span>}
+                    {updateState === 'available' && (
+                      <a className="text-accent-foreground" href="#settings">
+                        {updateLatest ? `v${updateLatest} available` : 'Update available'}
+                      </a>
                     )}
                   </>
                 )}
+                {updateState === 'up_to_date' && (
+                  <span className="h-2 w-2 rounded-full bg-green-500" role="img" aria-label="Up to date" title="Up to date" />
+                )}
               </p>
-            </div>
+            )}
           </div>
 
           {/* Status Indicators */}
-          {!minimalViewer && (
-            <div className="hidden items-center gap-4 text-xs text-muted-foreground md:flex">
-            {/* Connection Status */}
-            <span id="connection-status" className="flex items-center gap-1.5">
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  isConnected ? 'bg-green-500' : 'bg-red-500'
-                }`}
-              />
-              {`Connection: ${isConnected ? 'Online' : 'Offline'}`}
-            </span>
-
-            {/* Last Refreshed */}
-            {lastRefreshed && (
-              <span id="last-refreshed">
-                {`Last updated: ${lastRefreshed.toLocaleTimeString()}`}
+          <div className="flex flex-col items-start gap-0.5 text-[11px] text-muted-foreground">
+            {!minimalViewer && (
+              <span id="connection-status" className="flex items-center gap-1.5">
+                <span className={`h-2 w-2 rounded-full ${isConnected ? 'bg-green-500' : 'bg-red-500'}`} />
+                {`Connection: ${isConnected ? 'Online' : 'Offline'}`}
               </span>
             )}
-            {!lastRefreshed && (
-              <span id="last-refreshed">{'Last updated: --:--:--'}</span>
-            )}
-
-            {/* Performance Metrics */}
-            {fetchTimeMs !== null && fetchTimeMs !== undefined && (
-              <span id="refresh-metrics">{`Fetch time: ${fetchTimeMs}ms`}</span>
-            )}
-            {(fetchTimeMs === null || fetchTimeMs === undefined) && (
-              <span id="refresh-metrics">{'Fetch time: --ms'}</span>
-            )}
-            </div>
-          )}
+            <span id="last-refreshed">Last updated: {lastRefreshed?.toLocaleTimeString() ?? '--:--:--'}</span>
+            {!minimalViewer && <span id="refresh-metrics">Fetch time: {fetchTimeMs ?? '--'}ms</span>}
+          </div>
 
           {/* Actions */}
           <div className="flex flex-wrap items-center justify-end gap-2">
             {activityStatus ? <ActivityConnectionStatus status={activityStatus} isStale={isActivityStale} /> : null}
-            {/* API Keys Button */}
-            <Button
-              id="api-keys-button"
-              variant="outline"
-              size="sm"
-              onClick={() => setApiKeyModalOpen(true)}
-              className="hidden sm:inline-flex"
-            >
-              <Key className="mr-2 h-4 w-4" />
-              API Keys
-            </Button>
-
             <Button
               id="lb-playground-button"
               variant="outline"
@@ -189,21 +124,6 @@ export function Header({
               <Network className="mr-2 h-4 w-4" />
               LB Playground
             </Button>
-
-            {user?.role === 'admin' && (
-              <Button
-                id="audit-log-button"
-                variant="outline"
-                size="sm"
-                className="hidden lg:inline-flex"
-                onClick={() => {
-                  window.location.hash = 'audit-log'
-                }}
-              >
-                <ShieldCheck className="mr-2 h-4 w-4" />
-                Audit Log
-              </Button>
-            )}
 
             {/* Refresh Button */}
             <Button
@@ -256,13 +176,6 @@ export function Header({
 
                 {/* Mobile-only items */}
                 <DropdownMenuItem
-                  onClick={() => setApiKeyModalOpen(true)}
-                  className="sm:hidden"
-                >
-                  <Key className="mr-2 h-4 w-4" />
-                  API Keys
-                </DropdownMenuItem>
-                <DropdownMenuItem
                   onClick={() => {
                     window.location.hash = 'lb-playground'
                   }}
@@ -272,30 +185,6 @@ export function Header({
                   LB Playground
                 </DropdownMenuItem>
                 <DropdownMenuSeparator className="sm:hidden" />
-
-                {/* Admin-only items */}
-                {user?.role === 'admin' && (
-                  <>
-                    <DropdownMenuItem onClick={() => setUserModalOpen(true)}>
-                      <Users className="mr-2 h-4 w-4" />
-                      Manage Users
-                      {pendingCount > 0 && <Badge className="ml-auto" data-testid="pending-registration-count" aria-label={`${pendingCount} pending registrations`}>{pendingCount}</Badge>}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => setNotificationModalOpen(true)}>
-                      <Bell className="mr-2 h-4 w-4" />
-                      Notifications
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onClick={() => {
-                        window.location.hash = 'audit-log'
-                      }}
-                    >
-                      <ShieldCheck className="mr-2 h-4 w-4" />
-                      Audit Log
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                  </>
-                )}
 
                 <DropdownMenuItem
                   onClick={() => {
@@ -315,15 +204,6 @@ export function Header({
         </div>
       </header>
 
-      {/* Modals */}
-      <ApiKeyModal open={apiKeyModalOpen} onOpenChange={setApiKeyModalOpen} />
-      {user?.role === 'admin' && <UserModal open={userModalOpen} onOpenChange={setUserModalOpen} />}
-      {user?.role === 'admin' && (
-        <NotificationSettingsModal
-          open={notificationModalOpen}
-          onOpenChange={setNotificationModalOpen}
-        />
-      )}
     </>
   )
 }

@@ -127,7 +127,7 @@ export class DashboardPage {
   async gotoModels() {
     await this.goto();
     // Navigate to Models tab
-    await this.page.click('button[role="tab"]:has-text("Models")');
+    await this.page.click('a[href="#models"]');
     await this.page.waitForTimeout(500);
   }
 
@@ -187,7 +187,7 @@ export class DashboardPage {
    */
   async openAuditLog() {
     await this.auditLogButton.click();
-    await this.page.waitForURL('**/dashboard/#audit-log');
+    await this.page.waitForURL('**/dashboard/#audit');
   }
 
   /**
@@ -215,8 +215,7 @@ export class DashboardPage {
    * Opens Manage Users modal via the user dropdown (admin only).
    */
   async openManageUsersModal() {
-    await this.openUserDropdown();
-    await this.page.locator(DashboardSelectors.userDropdown.manageUsers).click();
+    await this.page.getByRole('link', { name: 'Users', exact: true }).click();
     await expect(this.userModal).toBeVisible();
   }
 
@@ -224,7 +223,7 @@ export class DashboardPage {
    * Navigates to a specific tab by name.
    */
   async goToTab(tabName: string) {
-    await this.page.click(`button[role="tab"]:has-text("${tabName}")`);
+    await this.page.getByRole('link', { name: tabName, exact: true }).click();
     await this.page.waitForTimeout(300);
   }
 
@@ -335,7 +334,7 @@ export class DashboardPage {
   // --- Statistics Tab (T008) ---
 
   async goToStatisticsTab() {
-    await this.page.getByRole('tab', { name: /usage/i }).click();
+    await this.page.getByRole('link', { name: /usage/i }).click();
     await this.page.waitForTimeout(300);
   }
 
@@ -368,7 +367,7 @@ export class DashboardPage {
   // --- History Tab (T009) ---
 
   async goToHistoryTab() {
-    await this.page.getByRole('tab', { name: /requests/i }).click();
+    await this.page.getByRole('link', { name: 'Requests', exact: true }).click();
     await this.page.waitForTimeout(300);
   }
 
@@ -407,7 +406,7 @@ export class DashboardPage {
   // --- Logs Tab (T010) ---
 
   async goToLogsTab() {
-    await this.page.getByRole('tab', { name: /system/i }).click();
+    await this.page.getByRole('link', { name: /system/i }).click();
     await this.page.waitForTimeout(300);
   }
 

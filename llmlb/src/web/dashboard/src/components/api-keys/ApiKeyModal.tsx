@@ -1,3 +1,4 @@
+import { ManagementSurface } from '@/components/ui/management-surface'
 import { useApiKeyModalViewModel } from '@/viewmodels/useApiKeyModalViewModel'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -44,38 +45,33 @@ import {
 } from 'lucide-react'
 
 interface ApiKeyModalProps {
+  inline?: boolean
   open: boolean
   onOpenChange: (open: boolean) => void
 }
 
-export function ApiKeyModal({ open, onOpenChange }: ApiKeyModalProps) {
+export function ApiKeyModal({ open, onOpenChange, inline }: ApiKeyModalProps) {
   const {
     isAdmin, createOpen, deleteKey, setDeleteKey, newKeyName, setNewKeyName,
     newKeyExpires, setNewKeyExpires, selectedPermissions, permissionOptions,
-    createdKey, showKey, copiedId, createdKeyCodeRef, apiKeys, isLoading,
+    createdKey, showKey, copiedId, createTriggerRef, createdKeyCodeRef, apiKeys, isLoading,
     isCreating, isDeleting, canCreate, handleMainOpenChange, handleCreateOpenChange,
     handleOpenCreateDialog, handleCopy, handleCreate, handleTogglePermission,
     toggleCreatedKey, handleRefresh, handleDelete,
   } = useApiKeyModalViewModel({ open, onOpenChange })
 
+  if (inline && !open) return null
+
   return (
     <>
-      <Dialog open={open} onOpenChange={handleMainOpenChange}>
-        <DialogContent id="api-keys-modal" className="max-w-3xl max-h-[80vh] overflow-hidden">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Key className="h-5 w-5" />
-              API Keys
-            </DialogTitle>
-            <DialogDescription>
-              Manage your API keys for programmatic access.
-            </DialogDescription>
-          </DialogHeader>
+      <ManagementSurface id="api-keys-modal" inline={inline} open={open} onOpenChange={handleMainOpenChange}
+        title={<> <Key className="h-5 w-5" /> API Keys </>}
+        description="Manage your API keys for programmatic access.">
 
           <div className="space-y-4 py-4">
             {/* Actions */}
             <div className="flex justify-between">
-              <Button id="create-api-key" onClick={handleOpenCreateDialog}>
+              <Button ref={createTriggerRef} id="create-api-key" onClick={handleOpenCreateDialog}>
                 <Plus className="mr-2 h-4 w-4" />
                 Create Key
               </Button>
@@ -216,12 +212,18 @@ export function ApiKeyModal({ open, onOpenChange }: ApiKeyModalProps) {
               )}
             </ScrollArea>
           </div>
-        </DialogContent>
-      </Dialog>
+      </ManagementSurface>
 
       {/* Create Key Dialog */}
       <Dialog open={createOpen} onOpenChange={handleCreateOpenChange}>
-        <DialogContent className="max-w-xl max-h-[80vh] overflow-y-auto border-border bg-card text-card-foreground">
+        <DialogContent
+          className="max-w-xl max-h-[80vh] overflow-y-auto border-border bg-card text-card-foreground"
+          onCloseAutoFocus={event => {
+            if (!createTriggerRef.current) return
+            event.preventDefault()
+            createTriggerRef.current.focus()
+          }}
+        >
           <DialogHeader>
             <DialogTitle>Create API Key</DialogTitle>
             <DialogDescription>

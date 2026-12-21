@@ -45,9 +45,13 @@ async function attachScreenshot(page: Page, testInfo: TestInfo, name: string) {
   await testInfo.attach(name, { body: await page.screenshot(), contentType: 'image/png' })
 }
 
-async function openUserMenuItem(page: Page, name: string) {
-  await page.getByRole('button', { name: 'User menu' }).click()
-  await page.getByRole('menuitem', { name }).click()
+async function openSection(page: Page, name: string) {
+  if (name === 'Manage Users') {
+    await page.getByRole('link', { name: 'Users', exact: true }).click()
+  } else {
+    await page.getByRole('link', { name: 'Settings', exact: true }).click()
+    await page.getByRole('button', { name: 'Notifications', exact: true }).click()
+  }
 }
 
 // Both themes change the same server-wide settings, so they must not overlap.
@@ -104,8 +108,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
         })
 
         // AC-2: the email is set in Manage Users and described as a notification destination.
-        await openUserMenuItem(page, 'Manage Users')
-        const users = page.getByRole('dialog', { name: 'User Management' })
+        await openSection(page, 'Manage Users')
+        const users = page.getByRole('main', { name: 'Users', exact: true })
         const row = users.getByRole('row').filter({ hasText: username })
         await expect(row).toContainText('Not set')
 
@@ -123,11 +127,11 @@ for (const colorScheme of ['light', 'dark'] as const) {
         // The row actions stay reachable next to a long address.
         await expect(row.getByRole('button', { name: `Delete ${username}` })).toBeInViewport({ ratio: 1 })
         await attachScreenshot(page, testInfo, `manage-users-${colorScheme}`)
-        await users.getByRole('button', { name: 'Close' }).click()
+        await page.getByRole('link', { name: 'Overview', exact: true }).click()
         await expect(users).toBeHidden()
 
         // AC-5: status, recipients and the editable settings.
-        await openUserMenuItem(page, 'Notifications')
+        await openSection(page, 'Notifications')
         const dialog = page.getByRole('dialog', { name: 'Notifications' })
         const status = dialog.getByRole('group', { name: 'Notification status' })
         const enabled = dialog.getByRole('switch', { name: 'Enable notifications' })
@@ -169,7 +173,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         // The saved values come back from the server after a reload.
         await page.reload()
         await expect(page.locator('#theme-toggle')).toBeVisible({ timeout: 15000 })
-        await openUserMenuItem(page, 'Notifications')
+        await openSection(page, 'Notifications')
         await expect(enabled).toBeChecked()
         await expect(dialog.getByLabel('Daily digest time')).toHaveValue('18:30')
         await expect(dialog.getByRole('combobox', { name: 'Email language' })).toHaveText('English')

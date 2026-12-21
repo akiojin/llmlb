@@ -16,6 +16,9 @@ export interface DashboardDataViewModel extends Pick<UseQueryResult<DashboardOve
   isLoadingHistory: boolean
   endpointsData: DashboardEndpoint[] | undefined
   isLoadingEndpoints: boolean
+  endpointsKnown: boolean
+  retryActivity: () => void
+  activityUpdatedAt: number
   lastRefreshed: Date | null
   fetchTimeMs: number | null
   activityData: DashboardActivity | undefined
@@ -28,17 +31,15 @@ export function useDashboardDataViewModel({ pollingInterval, isViewer }: {
   pollingInterval: number
   isViewer: boolean
 }): DashboardDataViewModel {
-  const [lastRefreshed, setLastRefreshed] = useState<Date | null>(null)
   const [fetchTimeMs, setFetchTimeMs] = useState<number | null>(null)
   const fetchWithTiming = useCallback(async () => {
     const started = performance.now()
     const result = await dashboardApi.getOverview()
     setFetchTimeMs(Math.round(performance.now() - started))
-    setLastRefreshed(new Date())
     return result
   }, [])
 
-  const { data, isLoading, error, refetch } = useQuery({
+  const { data, isLoading, error, refetch, dataUpdatedAt } = useQuery({
     queryKey: queryKeys.dashboardOverview(),
     queryFn: fetchWithTiming,
     refetchInterval: pollingInterval,
@@ -47,7 +48,7 @@ export function useDashboardDataViewModel({ pollingInterval, isViewer }: {
 
   // The lightweight ring must advance during idle periods and without a socket.
   // Viewers share the overview's read access; management queries stay restricted.
-  const { data: activityData, error: activityError } = useQuery({
+  const { data: activityData, error: activityError, refetch: retryActivity, dataUpdatedAt: activityUpdatedAt } = useQuery({
     queryKey: queryKeys.dashboardActivity(),
     queryFn: () => dashboardApi.getActivity(),
     refetchInterval: 1000,
@@ -81,7 +82,7 @@ export function useDashboardDataViewModel({ pollingInterval, isViewer }: {
   })
   useInvalidateOn(['endpoints'], queryKeys.requestResponses())
 
-  const { data: endpointsData, isLoading: isLoadingEndpoints } = useQuery({
+  const { data: endpointsData, isLoading: isLoadingEndpoints, isSuccess: endpointsKnown } = useQuery({
     queryKey: queryKeys.dashboardEndpoints(),
     queryFn: () => dashboardApi.getEndpoints(),
     refetchInterval: pollingInterval,
@@ -91,7 +92,8 @@ export function useDashboardDataViewModel({ pollingInterval, isViewer }: {
 
   return {
     data, isLoading, error, refetch, systemInfo, requestResponsesData,
-    isLoadingHistory, endpointsData, isLoadingEndpoints, lastRefreshed, fetchTimeMs,
-    activityData, activityError, todayRequests,
+    isLoadingHistory, endpointsData, isLoadingEndpoints, fetchTimeMs,
+    lastRefreshed: dataUpdatedAt ? new Date(dataUpdatedAt) : null,
+    activityData, activityError, todayRequests, endpointsKnown, retryActivity, activityUpdatedAt,
   }
 }

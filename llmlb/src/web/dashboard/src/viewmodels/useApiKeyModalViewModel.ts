@@ -1,3 +1,4 @@
+import { useCredentialCopy } from './useCredentialCopy'
 import { queryKeys } from '@/lib/queryKeys'
 import { useState, useRef, type RefObject } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -41,6 +42,7 @@ export interface ApiKeyModalViewModel {
   createdKey: string | null
   showKey: string | null
   copiedId: string | null
+  createTriggerRef: RefObject<HTMLButtonElement | null>
   createdKeyCodeRef: RefObject<HTMLElement | null>
   apiKeys: ApiKeyRow[] | undefined
   isLoading: boolean
@@ -91,6 +93,7 @@ export function useApiKeyModalViewModel({ open, onOpenChange }: ApiKeyModalOptio
   const [createdKey, setCreatedKey] = useState<string | null>(null)
   const [showKey, setShowKey] = useState<string | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
+  const createTriggerRef = useRef<HTMLButtonElement>(null)
   const createdKeyCodeRef = useRef<HTMLElement | null>(null)
 
   // Fetch API keys
@@ -121,6 +124,22 @@ export function useApiKeyModalViewModel({ open, onOpenChange }: ApiKeyModalOptio
     setNewKeyExpires('')
     setSelectedPermissions(VIEWER_FIXED_PERMISSIONS)
   }
+
+  // Clear displayed credentials on departure, but keep results that arrive later.
+  const [wasOpen, setWasOpen] = useState(open)
+  if (wasOpen !== open) {
+    setWasOpen(open)
+    if (!open) {
+      setCreatedKey(null)
+      setShowKey(null)
+      setCopiedId(null)
+      setCreateOpen(false)
+      setDeleteKey(null)
+      resetCreateForm()
+    }
+  }
+
+  const beginCopy = useCredentialCopy(open ? createdKey : null)
 
   const handleMainOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) {
@@ -217,11 +236,13 @@ export function useApiKeyModalViewModel({ open, onOpenChange }: ApiKeyModalOptio
   })
 
   const handleCopy = async (text: string, id: string) => {
+    const signal = beginCopy()
     try {
-      const { method } = await copyToClipboard(text)
+      const { method } = await copyToClipboard(text, signal)
+      if (signal.aborted) return
       if (method !== 'manual') {
         setCopiedId(id)
-        setTimeout(() => setCopiedId(null), 2000)
+        setTimeout(() => { if (!signal.aborted) setCopiedId(null) }, 2000)
         toast({ title: 'Copied full API key' })
         return
       }
@@ -229,7 +250,7 @@ export function useApiKeyModalViewModel({ open, onOpenChange }: ApiKeyModalOptio
       setCopiedId(null)
       if (id === 'created') {
         setShowKey('created')
-        window.setTimeout(() => selectCreatedKeyForManualCopy(text), 0)
+        window.setTimeout(() => { if (!signal.aborted) selectCreatedKeyForManualCopy(text) }, 0)
       } else {
         selectTextForManualCopy(text)
       }
@@ -238,6 +259,7 @@ export function useApiKeyModalViewModel({ open, onOpenChange }: ApiKeyModalOptio
         description: 'Press Ctrl+C to copy the selected value.',
       })
     } catch {
+      if (signal.aborted) return
       toast({ title: 'Failed to copy', variant: 'destructive' })
     }
   }
@@ -280,7 +302,7 @@ export function useApiKeyModalViewModel({ open, onOpenChange }: ApiKeyModalOptio
     isAdmin, createOpen, deleteKey, setDeleteKey, newKeyName, setNewKeyName,
     newKeyExpires, setNewKeyExpires, selectedPermissions,
     permissionOptions: ADMIN_PERMISSION_OPTIONS,
-    createdKey, showKey, copiedId, createdKeyCodeRef,
+    createdKey, showKey, copiedId, createTriggerRef, createdKeyCodeRef,
     isLoading, isCreating: createMutation.isPending, isDeleting: deleteMutation.isPending,
     canCreate: !!newKeyName && !createMutation.isPending && (!isAdmin || selectedPermissions.length > 0),
     apiKeys: apiKeys?.map((key) => ({ ...key,

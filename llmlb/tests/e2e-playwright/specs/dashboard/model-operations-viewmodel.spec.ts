@@ -150,8 +150,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
         body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png',
       })
 
-      await page.getByRole('tab', { name: 'Models', exact: true }).click()
-      const table = page.getByRole('tabpanel', { name: 'Models', exact: true }).getByRole('table')
+      await page.getByRole('link', { name: 'Models', exact: true }).click()
+      const table = page.getByRole('main', { name: 'Models', exact: true }).getByRole('table')
       const modelRow = (id: string) => table.getByRole('row').filter({
         has: page.locator(`[data-model-id="${id}"]`),
       })

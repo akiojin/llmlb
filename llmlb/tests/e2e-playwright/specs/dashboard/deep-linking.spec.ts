@@ -23,10 +23,8 @@ test.describe('Deep Linking @dashboard @navigation', () => {
     await page.waitForLoadState('load');
     await page.waitForTimeout(500);
 
-    await expect(page).toHaveURL(/#audit-log/);
-    // AuditLog page has a "Dashboard" back button with ChevronLeft icon
-    const dashboardButton = page.getByRole('button', { name: /dashboard/i }).first();
-    await expect(dashboardButton).toBeVisible({ timeout: 10000 });
+    await expect(page).toHaveURL(/#audit$/);
+    await expect(page.getByRole('main', { name: 'Audit log' })).toBeVisible();
   });
 
   test('DL-03: Direct access to /#playground/:id when authenticated', async ({ page, endpoint }) => {

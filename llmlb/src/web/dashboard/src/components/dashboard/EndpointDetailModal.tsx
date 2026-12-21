@@ -6,7 +6,6 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   Dialog,
   DialogContent,
@@ -115,20 +114,17 @@ function EndpointDetailModalContent({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl">
+      <DialogContent className="endpoint-drawer max-w-2xl translate-x-0 translate-y-0">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Server className="h-5 w-5" />
             {endpoint.name}
           </DialogTitle>
           <DialogDescription>{endpoint.base_url}</DialogDescription>
-        </DialogHeader>
 
-        <ScrollArea className="max-h-[calc(100vh-12rem)]">
-        <div className="space-y-6 py-4">
           {/* Status Section */}
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-4">
               <Badge variant={getStatusBadgeVariant(endpoint.status)}>
                 {statusLabel}
               </Badge>
@@ -164,6 +160,10 @@ function EndpointDetailModalContent({
             </div>
           </div>
 
+        </DialogHeader>
+
+        <div className="min-h-0 min-w-0 overflow-y-auto pr-2">
+        <div className="space-y-6 pb-4">
           <Separator />
 
           {/* SPEC-8c32349f: Request Statistics Cards */}
@@ -359,7 +359,7 @@ function EndpointDetailModalContent({
             </div>
           </div>
         </div>
-        </ScrollArea>
+        </div>
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>

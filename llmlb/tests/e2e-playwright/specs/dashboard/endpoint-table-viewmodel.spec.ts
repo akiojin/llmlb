@@ -56,7 +56,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await ensureDashboardLogin(page)
       if (colorScheme === 'dark') await expect(page.locator('html')).toHaveClass(/\bdark\b/)
       else await expect(page.locator('html')).not.toHaveClass(/\bdark\b/)
-      const panel = page.getByRole('tabpanel', { name: 'Endpoints', exact: true })
+      await page.getByRole('link', { name: 'Endpoints', exact: true }).click()
+      const panel = page.getByRole('main', { name: 'Endpoints', exact: true })
       const table = panel.getByRole('table')
       const rowFor = (name: string) => table.getByRole('row').filter({
         has: page.getByRole('cell', { name, exact: true }),
@@ -125,7 +126,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
       }
 
       await ensureDashboardLogin(page)
-      const panel = page.getByRole('tabpanel', { name: 'Endpoints', exact: true })
+      await page.getByRole('link', { name: 'Endpoints', exact: true }).click()
+      const panel = page.getByRole('main', { name: 'Endpoints', exact: true })
       const table = panel.getByRole('table')
       const names = table.locator('tbody tr td:first-child')
       if (colorScheme === 'dark') await expect(page.locator('html')).toHaveClass(/\bdark\b/)
@@ -233,7 +235,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await page.clock.install()
       await ensureDashboardLogin(page)
       await expect.poll(() => Boolean(dashboardSocket)).toBe(true)
-      const panel = page.getByRole('tabpanel', { name: 'Endpoints', exact: true })
+      await page.getByRole('link', { name: 'Endpoints', exact: true }).click()
+      const panel = page.getByRole('main', { name: 'Endpoints', exact: true })
       const table = panel.getByRole('table')
       const rowFor = (name: string) => table.getByRole('row').filter({
         has: page.getByRole('cell', { name, exact: true }),

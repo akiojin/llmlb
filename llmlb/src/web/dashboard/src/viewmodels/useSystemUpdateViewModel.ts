@@ -91,7 +91,7 @@ function countdownFor(state: Countdown | null, timeoutAt: string | null): string
 }
 
 /** Update presentation, commands and timers; system changes are pulled by the data ViewModel's subscription. */
-export function useSystemUpdateViewModel(systemInfo: SystemInfo | undefined, isAdmin: boolean): SystemUpdateViewModel {
+export function useSystemUpdateViewModel(systemInfo: SystemInfo | undefined, isAdmin: boolean, activeTab: string): SystemUpdateViewModel {
   const queryClient = useQueryClient()
   const [isApplyingUpdate, setIsApplyingUpdate] = useState(false)
   const [isApplyingForceUpdate, setIsApplyingForceUpdate] = useState(false)
@@ -101,10 +101,18 @@ export function useSystemUpdateViewModel(systemInfo: SystemInfo | undefined, isA
   const [isRollbackDialogOpen, setIsRollbackDialogOpen] = useState(false)
   const [isRollingBack, setIsRollingBack] = useState(false)
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
+  const [previousTab, setPreviousTab] = useState(activeTab)
+  if (previousTab !== activeTab) {
+    setPreviousTab(activeTab)
+    setIsSettingsOpen(false)
+    setIsForceUpdateDialogOpen(false)
+    setIsRollbackDialogOpen(false)
+  }
+
   const { data: historyData, isLoading: isLoadingUpdateHistory, error: historyError } = useQuery({
     queryKey: queryKeys.systemUpdateHistory(),
     queryFn: systemApi.getUpdateHistory,
-    enabled: isAdmin && isSettingsOpen,
+    enabled: isAdmin && (isSettingsOpen || activeTab === 'settings'),
   })
   const updateHistoryError = historyError instanceof Error ? historyError.message : null
   const [scheduleMode, setScheduleMode] = useState<ScheduleMode>('immediate')

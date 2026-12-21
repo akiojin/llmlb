@@ -224,7 +224,7 @@ export function cleanupManualCopyBuffer() {
   }
 }
 
-export async function copyToClipboard(text: string): Promise<ClipboardCopyResult> {
+export async function copyToClipboard(text: string, signal?: AbortSignal): Promise<ClipboardCopyResult> {
   if (typeof text !== 'string' || text.length === 0) {
     throw new Error('Clipboard value is empty')
   }
@@ -244,6 +244,8 @@ export async function copyToClipboard(text: string): Promise<ClipboardCopyResult
     }
   }
 
+  // The original surface may have closed while the browser requested permission.
+  signal?.throwIfAborted()
   if (attemptExecCommandCopy(text)) {
     return { method: 'exec-command' }
   }

@@ -17,7 +17,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(page.locator('#theme-toggle')).toBeVisible()
       await expect(page.locator('html')).toHaveClass(colorScheme === 'dark' ? /\bdark\b/ : /^(?!.*\bdark\b)/)
       await new DashboardPage(page).openManageUsersModal()
-      const userModal = page.getByRole('dialog', { name: 'User Management', exact: true })
+      const userModal = page.getByRole('main', { name: 'Users', exact: true })
       const adminRow = userModal.getByRole('row').filter({ has: page.getByRole('cell', { name: 'admin', exact: true }) })
       await expect(adminRow.getByRole('button', { name: 'Delete admin', exact: true })).toBeDisabled()
       await adminRow.getByRole('button', { name: 'Edit admin', exact: true }).click()

@@ -94,8 +94,8 @@
 | `SPEC-UI-001` | [`SPEC-5165f92f`](SPEC-5165f92f/spec.md) | 管理画面の情報設計と権限別の表示（M1） | 5・草案 | SPEC-TEN-001、SPEC-TEN-002 | [Dashboard](SPEC-6d1e2454/spec.md)、[Playground](SPEC-f9a001de/spec.md)、[監査](SPEC-f8f85227/spec.md)、[認証](SPEC-30cb8020/spec.md)（対応表で共通）。[画面と入口の対応](#画面と入口の対応)の全入口が移行の対象 |
 | `SPEC-UI-002` | [`SPEC-e85ab89a`](SPEC-e85ab89a/spec.md) | 運用画面（M1〜M3） | 6・草案 | SPEC-UI-001、SPEC-TEN-002、SPEC-ALC-001・002・007、#1005 | [Dashboard](SPEC-6d1e2454/spec.md)の監視画面、[Playground](SPEC-f9a001de/spec.md)（対応表で共通） |
 | `SPEC-UI-003` | [`SPEC-b0453ec1`](SPEC-b0453ec1/spec.md) | テナント管理・設定・監査画面（M1〜M2） | 6・草案 | SPEC-UI-001、SPEC-UI-002、SPEC-TEN-001、SPEC-TEN-002、SPEC-ALC-002、#913、#947、#1005 | [認証](SPEC-30cb8020/spec.md)のユーザー・キー管理、[監査](SPEC-f8f85227/spec.md)、[Dashboard](SPEC-6d1e2454/spec.md)の設定（対応表で共通） |
-| `SPEC-SEC-002` | [`SPEC-78a7e115`](SPEC-78a7e115/spec.md) | 入口・接続元・管理面の分離（M4） | 4・草案 | SPEC-TEN-001、SPEC-TEN-002、SPEC-DATA-001、SPEC-AUD-001、O-08 | [配分](SPEC-93f145d3/spec.md)の待受、[推論](SPEC-0287c2d1/spec.md) FR-002・NFR-001、[監査](SPEC-f8f85227/spec.md)の送信元、[認証](SPEC-30cb8020/spec.md) FR-010。現行は平文の単一待受で管理と推論を同居させ、転送ヘッダーを優先する |
-| `SPEC-DATA-001` | [`SPEC-de1fe3e3`](SPEC-de1fe3e3/spec.md) | 推論本文の保存方針と外部転送の制御（M0） | 4・草案 | SPEC-SEC-002、SPEC-TEN-002、SPEC-AUD-001、O-08、O-11、O-13、O-17、O-21、Q-13 | [推論](SPEC-0287c2d1/spec.md) FR-003・FR-007・FR-010・AC-003、[Dashboard](SPEC-6d1e2454/spec.md) FR-017・AC-013、[Playground](SPEC-f9a001de/spec.md) FR-007・AC-006。現行は組織ごとのクラウド転送の許可がなく、Viewer がAPIから本文を取得できる |
+| `SPEC-SEC-002` | [`SPEC-78a7e115`](SPEC-78a7e115/spec.md) | 入口・接続元・管理面の分離（M4） | 5・草案 | SPEC-TEN-001、SPEC-TEN-002、SPEC-DATA-001、SPEC-AUD-001、O-08 | [配分](SPEC-93f145d3/spec.md)の待受、[推論](SPEC-0287c2d1/spec.md) FR-002・NFR-001、[監査](SPEC-f8f85227/spec.md)の送信元、[認証](SPEC-30cb8020/spec.md) FR-010。現行は平文の単一待受で管理と推論を同居させ、転送ヘッダーを優先する |
+| `SPEC-DATA-001` | [`SPEC-de1fe3e3`](SPEC-de1fe3e3/spec.md) | 推論本文の保存方針と外部転送の制御（M0） | 5・草案 | SPEC-SEC-002、SPEC-TEN-002、SPEC-AUD-001、O-08、O-11、O-13、O-17、O-21、Q-13 | [推論](SPEC-0287c2d1/spec.md) FR-003・FR-007・FR-010・AC-003、[Dashboard](SPEC-6d1e2454/spec.md) FR-017・AC-013、[Playground](SPEC-f9a001de/spec.md) FR-007・AC-006。現行は組織ごとのクラウド転送の許可がなく、Viewer がAPIから本文を取得できる |
 
 本文の配置先は上表のリンク先。[コード → SPEC 対応表](#spec-map)の「仕様」欄に、各本文の「コード対応（対応表への登録）」の行どおりに仕様IDを登録した（TEN-001 18行、TEN-002 10行、ALC-001 3行、ALC-002 5行、ALC-007 3行、UI-001 3行、UI-002 3行、UI-003 7行。重なりを含む）。現行IDも残した。新規の実装パスは作成時に登録する。
 
@@ -338,7 +338,7 @@ node scripts/checks/check-spec-map.mjs llmlb/src/web/dashboard/src/pages
 | `llmlb/src/api` | `catalog.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。モデル追加時の検索。キャッシュ制御は未記載 |
 | `llmlb/src/api` | `cloud_models.rs`、`cloud_proxy.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-de1fe3e3](SPEC-de1fe3e3/spec.md) | 一部。クラウドモデルの列挙と転送。プロバイダー別の詳細は未記載。組織別の転送許可（DATA-001） |
 | `llmlb/src/api` | `dashboard.rs`、`dashboard_ws.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。監視データと更新。イベント契約全般は未記載 |
-| `llmlb/src/api` | `endpoints.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md)、[SPEC-f9a001de](SPEC-f9a001de/spec.md) | 一部。接続先の管理・直接指定 |
+| `llmlb/src/api` | `endpoints.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md)、[SPEC-f9a001de](SPEC-f9a001de/spec.md)、[SPEC-de1fe3e3](SPEC-de1fe3e3/spec.md) | 一部。接続先の管理・直接指定。外部の URL を持つ登録先の扱い（DATA-001） |
 | `llmlb/src/api` | `error.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-30cb8020](SPEC-30cb8020/spec.md) | 関連。APIエラーの応答 |
 | `llmlb/src/api` | `health.rs` | 未仕様 | 廃止コメントのみ。削除候補。api/mod.rsのモジュール宣言と一緒に判断 |
 | `llmlb/src/api` | `logs.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。SystemのLBログ。上流ログの取得は未記載 |

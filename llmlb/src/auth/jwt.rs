@@ -38,12 +38,9 @@ pub fn create_jwt(
         password_changed_at,
     };
 
-    encode(
-        &Header::default(),
-        &claims,
-        &EncodingKey::from_secret(secret.as_bytes()),
-    )
-    .map_err(|e| LbError::Jwt(format!("Failed to create JWT: {}", e)))
+    EncodingKey::from_secret(secret.as_bytes())
+        .and_then(|key| encode(&Header::default(), &claims, &key))
+        .map_err(|e| LbError::Jwt(format!("Failed to create JWT: {}", e)))
 }
 
 /// JWTトークンを検証
@@ -56,13 +53,10 @@ pub fn create_jwt(
 /// * `Ok(Claims)` - 検証済みクレーム
 /// * `Err(LbError)` - 検証失敗（無効なトークン、期限切れなど）
 pub fn verify_jwt(token: &str, secret: &str) -> Result<Claims, LbError> {
-    decode::<Claims>(
-        token,
-        &DecodingKey::from_secret(secret.as_bytes()),
-        &Validation::default(),
-    )
-    .map(|data| data.claims)
-    .map_err(|e| LbError::Jwt(format!("Failed to verify JWT: {}", e)))
+    DecodingKey::from_secret(secret.as_bytes())
+        .and_then(|key| decode::<Claims>(token, &key, &Validation::default()))
+        .map(|data| data.claims)
+        .map_err(|e| LbError::Jwt(format!("Failed to verify JWT: {}", e)))
 }
 
 #[cfg(test)]
@@ -88,9 +82,11 @@ mod tests {
     }
 
     #[test]
-    fn create_jwt_empty_secret() {
+    fn jwt_rejects_empty_secret() {
         let result = create_jwt("user", UserRole::Admin, "", false, 0);
-        assert!(result.is_ok());
+        assert!(matches!(result, Err(LbError::Jwt(_))));
+        let token = create_jwt("user", UserRole::Admin, TEST_SECRET, false, 0).unwrap();
+        assert!(matches!(verify_jwt(&token, ""), Err(LbError::Jwt(_))));
     }
 
     #[test]

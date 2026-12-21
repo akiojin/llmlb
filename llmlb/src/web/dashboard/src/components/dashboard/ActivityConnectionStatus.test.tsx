@@ -11,7 +11,7 @@ describe('activity connection status', () => {
 
   it('shows the one-second fallback and keeps stale updates explicit', () => {
     const { rerender } = render(<ActivityConnectionStatus status="polling" />)
-    expect(screen.getByRole('status')).toHaveTextContent('Polling · 1s · WebSocket 未接続')
+    expect(screen.getByRole('status')).toHaveTextContent('Polling · 1s · WebSocket offline')
     expect(screen.getByTestId('activity-connection-dot')).not.toHaveClass('motion-safe:animate-pulse')
     rerender(<ActivityConnectionStatus status="polling" isStale />)
     expect(screen.getByRole('status')).toHaveTextContent('Update delayed')
@@ -21,6 +21,6 @@ describe('activity connection status', () => {
     render(<ActivityConnectionStatus status="live" isStale />)
     expect(screen.getByRole('status')).toHaveTextContent('Live · WebSocket')
     expect(screen.getByRole('status')).toHaveTextContent('Update delayed')
-    expect(screen.getByRole('status')).not.toHaveTextContent('WebSocket 未接続')
+    expect(screen.getByRole('status')).not.toHaveTextContent('WebSocket offline')
   })
 })

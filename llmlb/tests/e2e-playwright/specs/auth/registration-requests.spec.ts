@@ -5,6 +5,15 @@ import {
 import { LoginPage } from '../../pages/auth.page'
 import { DashboardPage } from '../../pages/dashboard.page'
 
+async function expectNoInvitationCodes(page: Page) {
+  await page.getByRole('button', { name: 'User menu', exact: true }).click()
+  const menu = page.getByRole('menu')
+  await expect(menu).toBeVisible()
+  await expect(menu.getByRole('menuitem', { name: 'Invitation Codes', exact: true })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(menu).toBeHidden()
+}
+
 async function login(page: Page, username: string, password: string) {
   const loginPage = new LoginPage(page)
   await loginPage.goto()
@@ -43,7 +52,7 @@ async function approve(page: Page, pending: PendingRegistration, role: 'admin' |
 }
 
 async function editRole(page: Page, username: string, role: 'admin' | 'viewer') {
-  const userModal = page.getByRole('dialog', { name: 'User Management', exact: true })
+  const userModal = page.getByRole('main', { name: 'Users', exact: true })
   const userRow = userModal.getByRole('row').filter({ has: page.getByRole('cell', { name: username, exact: true }) })
   await userRow.getByRole('button', { name: `Edit ${username}`, exact: true }).click()
   const edit = page.getByRole('dialog', { name: 'Edit User', exact: true })
@@ -66,10 +75,8 @@ async function expectLoggedInRole(page: Page, api: RegistrationApi, username: st
   expect(me.status()).toBe(200)
   expect(await me.json()).toMatchObject({ username, role, must_change_password: false })
   expect((await api.users()).find((user) => user.username === username)?.role).toBe(role)
-  await page.getByRole('button', { name: 'User menu', exact: true }).click()
-  await expect(page.getByRole('menuitem').filter({ hasText: 'Manage Users' })).toHaveCount(role === 'admin' ? 1 : 0)
-  await expect(page.getByRole('menuitem', { name: 'Invitation Codes', exact: true })).toHaveCount(0)
-  await page.keyboard.press('Escape')
+  await expect(page.getByRole('link', { name: 'Users', exact: true })).toHaveCount(role === 'admin' ? 1 : 0)
+  await expectNoInvitationCodes(page)
 }
 
 for (const colorScheme of ['light', 'dark'] as const) {
@@ -80,10 +87,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
       test.setTimeout(150000)
       await login(page, 'admin', 'test')
       await expect(page.locator('html')).toHaveClass(colorScheme === 'dark' ? /\bdark\b/ : /^(?!.*\bdark\b)/)
-      await page.getByRole('button', { name: 'User menu', exact: true }).click()
-      await expect(page.getByRole('menuitem', { name: 'Invitation Codes', exact: true })).toHaveCount(0)
-      await page.keyboard.press('Escape')
-      const userModal = page.getByRole('dialog', { name: 'User Management', exact: true })
+      await expectNoInvitationCodes(page)
+      const userModal = page.getByRole('main', { name: 'Users', exact: true })
 
       const viewerName = registrationApi.username('viewer')
       const adminName = registrationApi.username('admin')
@@ -94,12 +99,11 @@ for (const colorScheme of ['light', 'dark'] as const) {
       for (const username of [viewerName, adminName, rejectedName]) await registrationApi.expectCannotLogin(username)
       await page.reload()
       await expect(page.locator('#theme-toggle')).toBeVisible()
-      await page.getByRole('button', { name: 'User menu', exact: true }).click()
       await expect.poll(async () => {
         const displayed = await page.getByTestId('pending-registration-count').textContent()
         return Number(displayed) === (await registrationApi.pending()).length
       }, { timeout: 15000, message: 'pending badge must match the real request count' }).toBe(true)
-      await page.getByRole('menuitem').filter({ hasText: 'Manage Users' }).click()
+      await page.getByRole('link', { name: 'Users', exact: true }).click()
       await expect(userModal.getByRole('region', { name: 'Pending registrations', exact: true })).toBeVisible()
       for (const pending of [viewer, admin, rejected]) {
         await expect(page.getByTestId(`registration-request-${pending.id}`)).toContainText(pending.username)
@@ -134,7 +138,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await testInfo.attach(`approved-user-roles-${colorScheme}`, {
         body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png',
       })
-      await userModal.getByRole('button', { name: 'Close', exact: true }).click()
+      await page.getByRole('link', { name: 'Overview', exact: true }).click()
       await expectLoggedInRole(page, registrationApi, viewerName, 'viewer')
       await expectLoggedInRole(page, registrationApi, adminName, 'admin')
       const oldEndpoint = await registrationApi.request.get('/api/invitations', { headers: registrationApi.headers })

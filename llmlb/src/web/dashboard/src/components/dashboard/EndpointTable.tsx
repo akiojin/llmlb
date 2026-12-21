@@ -200,6 +200,7 @@ export function EndpointTable({ endpoints, isLoading, activityByEndpoint, isActi
               <SelectContent>
                 <SelectItem value="all">All Status</SelectItem>
                 <SelectItem value="online">Online</SelectItem>
+                <SelectItem value="attention">Needs attention</SelectItem>
                 <SelectItem value="pending">Pending</SelectItem>
                 <SelectItem value="offline">Offline</SelectItem>
                 <SelectItem value="error">Error</SelectItem>
@@ -232,12 +233,15 @@ export function EndpointTable({ endpoints, isLoading, activityByEndpoint, isActi
                 <SelectItem value="unknown">Unknown</SelectItem>
               </SelectContent>
             </Select>
+            {(search || statusFilter !== 'all' || typeFilter !== 'all') && (
+              <Button variant="ghost" size="sm" onClick={() => { setSearch(''); setStatusFilter('all'); setTypeFilter('all') }}>Clear filters</Button>
+            )}
           </div>
 
           <div aria-label="Activity legend" className="mb-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[11px] text-muted-foreground">
-            <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-3 rounded-full bg-accent-foreground" aria-hidden="true" />処理中</span>
-            <span className="inline-flex items-center gap-1.5"><span className="activity-queue-stripes h-1.5 w-3 rounded-full bg-warning" aria-hidden="true" />待ち</span>
-            <span>小グラフ: 直近60秒の req/s</span>
+            <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-3 rounded-full bg-accent-foreground" aria-hidden="true" />Busy</span>
+            <span className="inline-flex items-center gap-1.5"><span className="activity-queue-stripes h-1.5 w-3 rounded-full bg-warning" aria-hidden="true" />queued</span>
+            <span>Sparkline: requests per second over the last minute</span>
           </div>
 
           {/* Table */}
@@ -295,12 +299,12 @@ export function EndpointTable({ endpoints, isLoading, activityByEndpoint, isActi
                       <EmptyState
                         icon={<Server className="h-10 w-10" />}
                         title={
-                          search || statusFilter !== 'all'
+                          search || statusFilter !== 'all' || typeFilter !== 'all'
                             ? 'No endpoints match the filter criteria'
                             : 'No endpoints registered'
                         }
                         description={
-                          search || statusFilter !== 'all'
+                          search || statusFilter !== 'all' || typeFilter !== 'all'
                             ? undefined
                             : 'Add an endpoint to start routing inference requests.'
                         }

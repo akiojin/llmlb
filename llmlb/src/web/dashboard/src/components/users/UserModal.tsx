@@ -1,3 +1,4 @@
+import { ManagementSurface } from '@/components/ui/management-surface'
 import { useUserModalViewModel } from '@/viewmodels/useUserModalViewModel'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -81,11 +82,12 @@ function NotificationEmailField({ id, value, onChange }: NotificationEmailFieldP
 }
 
 interface UserModalProps {
+  inline?: boolean
   open: boolean
   onOpenChange: (open: boolean) => void
 }
 
-export function UserModal({ open, onOpenChange }: UserModalProps) {
+export function UserModal({ open, onOpenChange, inline }: UserModalProps) {
   const {
     registrations, canDemoteEditUser, isAdmin,
     createOpen, editUser, deleteUser, setDeleteUser, generatedPassword, copied,
@@ -97,7 +99,7 @@ export function UserModal({ open, onOpenChange }: UserModalProps) {
     handleCopyPassword, handleClosePassword, handlePasswordOpenChange, handleRefresh, handleDelete,
   } = useUserModalViewModel({ open, onOpenChange })
 
-  if (!isAdmin) return null
+  if (!isAdmin || (inline && !open)) return null
 
   const getRoleBadge = (role: string) => {
     if (role === 'admin') {
@@ -118,17 +120,9 @@ export function UserModal({ open, onOpenChange }: UserModalProps) {
 
   return (
     <>
-      <Dialog open={open} onOpenChange={handleMainOpenChange}>
-        <DialogContent className="max-w-3xl max-h-[80vh] overflow-hidden">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Users className="h-5 w-5" />
-              User Management
-            </DialogTitle>
-            <DialogDescription>
-              Manage dashboard users and their permissions.
-            </DialogDescription>
-          </DialogHeader>
+      <ManagementSurface inline={inline} open={open} onOpenChange={handleMainOpenChange}
+        title={<> <Users className="h-5 w-5" /> User Management </>}
+        description="Manage dashboard users and their permissions.">
 
           <div className="min-h-0 min-w-0 max-h-[60vh] space-y-4 overflow-y-auto py-4">
             {/* Actions */}
@@ -254,8 +248,7 @@ export function UserModal({ open, onOpenChange }: UserModalProps) {
               )}
             </ScrollArea>
           </div>
-        </DialogContent>
-      </Dialog>
+      </ManagementSurface>
 
       <Dialog open={!!registrations.approveRequest} onOpenChange={(nextOpen) => { if (!nextOpen) registrations.handleCloseApprove() }}>
         <DialogContent>
@@ -377,6 +370,7 @@ export function UserModal({ open, onOpenChange }: UserModalProps) {
               <Button
                 variant="outline"
                 size="icon"
+                aria-label="Copy initial password"
                 onClick={handleCopyPassword}
               >
                 {copied ? (

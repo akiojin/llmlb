@@ -32,12 +32,10 @@ test.describe('Dashboard Header Controls @dashboard', () => {
     await expect(page.locator('#lb-playground-sidebar')).toBeVisible({ timeout: 10000 });
   });
 
-  test('H-03: API Keys button opens API Keys modal', async ({ page }) => {
-    // Click the API Keys button
+  test('H-03: API Keys has one navigation entry and opens inline', async ({ page }) => {
+    await expect(page.locator('header #api-keys-button')).toHaveCount(0);
     await dashboard.apiKeysButton.click();
-    // Wait for the modal to appear - use role selector as Dialog uses Radix UI
-    const modal = page.locator('[role="dialog"]:has-text("API Keys")');
-    await expect(modal).toBeVisible({ timeout: 5000 });
+    await expect(page.getByRole('main', { name: 'API Keys' })).toBeVisible();
   });
 
   test('H-04: Refresh button updates data', async ({ page }) => {

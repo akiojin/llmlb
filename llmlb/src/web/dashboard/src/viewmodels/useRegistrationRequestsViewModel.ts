@@ -58,6 +58,12 @@ export function useRegistrationRequestsViewModel(open: boolean): RegistrationReq
   const [rejectRequest, setRejectRequest] = useState<RegistrationRequest | null>(null)
   const [approvalRole, setApprovalRole] = useState<'admin' | 'viewer'>('viewer')
 
+  if (!open && (approveRequest || rejectRequest)) {
+    setApproveRequest(null)
+    setRejectRequest(null)
+    setApprovalRole('viewer')
+  }
+
   const invalidateRequests = () => {
     void queryClient.invalidateQueries({ queryKey: queryKeys.registrationRequests() })
   }

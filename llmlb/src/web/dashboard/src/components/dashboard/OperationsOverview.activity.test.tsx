@@ -38,11 +38,11 @@ describe('operations request activity (Issue #937)', () => {
     expect(tiles).toHaveClass('grid-cols-3')
     expect(tiles.children).toHaveLength(6)
     expect(container.querySelector('[data-stat="requests-per-second"]')).toHaveTextContent('6.0')
-    expect(screen.getByText('直近5秒平均')).toBeInTheDocument()
-    expect(screen.getByText('処理中')).toHaveClass('motion-safe:animate-pulse')
+    expect(screen.getByText('5-second average')).toBeInTheDocument()
+    expect(screen.getByText('Busy')).toHaveClass('motion-safe:animate-pulse')
     const region = screen.getByRole('region', { name: 'Request activity' })
     expect(within(region).getByTestId('activity-current-rate')).toHaveTextContent('10')
-    expect(within(region).getByText('req/s（現在）')).toBeInTheDocument()
+    expect(within(region).getByText('req/s now')).toBeInTheDocument()
     const graph = within(region).getByRole('img', { name: 'Requests per second over the last 60 seconds' })
     expect(graph.querySelector('[data-testid="activity-area"]')).toBeInTheDocument()
     expect(graph.querySelector('[data-testid="activity-latest-point"]')).toBeInTheDocument()
@@ -57,7 +57,7 @@ describe('operations request activity (Issue #937)', () => {
 
   it('shows the idle tile without a pulse when no requests are active', () => {
     render(<OperationsOverview isLoading={false} activity={{ ...activity, total: { ...activity.total, active_requests: 0, queued_requests: 0 } }} />)
-    expect(screen.getByText('アイドル')).not.toHaveClass('motion-safe:animate-pulse')
+    expect(screen.getByText('Idle', { selector: 'span.rounded-full' })).not.toHaveClass('motion-safe:animate-pulse')
   })
 
   it('uses the daily request count and leaves it unknown until daily statistics arrive', () => {
@@ -65,6 +65,6 @@ describe('operations request activity (Issue #937)', () => {
     expect(container.querySelector('[data-stat="total-requests"]')).toHaveTextContent('—')
     rerender(<OperationsOverview isLoading={false} activity={activity} todayRequests={27} />)
     expect(container.querySelector('[data-stat="total-requests"]')).toHaveTextContent('27')
-    expect(container.querySelector('[data-stat="total-requests"]')).toHaveTextContent('本日累計')
+    expect(container.querySelector('[data-stat="total-requests"]')).toHaveTextContent('Today')
   })
 })

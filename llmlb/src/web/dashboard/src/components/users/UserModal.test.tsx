@@ -219,6 +219,21 @@ describe('UserModal registration approval', () => {
 
 const pendingRequest = { id: 'request-new', username: 'new@example.com', created_at: '2026-10-01T00:00:00Z' }
 
+it.each(['Approve', 'Reject'])('clears the %s confirmation on page exit', async action => {
+  vi.mocked(registrationRequestsApi.list).mockResolvedValue([pendingRequest])
+  const user = userEvent.setup()
+  const page = (open: boolean) => <UserModal inline open={open} onOpenChange={() => {}} />
+  const { rerender } = renderWithProviders(page(true))
+  const name = action + ' ' + pendingRequest.username
+  await user.click(await screen.findByRole('button', { name }))
+  const title = action + ' registration'
+  await screen.findByText(title)
+  rerender(page(false))
+  rerender(page(true))
+  expect(screen.queryByText(title)).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name })).toBeVisible()
+})
+
 it('approves a request with a default viewer role and refreshes users and pending requests', async () => {
   vi.mocked(registrationRequestsApi.list).mockResolvedValue([pendingRequest])
   const approve = vi.spyOn(registrationRequestsApi, 'approve').mockResolvedValue({ ...bob, username: pendingRequest.username })

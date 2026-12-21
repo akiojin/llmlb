@@ -15,8 +15,8 @@ test.describe('Dashboard Endpoints Tab @dashboard', () => {
   test.beforeEach(async ({ page }) => {
     dashboard = new DashboardPage(page);
     await dashboard.goto();
-    // Navigate to Endpoints tab (the default tab)
-    await page.waitForSelector('[role="tabpanel"]', { timeout: 10000 });
+    await page.getByRole('link', { name: 'Endpoints', exact: true }).click();
+    await expect(page.getByRole('main', { name: 'Endpoints' })).toBeVisible();
   });
 
   test('E-01: Endpoints table exists', async ({ page }) => {

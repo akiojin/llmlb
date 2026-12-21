@@ -10,9 +10,14 @@ import { sortEndpoints, type EndpointSortDirection as SortDirection,
   type EndpointSortField as SortField } from '@/components/dashboard/endpointSorting'
 
 const PAGE_SIZE = 10
-type StatusFilter = 'all' | DashboardEndpoint['status']
+function hasErrors(endpoint: DashboardEndpoint) {
+  return endpoint.status === 'online' && endpoint.total_requests > 0
+    && endpoint.successful_requests / endpoint.total_requests < 0.95
+}
+
+type StatusFilter = 'all' | 'attention' | DashboardEndpoint['status']
 const STATUS_FILTER_VALUES = [
-  'all', 'online', 'pending', 'offline', 'error',
+  'all', 'attention', 'online', 'pending', 'offline', 'error',
 ] as const satisfies readonly StatusFilter[]
 const TYPE_FILTER_VALUES = [
   'all', 'xllm', 'ollama', 'vllm', 'sglang', 'lmdeploy', 'xinference', 'lemonade',
@@ -136,13 +141,11 @@ export function useEndpointTableViewModel(endpoints: DashboardEndpoint[]): Endpo
   const refreshEndpoints = (id: string) =>
     invalidateDashboardSubscriptions(queryClient, { changed: 'endpoints', id })
   const [search, setSearch] = useState('')
-  const [statusFilter, setStatusFilter] = useState<
-    'all' | 'online' | 'pending' | 'offline' | 'error'
-  >('all')
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const [typeFilter, setTypeFilter] = useState<'all' | EndpointType>('all')
   const [sortField, setSortField] = useState<SortField>('status')
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc')
-  const [currentPage, setCurrentPage] = useState(1)
+  const [requestedPage, setCurrentPage] = useState(1)
   const [selectedEndpoint, setSelectedEndpoint] = useState<DashboardEndpoint | null>(null)
   const [deletingEndpoint, setDeletingEndpoint] = useState<DashboardEndpoint | null>(null)
   const [isDeleting, setIsDeleting] = useState(false)
@@ -225,6 +228,7 @@ export function useEndpointTableViewModel(endpoints: DashboardEndpoint[]): Endpo
         endpoint.name.toLowerCase().includes(search.toLowerCase()) ||
         endpoint.base_url.toLowerCase().includes(search.toLowerCase())
       const matchesStatus = statusFilter === 'all' || endpoint.status === statusFilter
+        || (statusFilter === 'attention' && (endpoint.status === 'error' || hasErrors(endpoint)))
       const matchesType = typeFilter === 'all' || endpoint.endpoint_type === typeFilter
       return matchesSearch && matchesStatus && matchesType
     })
@@ -238,12 +242,14 @@ export function useEndpointTableViewModel(endpoints: DashboardEndpoint[]): Endpo
     )
   }, [filteredEndpoints, sortField, sortDirection])
 
+  const totalPages = Math.ceil(sortedEndpoints.length / PAGE_SIZE)
+  const currentPage = Math.max(1, Math.min(requestedPage, totalPages))
+  if (currentPage !== requestedPage) setCurrentPage(currentPage)
+
   const paginatedEndpoints = useMemo(() => {
     const start = (currentPage - 1) * PAGE_SIZE
     return sortedEndpoints.slice(start, start + PAGE_SIZE)
   }, [sortedEndpoints, currentPage])
-
-  const totalPages = Math.ceil(sortedEndpoints.length / PAGE_SIZE)
 
   const handleSort = (field: SortField) => {
     if (sortField === field) {
@@ -259,7 +265,7 @@ export function useEndpointTableViewModel(endpoints: DashboardEndpoint[]): Endpo
       ? endpoint.failed_requests / endpoint.total_requests : 0
     return {
       ...endpoint,
-      statusLabel: getStatusLabel(endpoint.status),
+      statusLabel: hasErrors(endpoint) ? 'Online · Errors' : getStatusLabel(endpoint.status),
       typeLabel: getTypeLabel(endpoint.endpoint_type),
       errorLabel: classifyEndpointLastError(endpoint.last_error)?.label,
       errorCountLabel: `(${endpoint.error_count} errors)`,
@@ -288,8 +294,8 @@ export function useEndpointTableViewModel(endpoints: DashboardEndpoint[]): Endpo
     },
     sortField, sortDirection, handleSort, currentPage, totalPages,
     previousPage: () => setCurrentPage((page) => Math.max(1, page - 1)),
-    nextPage: () => setCurrentPage((page) => Math.min(totalPages, page + 1)),
-    paginationLabel: `Showing ${(currentPage - 1) * PAGE_SIZE + 1} - ${Math.min(currentPage * PAGE_SIZE, sortedEndpoints.length)} of ${sortedEndpoints.length}`,
+    nextPage: () => setCurrentPage((page) => Math.min(Math.max(1, totalPages), page + 1)),
+    paginationLabel: sortedEndpoints.length === 0 ? 'Showing 0 of 0' : `Showing ${(currentPage - 1) * PAGE_SIZE + 1} - ${Math.min(currentPage * PAGE_SIZE, sortedEndpoints.length)} of ${sortedEndpoints.length}`,
     filteredCount: filteredEndpoints.length, paginatedEndpoints: rows,
     selectedEndpoint, setSelectedEndpoint, deletingEndpoint, setDeletingEndpoint,
     isDeleting, isTesting, isSyncing, handleCreate, handleDelete, handleTest, handleSync,

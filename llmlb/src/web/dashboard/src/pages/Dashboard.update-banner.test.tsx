@@ -154,6 +154,27 @@ afterEach(() => {
 })
 
 describe('Dashboard update banner', () => {
+  it.each(['Settings', 'Force update now', 'Rollback to previous version'])(
+    'clears %s on page exit',
+    async name => {
+      const { user } = await renderDashboard({
+        update: name === 'Rollback to previous version' ? upToDate : available({ payload: 'ready', kind: 'portable' }),
+        system: { rollback_available: true },
+      })
+      await user.click(await screen.findByRole('button', { name }))
+      const role = name === 'Settings' ? 'dialog' : 'alertdialog'
+      await screen.findByRole(role)
+      for (const page of ['orgs', 'overview']) {
+        act(() => {
+          window.location.hash = page
+          window.dispatchEvent(new HashChangeEvent('hashchange'))
+        })
+        await screen.findByRole('main', { name: page === 'orgs' ? 'Organizations' : 'Overview', hidden: true })
+      }
+      expect(screen.queryByRole(role)).not.toBeInTheDocument()
+    },
+  )
+
   describe('status', () => {
     it('stays visible with the check button while the update status is unavailable', async () => {
       await renderDashboard({ update: 'unavailable' })

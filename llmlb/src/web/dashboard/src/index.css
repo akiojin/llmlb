@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
 
 @import "tailwindcss";
 
@@ -12,7 +12,7 @@
 @layer base {
   :root {
     /* Mission Control - Light Theme */
-    --background: 210 20% 98%;
+    --background: 75 12% 95%;
     --foreground: 220 20% 10%;
 
     --card: 0 0% 100%;
@@ -21,7 +21,7 @@
     --popover: 0 0% 100%;
     --popover-foreground: 220 20% 10%;
 
-    --primary: 172 66% 45%;
+    --primary: 171 83% 28%;
     --primary-foreground: 0 0% 100%;
 
     --secondary: 220 14% 96%;
@@ -44,12 +44,12 @@
 
     --border: 220 13% 91%;
     --input: 220 13% 91%;
-    --ring: 172 66% 45%;
+    --ring: 171 83% 28%;
 
     --radius: 0.625rem;
 
     /* Chart colors */
-    --chart-1: 172 66% 45%;
+    --chart-1: 171 83% 28%;
     --chart-2: 220 70% 50%;
     --chart-3: 280 65% 60%;
     --chart-4: 38 92% 50%;
@@ -58,22 +58,22 @@
 
   .dark {
     /* Mission Control - Dark Theme */
-    --background: 222 47% 6%;
-    --foreground: 210 20% 98%;
+    --background: 216 17% 6%;
+    --foreground: 75 12% 95%;
 
-    --card: 222 47% 9%;
-    --card-foreground: 210 20% 98%;
+    --card: 218 17% 9%;
+    --card-foreground: 75 12% 95%;
 
-    --popover: 222 47% 9%;
-    --popover-foreground: 210 20% 98%;
+    --popover: 218 17% 9%;
+    --popover-foreground: 75 12% 95%;
 
-    --primary: 172 66% 50%;
-    --primary-foreground: 222 47% 6%;
+    --primary: 170 55% 52%;
+    --primary-foreground: 216 17% 6%;
 
-    --secondary: 222 47% 14%;
-    --secondary-foreground: 210 20% 98%;
+    --secondary: 217 17% 15%;
+    --secondary-foreground: 75 12% 95%;
 
-    --muted: 222 47% 14%;
+    --muted: 217 17% 15%;
     --muted-foreground: 215 20% 65%;
 
     --accent: 172 50% 15%;
@@ -90,10 +90,10 @@
 
     --border: 222 30% 18%;
     --input: 222 30% 18%;
-    --ring: 172 66% 50%;
+    --ring: 170 55% 52%;
 
     /* Chart colors - Dark */
-    --chart-1: 172 66% 50%;
+    --chart-1: 170 55% 52%;
     --chart-2: 220 70% 60%;
     --chart-3: 280 65% 65%;
     --chart-4: 38 92% 55%;
@@ -326,5 +326,81 @@
   .animate-bounce,
   .animate-spin {
     animation: none !important;
+  }
+}
+
+/* Operations console */
+.console-layout {
+  min-height: 100dvh;
+  font-family: "IBM Plex Sans", "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.console-layout .font-mono { font-family: "IBM Plex Mono", "Cascadia Mono", monospace; }
+.console-rail {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 12px;
+  background: hsl(var(--card));
+  border-bottom: 1px solid hsl(var(--border));
+}
+.console-rail a {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.console-rail a:hover, .report-links a:hover { background: hsl(var(--muted)); }
+.console-rail [aria-current] {
+  background: hsl(var(--accent));
+  color: hsl(var(--accent-foreground));
+  box-shadow: inset 3px 0 hsl(var(--primary));
+}
+.report-links { display: flex; overflow-x: auto; border-bottom: 1px solid hsl(var(--border)); }
+.report-links a { padding: 8px 14px; color: hsl(var(--muted-foreground)); font-size: 14px; }
+.report-links [aria-current] { color: hsl(var(--accent-foreground)); border-bottom: 2px solid hsl(var(--primary)); }
+.console-overview { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.console-overview > div:first-child, .console-overview > div:nth-child(2) { display: contents; }
+.console-overview [data-stat="operational-health"] { grid-row: 1; }
+.console-overview [data-stat] { min-width: 0; overflow-wrap: anywhere; }
+@media (min-width: 768px) {
+  .console-layout { display: grid; grid-template-columns: 232px minmax(0, 1fr); }
+  .console-rail {
+    position: sticky; top: 0; height: 100dvh; overflow-y: auto;
+    padding: 16px 12px; border-right: 1px solid hsl(var(--border)); border-bottom: 0;
+  }
+}
+@media (min-width: 1200px) {
+  .console-overview { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+  .console-overview > div:first-child > div,
+  .console-overview > div:last-child,
+  .console-overview [data-stat="operational-health"] { grid-column: 1 / -1; }
+}
+@media (max-width: 640px) {
+  .console-overview [data-testid="operations-tiles"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
+
+.endpoint-drawer[role="dialog"] {
+  inset: 0 0 0 auto;
+  height: 100dvh;
+  max-height: none;
+  width: min(100vw, 44rem);
+  border-radius: 0;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  animation: none;
+}
+
+/* Keep toasts away from the drawer's action buttons. */
+@media (min-width: 1024px) {
+  body:has(.endpoint-drawer[data-state="open"]) [data-toast-viewport] {
+    right: auto;
+    left: 0;
+    max-width: min(420px, calc(100vw - 44rem));
   }
 }

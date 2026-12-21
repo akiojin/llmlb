@@ -117,7 +117,7 @@ export const DashboardSelectors = {
     apiKeyName: '#api-key-name',
     createApiKey: '#create-api-key',
     copyApiKey: '#copy-api-key',
-    userModal: '[role="dialog"]:has-text("Users")',
+    userModal: 'main[aria-label="Users"]',
     chatModal: '#chat-modal',
     chatClose: '#chat-close',
   },

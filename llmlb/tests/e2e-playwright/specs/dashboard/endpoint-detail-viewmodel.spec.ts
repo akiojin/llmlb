@@ -157,7 +157,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await page.clock.pauseAt(Date.now() + 1000)
       await ensureDashboardLogin(page)
       await expect.poll(() => Boolean(dashboardSocket)).toBe(true)
-      const panel = page.getByRole('tabpanel', { name: 'Endpoints', exact: true })
+      await page.getByRole('link', { name: 'Endpoints', exact: true }).click()
+      const panel = page.getByRole('main', { name: 'Endpoints', exact: true })
       const endpointTable = panel.getByRole('table')
       const rowFor = (name: string) => endpointTable.getByRole('row').filter({
         has: page.getByRole('cell', { name, exact: true }),

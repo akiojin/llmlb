@@ -7,10 +7,11 @@ import { TablePagination } from '@/components/ui/table-pagination'
 import { ShieldCheck, ChevronLeft } from 'lucide-react'
 
 interface AuditLogPageProps {
+  inline?: boolean
   onBack: () => void
 }
 
-export default function AuditLogPage({ onBack }: AuditLogPageProps) {
+export default function AuditLogPage({ onBack, inline }: AuditLogPageProps) {
   const viewModel = useAuditLogViewModel()
 
   if (!viewModel.canView) {
@@ -30,11 +31,12 @@ export default function AuditLogPage({ onBack }: AuditLogPageProps) {
     )
   }
 
+  const Content = inline ? 'section' : 'main'
   return (
-    <div className="min-h-screen bg-background">
+    <div className={inline ? undefined : "min-h-screen bg-background"}>
       <div className="fixed inset-0 bg-grid opacity-20 pointer-events-none" />
 
-      <header className="sticky top-0 z-40 border-b border-border/50 bg-background/80 backdrop-blur-xl">
+      {inline ? <div className="mb-4"><HashChainStatus verification={viewModel.verification} /></div> : <header className="sticky top-0 z-40 border-b border-border/50 bg-background/80 backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-[1600px] items-center justify-between px-4 sm:px-6 lg:px-8">
           <div className="flex items-center gap-3">
             <Button variant="ghost" size="sm" onClick={onBack}>
@@ -51,9 +53,9 @@ export default function AuditLogPage({ onBack }: AuditLogPageProps) {
           </div>
           <HashChainStatus verification={viewModel.verification} />
         </div>
-      </header>
+      </header>}
 
-      <main className="relative mx-auto max-w-[1600px] px-4 py-6 sm:px-6 lg:px-8">
+      <Content className={inline ? undefined : "relative mx-auto max-w-[1600px] px-4 py-6 sm:px-6 lg:px-8"}>
         <div className="mb-4">
           <AuditLogFilters
             filters={viewModel.filters}
@@ -71,7 +73,7 @@ export default function AuditLogPage({ onBack }: AuditLogPageProps) {
           totalCount={viewModel.totalCount}
           onPageChange={viewModel.changePage}
         />
-      </main>
+      </Content>
     </div>
   )
 }

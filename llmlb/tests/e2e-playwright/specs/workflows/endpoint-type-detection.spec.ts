@@ -173,9 +173,9 @@ test.describe('Endpoint Type Detection @workflows', () => {
       // Use search to find specific endpoints (avoids pagination issues)
       const searchInput = page.getByPlaceholder('Search by name or URL...')
       await searchInput.fill(nameOpenai)
-      await expect(page.getByText(nameOpenai)).toBeVisible({ timeout: 20000 })
+      await expect(page.getByRole('row').getByText(nameOpenai, { exact: true })).toBeVisible({ timeout: 20000 })
       await searchInput.fill(nameXllm)
-      await expect(page.getByText(nameXllm)).toBeVisible({ timeout: 20000 })
+      await expect(page.getByRole('row').getByText(nameXllm, { exact: true })).toBeVisible({ timeout: 20000 })
     } finally {
       await deleteEndpointsByName(request, nameOpenai)
       await deleteEndpointsByName(request, nameXllm)

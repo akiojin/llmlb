@@ -133,9 +133,12 @@ for (const colorScheme of ['light', 'dark'] as const) {
         return locator.isVisible()
       }).toBe(false)
       const menu = async (name: string) => {
-        await page.getByRole('button', { name: 'User menu' }).click()
-        // The pending-count badge contributes to Manage Users' accessible name.
-        await page.getByRole('menuitem').filter({ hasText: name }).click()
+        if (name === 'Manage Users') {
+          await page.getByRole('link', { name: 'Users', exact: true }).click()
+        } else {
+          await page.getByRole('link', { name: 'Settings', exact: true }).click()
+          await page.getByRole('button', { name: 'Notifications', exact: true }).click()
+        }
       }
       const screenshot = async (name: string) => testInfo.attach(`${name}-${colorScheme}`, {
         body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png',
@@ -145,7 +148,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       expect(gets.registrations).toBeGreaterThan(0) // Header continuously tracks pending count.
 
       await page.locator('#api-keys-button').click()
-      const keyModal = page.getByRole('dialog', { name: 'API Keys', exact: true })
+      const keyModal = page.getByRole('main', { name: 'API Keys', exact: true })
       await visible(keyModal.getByText('No API keys', { exact: true }))
       expect(gets.keys).toBe(1)
       await keyModal.getByRole('button', { name: 'Create Key', exact: true }).click()
@@ -181,7 +184,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await keyForm.getByLabel('Name', { exact: true }).fill('close-secret-key')
       await keyForm.getByRole('button', { name: 'Create', exact: true }).click()
       await visible(createdKey)
-      await keyModal.getByRole('button', { name: 'Close', exact: true }).click()
+      await page.getByRole('link', { name: 'Overview', exact: true }).click()
       await hidden(keyModal)
       await page.locator('#api-keys-button').click()
       await visible(keyModal)
@@ -193,7 +196,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await hidden(keyRow)
       await visible(keyModal)
       await expect(keyModal.getByRole('cell', { name: 'close-secret-key', exact: true })).toHaveCount(0)
-      await keyModal.getByRole('button', { name: 'Close', exact: true }).click()
+      await page.getByRole('link', { name: 'Overview', exact: true }).click()
       await hidden(keyModal)
 
       // Prime a fresh notifications cache. Creating an admin must invalidate it
@@ -207,7 +210,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await notifications.getByRole('button', { name: 'Close', exact: true }).first().click()
       await hidden(notifications)
       await menu('Manage Users')
-      const userModal = page.getByRole('dialog', { name: 'User Management', exact: true })
+      const userModal = page.getByRole('main', { name: 'Users', exact: true })
       await visible(userModal.getByRole('cell', { name: 'admin', exact: true }))
       expect(gets.users).toBe(1)
       await userModal.getByRole('button', { name: 'Add User', exact: true }).click()
@@ -230,7 +233,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await password.getByRole('button', { name: 'I have saved the password', exact: true }).click()
       await hidden(password)
       await visible(userModal.getByRole('cell', { name: 'modal-admin@example.com', exact: true }))
-      await userModal.getByRole('button', { name: 'Close', exact: true }).click()
+      await page.getByRole('link', { name: 'Overview', exact: true }).click()
       await hidden(userModal)
       await menu('Notifications')
       await visible(notifications.getByRole('listitem').filter({ hasText: 'ops@example.com' }))
@@ -262,7 +265,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await hidden(userRow)
       await visible(userModal.getByRole('cell', { name: 'admin', exact: true }))
       await expect(page.getByText('modal-generated-password', { exact: true })).toHaveCount(0)
-      await userModal.getByRole('button', { name: 'Close', exact: true }).click()
+      await page.getByRole('link', { name: 'Overview', exact: true }).click()
       await hidden(userModal)
       const closedUsers = gets.users
       await page.clock.runFor(6000)
@@ -294,7 +297,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await page.getByRole('alertdialog', { name: 'Reject registration', exact: true }).getByRole('button', { name: 'Reject', exact: true }).click()
       await hidden(pendingRejection)
       await visible(pendingSection.getByText('No pending registrations', { exact: true }))
-      await userModal.getByRole('button', { name: 'Close', exact: true }).click()
+      await page.getByRole('link', { name: 'Overview', exact: true }).click()
       await hidden(userModal)
       const closedKeys = gets.keys
       const usersAfterRegistration = gets.users

@@ -28,7 +28,8 @@ mod jwt_tests {
             let token = encode(
                 &Header::default(),
                 &fixture.claims,
-                &EncodingKey::from_secret(FIXTURE_SECRET.as_bytes()),
+                &EncodingKey::from_secret(FIXTURE_SECRET.as_bytes())
+                    .expect("valid test signing key"),
             )
             .unwrap();
             assert_eq!(token, fixture.token);
@@ -73,7 +74,7 @@ mod jwt_tests {
             let token = encode(
                 &Header::new(algorithm),
                 &claims,
-                &EncodingKey::from_secret(TEST_SECRET.as_bytes()),
+                &EncodingKey::from_secret(TEST_SECRET.as_bytes()).expect("valid test signing key"),
             )
             .unwrap();
             assert!(verify_jwt(&token, TEST_SECRET).is_err());
@@ -83,7 +84,7 @@ mod jwt_tests {
         let token = encode(
             &Header::default(),
             &missing_exp,
-            &EncodingKey::from_secret(TEST_SECRET.as_bytes()),
+            &EncodingKey::from_secret(TEST_SECRET.as_bytes()).expect("valid test signing key"),
         )
         .unwrap();
         assert!(verify_jwt(&token, TEST_SECRET).is_err());
@@ -175,7 +176,7 @@ mod jwt_tests {
         let token = encode(
             &Header::default(),
             &claims,
-            &EncodingKey::from_secret(TEST_SECRET.as_bytes()),
+            &EncodingKey::from_secret(TEST_SECRET.as_bytes()).expect("valid test signing key"),
         )
         .expect("Failed to create expired JWT");
 

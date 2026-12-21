@@ -1,6 +1,6 @@
 # GUI刷新の後続 Issue 最終リスト（起票前）と §14 の再確認チェックリスト
 
-- 状態: **未起票**。GitHub への投稿・PR へのコメントはしていない。
+- 状態: 2026-12-21 13:10〜13:20 に起票した（本人の指示による）。結果は [§5](#5-起票の記録)。PR へのコメントはしていない。
 - 作成: 2026-12-21（Claude 席）
 - 点検した下書き: Codex 席の worktree にある未追跡ファイル `docs/gui-refresh/backend-issue-drafts.md`（2026-12-21 に読み取り。66行、3件。コミットされていないため、ハッシュでは指せない）
 - 突き合わせた本体（`work/gui-refresh` の `0016257f`）:
@@ -189,3 +189,25 @@
 - [ ] 実ブラウザで明暗両方のテーマの見た目を確かめる。
 - [ ] `7e924bc2` の CI の最終結果を確かめる。10:33 の時点で成功9・スキップ1・実行待ち5。
 - [ ] auto-merge が有効のため、再確認の前にマージされた場合は、残りを後続の修正 Issue へ移す。
+
+## 5. 起票の記録
+
+2026-12-21 に本人の指示で行った。本文は §3 の要点を元にし、`0016257f` の TEN-001 の本文と照らして、I-3 の停止条件（FR-015・017・018）と I-5 の受け入れ条件（AC-006・017・018）を本文どおりに書き直した。仕様の正本は GitHub に未公開のため、各本文に「設計ブランチ `work/gui-refresh` の `0016257f`」と書いた。
+
+| ID | 結果 | ラベル |
+| --- | --- | --- |
+| I-1 | [#1029](https://github.com/akiojin/llmlb/issues/1029) | enhancement |
+| I-2 | [#1030](https://github.com/akiojin/llmlb/issues/1030) | enhancement |
+| I-3 | [#1031](https://github.com/akiojin/llmlb/issues/1031) | enhancement |
+| I-5 | [#1032](https://github.com/akiojin/llmlb/issues/1032) | enhancement |
+| I-4 | [#1033](https://github.com/akiojin/llmlb/issues/1033) | enhancement |
+| I-7 | [#1034](https://github.com/akiojin/llmlb/issues/1034) | enhancement |
+| I-8 | [#1035](https://github.com/akiojin/llmlb/issues/1035) | enhancement、dashboard |
+| I-9 | [#1036](https://github.com/akiojin/llmlb/issues/1036) | enhancement、dashboard |
+| I-6 | [#1011](https://github.com/akiojin/llmlb/issues/1011) の本文を差し替えた。Codex 席の未追跡ファイル `docs/gui-refresh/issue-1011-body.md` を使い、見出し1行を除き、正本の所在と関連番号（#1029・#1030・#1034・#1035・#1036）を加えた。タイトル・ラベルは変えていない | gwt-spec（既存） |
+| #947 | [コメント](https://github.com/akiojin/llmlb/issues/947#issuecomment-7901330089)を付けた。旧条件の失効、TEN-001・TEN-002 を正本とすること、#1029〜#1033 への索引、計測（MET-001）と #949 の計測要件の引継ぎを書いた。OPEN のまま | gwt-spec（既存） |
+| #949 | 終了コメントを付けて閉じた（not planned）。計測要件の引継ぎ先として #947 のコメントを示し、同時実行枠 #1034・ノード混雑待ち #1011 と分けた | gwt-spec（既存） |
+
+- 変更前の #947・#949・#1011 の本文とコメントは、作業用の一時領域に JSON で保存した（リポジトリには入れていない）。
+- 起票していないもの: P-2（TEN-002 の改名の FR）は設計側の作業として残る。#1029 の本文に、採用されたら合否に加えると書いた。
+- M-02 のうち PR #1028 の説明の更新は行っていない。後続 Issue との対応づけを PR の説明に書くのは、PR の作成者（Codex 席）の作業として残る。

@@ -106,7 +106,7 @@ export function useDashboardViewModel(): DashboardViewModel {
     }))
   }, [requestResponsesData])
 
-  const updateBanner = useSystemUpdateViewModel(systemInfo, isAdmin, activeTab === 'settings')
+  const updateBanner = useSystemUpdateViewModel(systemInfo, isAdmin, activeTab)
   return {
     ...dashboard, user, isViewer, isAdmin, systemVersion,
     viewerModels: viewerModels ?? [], isLoadingViewerModels,

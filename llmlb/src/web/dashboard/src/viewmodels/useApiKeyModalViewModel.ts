@@ -42,6 +42,7 @@ export interface ApiKeyModalViewModel {
   createdKey: string | null
   showKey: string | null
   copiedId: string | null
+  createTriggerRef: RefObject<HTMLButtonElement | null>
   createdKeyCodeRef: RefObject<HTMLElement | null>
   apiKeys: ApiKeyRow[] | undefined
   isLoading: boolean
@@ -92,6 +93,7 @@ export function useApiKeyModalViewModel({ open, onOpenChange }: ApiKeyModalOptio
   const [createdKey, setCreatedKey] = useState<string | null>(null)
   const [showKey, setShowKey] = useState<string | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
+  const createTriggerRef = useRef<HTMLButtonElement>(null)
   const createdKeyCodeRef = useRef<HTMLElement | null>(null)
 
   // Fetch API keys
@@ -300,7 +302,7 @@ export function useApiKeyModalViewModel({ open, onOpenChange }: ApiKeyModalOptio
     isAdmin, createOpen, deleteKey, setDeleteKey, newKeyName, setNewKeyName,
     newKeyExpires, setNewKeyExpires, selectedPermissions,
     permissionOptions: ADMIN_PERMISSION_OPTIONS,
-    createdKey, showKey, copiedId, createdKeyCodeRef,
+    createdKey, showKey, copiedId, createTriggerRef, createdKeyCodeRef,
     isLoading, isCreating: createMutation.isPending, isDeleting: deleteMutation.isPending,
     canCreate: !!newKeyName && !createMutation.isPending && (!isAdmin || selectedPermissions.length > 0),
     apiKeys: apiKeys?.map((key) => ({ ...key,

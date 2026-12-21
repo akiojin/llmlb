@@ -224,6 +224,19 @@ describe('Dashboard', () => {
     expect(screen.getByRole('button', { name: 'Retry overview' })).toBeInTheDocument()
   })
 
+  it.each(['Escape', 'Cancel'])('returns focus to Create Key after %s', async action => {
+    vi.spyOn(apiKeysApi, 'list').mockResolvedValue([])
+    const user = userEvent.setup()
+    renderPage(<Dashboard />)
+    await user.click(await screen.findByRole('link', { name: 'API Keys' }))
+    const trigger = await screen.findByRole('button', { name: 'Create Key' })
+    await user.click(trigger)
+    const dialog = await screen.findByRole('dialog', { name: 'Create API Key' })
+    if (action === 'Escape') await user.keyboard('{Escape}')
+    else await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(trigger).toHaveFocus())
+  })
+
   it.each(['Users', 'API Keys'])('delivers a late %s creation result only on return', async section => {
     const users = section === 'Users'
     const pending = deferred<void>()

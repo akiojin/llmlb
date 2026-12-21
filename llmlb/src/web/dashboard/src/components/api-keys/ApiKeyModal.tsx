@@ -54,7 +54,7 @@ export function ApiKeyModal({ open, onOpenChange, inline }: ApiKeyModalProps) {
   const {
     isAdmin, createOpen, deleteKey, setDeleteKey, newKeyName, setNewKeyName,
     newKeyExpires, setNewKeyExpires, selectedPermissions, permissionOptions,
-    createdKey, showKey, copiedId, createdKeyCodeRef, apiKeys, isLoading,
+    createdKey, showKey, copiedId, createTriggerRef, createdKeyCodeRef, apiKeys, isLoading,
     isCreating, isDeleting, canCreate, handleMainOpenChange, handleCreateOpenChange,
     handleOpenCreateDialog, handleCopy, handleCreate, handleTogglePermission,
     toggleCreatedKey, handleRefresh, handleDelete,
@@ -71,7 +71,7 @@ export function ApiKeyModal({ open, onOpenChange, inline }: ApiKeyModalProps) {
           <div className="space-y-4 py-4">
             {/* Actions */}
             <div className="flex justify-between">
-              <Button id="create-api-key" onClick={handleOpenCreateDialog}>
+              <Button ref={createTriggerRef} id="create-api-key" onClick={handleOpenCreateDialog}>
                 <Plus className="mr-2 h-4 w-4" />
                 Create Key
               </Button>
@@ -216,7 +216,14 @@ export function ApiKeyModal({ open, onOpenChange, inline }: ApiKeyModalProps) {
 
       {/* Create Key Dialog */}
       <Dialog open={createOpen} onOpenChange={handleCreateOpenChange}>
-        <DialogContent className="max-w-xl max-h-[80vh] overflow-y-auto border-border bg-card text-card-foreground">
+        <DialogContent
+          className="max-w-xl max-h-[80vh] overflow-y-auto border-border bg-card text-card-foreground"
+          onCloseAutoFocus={event => {
+            if (!createTriggerRef.current) return
+            event.preventDefault()
+            createTriggerRef.current.focus()
+          }}
+        >
           <DialogHeader>
             <DialogTitle>Create API Key</DialogTitle>
             <DialogDescription>

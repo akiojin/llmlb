@@ -81,6 +81,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await testInfo.attach(`audit-log-${colorScheme}`, { body: await page.screenshot(), contentType: 'image/png' })
 
       await page.getByRole('link', { name: 'Overview', exact: true }).click()
+      await expect(page.getByRole('main', { name: 'Overview', exact: true })).toBeVisible()
       await expect(page.locator('#theme-toggle')).toBeVisible()
       expect(errors).toEqual([])
     })

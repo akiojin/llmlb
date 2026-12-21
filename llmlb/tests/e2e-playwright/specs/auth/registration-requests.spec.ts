@@ -5,6 +5,15 @@ import {
 import { LoginPage } from '../../pages/auth.page'
 import { DashboardPage } from '../../pages/dashboard.page'
 
+async function expectNoInvitationCodes(page: Page) {
+  await page.getByRole('button', { name: 'User menu', exact: true }).click()
+  const menu = page.getByRole('menu')
+  await expect(menu).toBeVisible()
+  await expect(menu.getByRole('menuitem', { name: 'Invitation Codes', exact: true })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(menu).toBeHidden()
+}
+
 async function login(page: Page, username: string, password: string) {
   const loginPage = new LoginPage(page)
   await loginPage.goto()
@@ -67,8 +76,7 @@ async function expectLoggedInRole(page: Page, api: RegistrationApi, username: st
   expect(await me.json()).toMatchObject({ username, role, must_change_password: false })
   expect((await api.users()).find((user) => user.username === username)?.role).toBe(role)
   await expect(page.getByRole('link', { name: 'Users', exact: true })).toHaveCount(role === 'admin' ? 1 : 0)
-  await expect(page.getByRole('menuitem', { name: 'Invitation Codes', exact: true })).toHaveCount(0)
-  await page.keyboard.press('Escape')
+  await expectNoInvitationCodes(page)
 }
 
 for (const colorScheme of ['light', 'dark'] as const) {
@@ -79,9 +87,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       test.setTimeout(150000)
       await login(page, 'admin', 'test')
       await expect(page.locator('html')).toHaveClass(colorScheme === 'dark' ? /\bdark\b/ : /^(?!.*\bdark\b)/)
-      await page.getByRole('button', { name: 'User menu', exact: true }).click()
-      await expect(page.getByRole('menuitem', { name: 'Invitation Codes', exact: true })).toHaveCount(0)
-      await page.keyboard.press('Escape')
+      await expectNoInvitationCodes(page)
       const userModal = page.getByRole('main', { name: 'Users', exact: true })
 
       const viewerName = registrationApi.username('viewer')

@@ -99,7 +99,7 @@ export function UserModal({ open, onOpenChange, inline }: UserModalProps) {
     handleCopyPassword, handleClosePassword, handlePasswordOpenChange, handleRefresh, handleDelete,
   } = useUserModalViewModel({ open, onOpenChange })
 
-  if (!isAdmin) return null
+  if (!isAdmin || (inline && !open)) return null
 
   const getRoleBadge = (role: string) => {
     if (role === 'admin') {

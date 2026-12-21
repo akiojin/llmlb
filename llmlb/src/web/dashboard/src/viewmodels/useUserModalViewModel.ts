@@ -164,10 +164,22 @@ export function useUserModalViewModel({ open, onOpenChange }: UserModalOptions):
     setFormEmail('')
   }
 
-  useEffect(() => {
+  // Clear displayed credentials on departure, but keep results that arrive later.
+  const [wasOpen, setWasOpen] = useState(open)
+  if (wasOpen !== open) {
+    setWasOpen(open)
     if (!open) {
-      cleanupManualCopyBuffer()
+      setGeneratedPassword(null)
+      setCopied(false)
+      setCreateOpen(false)
+      setEditUser(null)
+      setDeleteUser(null)
+      resetForm()
     }
+  }
+
+  useEffect(() => {
+    if (open) return () => cleanupManualCopyBuffer()
   }, [open])
 
   const handleMainOpenChange = (nextOpen: boolean) => {

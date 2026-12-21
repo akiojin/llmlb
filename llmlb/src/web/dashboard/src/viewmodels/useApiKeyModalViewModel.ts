@@ -1,5 +1,5 @@
 import { queryKeys } from '@/lib/queryKeys'
-import { useState, useRef, type RefObject } from 'react'
+import { useEffect, useState, useRef, type RefObject } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   apiKeysApi,
@@ -121,6 +121,24 @@ export function useApiKeyModalViewModel({ open, onOpenChange }: ApiKeyModalOptio
     setNewKeyExpires('')
     setSelectedPermissions(VIEWER_FIXED_PERMISSIONS)
   }
+
+  // Clear displayed credentials on departure, but keep results that arrive later.
+  const [wasOpen, setWasOpen] = useState(open)
+  if (wasOpen !== open) {
+    setWasOpen(open)
+    if (!open) {
+      setCreatedKey(null)
+      setShowKey(null)
+      setCopiedId(null)
+      setCreateOpen(false)
+      setDeleteKey(null)
+      resetCreateForm()
+    }
+  }
+
+  useEffect(() => {
+    if (open) return () => cleanupManualCopyBuffer()
+  }, [open])
 
   const handleMainOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) {

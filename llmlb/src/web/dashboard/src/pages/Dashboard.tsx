@@ -430,26 +430,24 @@ export default function Dashboard() {
     </section>
   )
 
-  if (error) {
-    return (
-      <div className="flex h-screen w-full items-center justify-center bg-background">
-        <div className="flex flex-col items-center gap-4 text-center">
-          <div className="flex h-16 w-16 items-center justify-center rounded-full bg-destructive/10">
-            <AlertCircle className="h-8 w-8 text-destructive" />
-          </div>
-          <div>
-            <h2 className="text-lg font-semibold">Failed to load dashboard</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {errorMessage}
-            </p>
-          </div>
-          <Button variant="link" onClick={() => refetch()}>
-            Try again
-          </Button>
+  const overviewError = error && (
+    <div className="flex min-h-64 w-full items-center justify-center bg-background">
+      <div className="flex flex-col items-center gap-4 text-center">
+        <div className="flex h-16 w-16 items-center justify-center rounded-full bg-destructive/10">
+          <AlertCircle className="h-8 w-8 text-destructive" />
         </div>
+        <div>
+          <h2 className="text-lg font-semibold">Failed to load dashboard</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {errorMessage}
+          </p>
+        </div>
+        <Button variant="link" onClick={() => refetch()}>
+          Try again
+        </Button>
       </div>
-    )
-  }
+    </div>
+  )
 
   const throughput = new Map(data?.endpoint_tps?.map(row => [row.endpoint_id, row.aggregate_tps]))
   const ranked = (endpointsData ?? [])
@@ -488,7 +486,8 @@ export default function Dashboard() {
                 .map(([id, label]) => <a key={id} href={'#' + id} aria-current={activeTab === id ? 'page' : undefined}>{label}</a>)}
             </nav>
           )}
-          {activeTab === 'overview' && (
+          {activeTab === 'overview' && overviewError}
+          {activeTab === 'overview' && !error && (
             <>
               <OperationsOverview
                 overview={data}
@@ -549,8 +548,9 @@ export default function Dashboard() {
           {activeTab === 'history' && <RequestHistoryTable history={historyItems} isLoading={isLoadingHistory} />}
           {activeTab === 'clients' && <ClientsTab />}
           {activeTab === 'logs' && <LogViewer />}
-          {activeTab === 'users' && <UserModal inline open onOpenChange={goHome} />}
-          {activeTab === 'keys' && <ApiKeyModal inline open onOpenChange={goHome} />}
+          {/* Keep pending creations alive across sections, scoped to the signed-in account. */}
+          {isAdmin && <UserModal key={'users-' + user?.id} inline open={activeTab === 'users'} onOpenChange={goHome} />}
+          <ApiKeyModal key={'keys-' + user?.id} inline open={activeTab === 'keys'} onOpenChange={goHome} />
           {activeTab === 'audit' && <AuditLogPage inline onBack={goHome} />}
           {activeTab === 'orgs' && (
             <section className="rounded-lg border bg-card p-6">

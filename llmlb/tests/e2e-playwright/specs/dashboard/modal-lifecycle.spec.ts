@@ -58,8 +58,17 @@ test.describe('Modal Lifecycle @dashboard @navigation', () => {
       data: { model: endpoint.model, messages: [{ role: 'user', content: 'modal lifecycle' }] },
     });
     expect(completion.ok()).toBeTruthy();
-    // History was fetched before the inference; reload after producing our own record.
+    // Both links point to history. Exercise the Reports link with the action present.
+    await page.route('**/api/dashboard/overview', async route => {
+      const response = await route.fetch();
+      const overview = await response.json();
+      await route.fulfill({ response, json: {
+        ...overview,
+        action_items: [{ title: 'Failed requests', severity: 'warning', count: 1, detail: 'One failure' }],
+      } });
+    });
     await dashboard.goto();
+    await expect(page.getByRole('link', { name: 'Failed requests', exact: true })).toBeVisible();
     await dashboard.goToHistoryTab();
     const row = dashboard.getHistoryRows().filter({ hasText: endpoint.model });
     await expect(row).toHaveCount(1);

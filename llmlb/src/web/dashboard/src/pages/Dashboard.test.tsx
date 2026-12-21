@@ -4,6 +4,9 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  apiKeysApi,
+  auditLogApi,
+  usersApi,
   dashboardApi,
   modelsApi,
   systemApi,
@@ -206,6 +209,58 @@ describe('Dashboard', () => {
 
     expect(await screen.findByText('history-only-model')).toBeInTheDocument()
     expect(api.getRequestResponses).toHaveBeenCalledWith({ limit: 100 })
+  })
+
+  it('keeps navigation and the audit log usable if overview fails', async () => {
+    api.getOverview.mockRejectedValue(new Error('overview unavailable'))
+    const list = vi.spyOn(auditLogApi, 'list').mockResolvedValue({ items: [], total: 0, page: 1, per_page: 20 })
+    renderPage(<Dashboard />)
+    await screen.findByText('overview unavailable')
+    await userEvent.setup().click(screen.getByRole('link', { name: 'Audit log' }))
+    await waitFor(() => expect(list).toHaveBeenCalled())
+    expect(screen.getByRole('main', { name: 'Audit log' })).toBeInTheDocument()
+    expect(screen.queryByText('overview unavailable')).not.toBeInTheDocument()
+  })
+
+  it.each(['Users', 'API Keys'])('delivers a late %s creation result only on return', async section => {
+    const users = section === 'Users'
+    const pending = deferred<void>()
+    vi.spyOn(usersApi, 'list').mockResolvedValue([])
+    vi.spyOn(apiKeysApi, 'list').mockResolvedValue([])
+    const createUser = vi.spyOn(usersApi, 'create').mockImplementation(async () => {
+      await pending.promise
+      return {
+        user: { id: 'new', username: 'new@example.com', role: 'viewer', created_at: '2026-10-01', email: null },
+        generated_password: 'test-only',
+      }
+    })
+    const createKey = vi.spyOn(apiKeysApi, 'create').mockImplementation(async () => {
+      await pending.promise
+      return { id: 'new', name: 'demo', key: 'test-only', key_prefix: 'demo', created_at: '2026-10-01', permissions: [] }
+    })
+    const user = userEvent.setup()
+    renderPage(<Dashboard />)
+    const navigate = async (name: string) => {
+      await user.click(await screen.findByRole('link', { name }))
+      await screen.findByRole('main', { name })
+    }
+    await navigate(section)
+    await user.click(await screen.findByRole('button', { name: users ? 'Add User' : 'Create Key' }))
+    const dialog = within(await screen.findByRole('dialog'))
+    await user.type(dialog.getByLabelText(users ? 'Email' : 'Name'), users ? 'new@example.com' : 'demo')
+    await user.click(dialog.getByRole('button', { name: 'Create' }))
+    await waitFor(() => expect(users ? createUser : createKey).toHaveBeenCalledOnce())
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }))
+    await navigate('Overview')
+    await act(async () => { pending.resolve() })
+    const result = users ? 'User Created Successfully' : 'API Key Created Successfully'
+    expect(screen.queryByText(result)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('link', { name: section }))
+    expect(await screen.findByText(result)).toBeInTheDocument()
+    if (users) await user.click(screen.getByRole('button', { name: 'I have saved the password' }))
+    await navigate('Overview')
+    await navigate(section)
+    expect(screen.queryByText(result)).not.toBeInTheDocument()
   })
 
   it('shows the error state and reloads on Try again', async () => {

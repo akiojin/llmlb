@@ -368,7 +368,7 @@ export class DashboardPage {
   // --- History Tab (T009) ---
 
   async goToHistoryTab() {
-    await this.page.getByRole('link', { name: /requests/i }).click();
+    await this.page.getByRole('link', { name: 'Requests', exact: true }).click();
     await this.page.waitForTimeout(300);
   }
 

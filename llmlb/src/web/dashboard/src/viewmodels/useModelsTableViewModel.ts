@@ -26,6 +26,7 @@ export type SupportedApi =
 export interface AggregatedModel {
   id: string
   availability?: string
+  ownedBy?: string
   bestStatus: LifecycleStatus
   ready: boolean
   supportedApis: SupportedApi[]
@@ -148,6 +149,7 @@ function aggregateModels(models: RegisteredModelView[]): AggregatedModel[] {
       id: model.name,
       bestStatus: model.lifecycle_status,
       ready: model.ready,
+      ownedBy: model.owned_by,
       supportedApis: normalizeSupportedApis(model.supported_apis, model.capabilities),
       maxTokens: undefined,
       source: model.source,
@@ -324,7 +326,9 @@ export function useModelsTableViewModel({ models, endpoints, viewerMode = false 
     const status = new Map(endpoints.map(endpoint => [endpoint.id, endpoint.status]))
     return aggregatedWithStatsFallback.map(model => {
       const sources = model.endpointIds.map(id => status.get(id))
-      const availability = sources.length && sources.every(value => value === 'offline')
+      const cloud = ['openai', 'google', 'anthropic'].includes(model.ownedBy ?? '')
+      const availability = cloud ? (model.ready ? 'Available' : 'Unavailable')
+        : sources.length && sources.every(value => value === 'offline')
         ? 'Unavailable · All endpoints offline'
         : model.bestStatus === 'caching' ? 'Caching'
         : model.ready && sources.includes('online') ? 'Available'

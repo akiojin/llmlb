@@ -60,6 +60,8 @@ export function ApiKeyModal({ open, onOpenChange, inline }: ApiKeyModalProps) {
     toggleCreatedKey, handleRefresh, handleDelete,
   } = useApiKeyModalViewModel({ open, onOpenChange })
 
+  if (inline && !open) return null
+
   return (
     <>
       <ManagementSurface id="api-keys-modal" inline={inline} open={open} onOpenChange={handleMainOpenChange}

@@ -145,7 +145,7 @@ export function useEndpointTableViewModel(endpoints: DashboardEndpoint[]): Endpo
   const [typeFilter, setTypeFilter] = useState<'all' | EndpointType>('all')
   const [sortField, setSortField] = useState<SortField>('status')
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc')
-  const [currentPage, setCurrentPage] = useState(1)
+  const [requestedPage, setCurrentPage] = useState(1)
   const [selectedEndpoint, setSelectedEndpoint] = useState<DashboardEndpoint | null>(null)
   const [deletingEndpoint, setDeletingEndpoint] = useState<DashboardEndpoint | null>(null)
   const [isDeleting, setIsDeleting] = useState(false)
@@ -242,12 +242,14 @@ export function useEndpointTableViewModel(endpoints: DashboardEndpoint[]): Endpo
     )
   }, [filteredEndpoints, sortField, sortDirection])
 
+  const totalPages = Math.ceil(sortedEndpoints.length / PAGE_SIZE)
+  const currentPage = Math.max(1, Math.min(requestedPage, totalPages))
+  if (currentPage !== requestedPage) setCurrentPage(currentPage)
+
   const paginatedEndpoints = useMemo(() => {
     const start = (currentPage - 1) * PAGE_SIZE
     return sortedEndpoints.slice(start, start + PAGE_SIZE)
   }, [sortedEndpoints, currentPage])
-
-  const totalPages = Math.ceil(sortedEndpoints.length / PAGE_SIZE)
 
   const handleSort = (field: SortField) => {
     if (sortField === field) {
@@ -292,8 +294,8 @@ export function useEndpointTableViewModel(endpoints: DashboardEndpoint[]): Endpo
     },
     sortField, sortDirection, handleSort, currentPage, totalPages,
     previousPage: () => setCurrentPage((page) => Math.max(1, page - 1)),
-    nextPage: () => setCurrentPage((page) => Math.min(totalPages, page + 1)),
-    paginationLabel: `Showing ${(currentPage - 1) * PAGE_SIZE + 1} - ${Math.min(currentPage * PAGE_SIZE, sortedEndpoints.length)} of ${sortedEndpoints.length}`,
+    nextPage: () => setCurrentPage((page) => Math.min(Math.max(1, totalPages), page + 1)),
+    paginationLabel: sortedEndpoints.length === 0 ? 'Showing 0 of 0' : `Showing ${(currentPage - 1) * PAGE_SIZE + 1} - ${Math.min(currentPage * PAGE_SIZE, sortedEndpoints.length)} of ${sortedEndpoints.length}`,
     filteredCount: filteredEndpoints.length, paginatedEndpoints: rows,
     selectedEndpoint, setSelectedEndpoint, deletingEndpoint, setDeletingEndpoint,
     isDeleting, isTesting, isSyncing, handleCreate, handleDelete, handleTest, handleSync,

@@ -137,6 +137,17 @@ describe('ModelsTable', () => {
     expect(within(caching).getByTitle('Not Ready')).toBeInTheDocument()
   })
 
+  it('uses cloud readiness without requiring a local endpoint', async () => {
+    await renderTable({ models: [
+      model({ name: 'openai:example', owned_by: 'openai', ready: true, endpoint_ids: [] }),
+      model({ name: 'google:example', owned_by: 'google', ready: false, endpoint_ids: [] }),
+      model({ name: 'local-example', owned_by: 'endpoint', ready: true, endpoint_ids: [] }),
+    ] })
+    expect(within(rowFor('openai:example')).getByText('Available')).toBeInTheDocument()
+    expect(rowFor('google:example')).toHaveTextContent('Unavailable')
+    expect(rowFor('local-example')).toHaveTextContent('Unavailable · No endpoints')
+  })
+
   it('shows the APIs a model supports, falling back to its capabilities', async () => {
     await renderTable({
       models: [

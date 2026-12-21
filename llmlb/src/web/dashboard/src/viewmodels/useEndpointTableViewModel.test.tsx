@@ -33,10 +33,29 @@ function setup() {
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   )
-  return renderHook(() => useEndpointTableViewModel(endpoints), { wrapper })
+  return renderHook((rows) => useEndpointTableViewModel(rows), { wrapper, initialProps: endpoints })
 }
 
 describe('EndpointTable filter input contracts', () => {
+  it('returns to the last valid page when attention rows recover', () => {
+    const { result, rerender } = setup()
+    const rows = endpoints.slice(0, 11).map(row => ({
+      ...row, successful_requests: 18, total_requests: 19, failed_requests: 1,
+    }))
+    rerender(rows)
+    act(() => result.current.setStatusFilter('attention'))
+    act(() => result.current.nextPage())
+    expect(result.current.currentPage).toBe(2)
+    rerender([{ ...rows[0], successful_requests: 19, total_requests: 20 }, ...rows.slice(1)])
+    expect(result.current.currentPage).toBe(1)
+    expect(result.current.paginatedEndpoints).toHaveLength(10)
+    expect(result.current.paginationLabel).toBe('Showing 1 - 10 of 10')
+    rerender([])
+    expect(result.current.currentPage).toBe(1)
+    rerender(rows)
+    expect(result.current.currentPage).toBe(1)
+  })
+
   it.each(statuses)('accepts status %s from Select and resets the page', (status) => {
     const { result } = setup()
     act(() => result.current.nextPage())

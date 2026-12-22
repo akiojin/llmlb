@@ -1,0 +1,106 @@
+name: Release RC
+
+# develop へ push されるたびに、その時点の Cargo.toml の版数で
+# リリース候補（RC）版を prerelease として公開し、publish.yml を起動する。
+# 正式版は従来どおり release.yml（main へのマージ）が担当する。
+
+on:
+  push:
+    branches:
+      - develop
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: release-rc-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-rc:
+    name: Release RC
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Determine RC tag
+        id: rc
+        shell: bash
+        env:
+          HEAD_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          set -euo pipefail
+          # 正式リリース用のコミットでは RC を作らない
+          if [[ "$HEAD_MESSAGE" == *"chore(release):"* ]]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "Official release track commit; skipping RC."
+            exit 0
+          fi
+          version="$(sed -n '/^\[workspace.package\]/,/^\[/p' Cargo.toml | sed -n 's/^version = "\(.*\)"$/\1/p' | head -n 1)"
+          if [[ -z "$version" ]]; then
+            echo "::error::Could not read workspace version from Cargo.toml."
+            exit 1
+          fi
+          git fetch --tags --quiet
+          # 正式版タグが既にある版数では RC を作らない（版数の上げ忘れ）
+          if git rev-parse "v${version}" >/dev/null 2>&1; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "::warning::Tag v${version} already exists. Bump the version on develop to produce RCs."
+            exit 0
+          fi
+          latest="$(git tag -l "v${version}-rc.*" | sed 's/.*-rc\.//' | sort -n | tail -n 1)"
+          if [[ -z "$latest" ]]; then
+            latest=0
+          fi
+          rc_number=$((latest + 1))
+          tag="v${version}-rc.${rc_number}"
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "RC tag: ${tag}"
+
+      - name: Create RC tag
+        if: steps.rc.outputs.skip != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "${{ steps.rc.outputs.tag }}" -m "Release candidate ${{ steps.rc.outputs.tag }}"
+          git push origin "${{ steps.rc.outputs.tag }}"
+
+      - name: Prepare release notes
+        if: steps.rc.outputs.skip != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          awk '/^## \[Unreleased\]/{f=1;next} /^## \[/{f=0} f' CHANGELOG.md > rc-notes.md
+          if ! grep -q '[^[:space:]]' rc-notes.md; then
+            echo "Release candidate ${{ steps.rc.outputs.tag }}" > rc-notes.md
+          fi
+          cat rc-notes.md
+
+      - name: Create prerelease
+        if: steps.rc.outputs.skip != 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release create "${{ steps.rc.outputs.tag }}" \
+            --title "${{ steps.rc.outputs.tag }}" \
+            --notes-file rc-notes.md \
+            --prerelease
+
+      - name: Dispatch publish workflow
+        if: steps.rc.outputs.skip != 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh workflow run publish.yml --ref "${{ steps.rc.outputs.tag }}" -f release_tag="${{ steps.rc.outputs.tag }}"

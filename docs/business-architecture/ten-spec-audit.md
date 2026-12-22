@@ -292,7 +292,7 @@ TM-06（Claude席 `be99ae2c:docs/business-architecture/ten-spec-audit.md` §8.5�
 
 2026-12-22、`67dbd5f8` §19 を版7に反映した。S-01・03・04はFR-043・044とAC-059〜062、S-05は本文の前提と統合表、S-06は[後続Issueの記録](../gui-refresh/followup-issues.md) §5で追跡する。
 
-S-02の保全版 `7950640a` では、`llmlb/src/db/organizations.rs` の `normalized_name` が前後の空白を除き、小文字化した値を `name_key` にする。`llmlb/migrations/20261030050000_organizations.sql` の `organizations_active_name` は有効な組織だけを対象とする。版7の比較規則と異なるため、旧索引では重複の有無を判定できない。保全版の文字種検査は`char::is_control`であり、ゼロ幅空白などが残り得る。移行元実データは未測定。FR-027・AC-063に従い、禁止文字を含む名前と検査通過後の重複をQ-T2-05の確定を待たずに別々に測定する。先にQ-T2-05を決め、確定した規則での結果を確認後にQ-T2-04で各処理を決める。写しの読出しと期限内の削除、削除後の再実測は版15のFR-027・AC-063で確認する。
+S-02の保全版 `7950640a` では、`llmlb/src/db/organizations.rs` の `normalized_name` が前後の空白を除き、小文字化した値を `name_key` にする。`llmlb/migrations/20261030050000_organizations.sql` の `organizations_active_name` は有効な組織だけを対象とする。版7の比較規則と異なるため、旧索引では重複の有無を判定できない。保全版の文字種検査は`char::is_control`であり、ゼロ幅空白などが残り得る。移行元実データは未測定。FR-027・AC-063に従い、禁止文字を含む名前と検査通過後の重複をQ-T2-05の確定を待たずに別々に測定する。先にQ-T2-05を決め、確定した規則での結果を確認後にQ-T2-04で各処理を決める。写しの読出し、取得から30日を超える場合の本人の事前承認、期限内の削除、削除後の再実測は版16のFR-027・AC-063で確認する。
 
 <a id="ten-pool"></a>
 

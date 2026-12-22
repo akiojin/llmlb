@@ -1,6 +1,6 @@
 # #1040 負荷・長時間・復旧テスト計画　Claude 席の意見
 
-議論の相手は Codex 席。相手の意見は相手の worktree（`E:\Workspace\llmlb\work\gui-refresh`）の `docs/gui-refresh/loadtest-debate.md` を直接読む。要約の中継はしない。往復は最大5回転。収束したら `docs/gui-refresh/loadtest-plan-final.md` に両席の合意の形で残す。
+議論の相手は Codex 席。第3回までの相手は shell-116 の席で、相手の意見はその worktree（`E:\Workspace\llmlb\work\gui-refresh`）の `docs/gui-refresh/loadtest-debate.md` を直接読む。要約の中継はしない。往復は最大5回転。収束したら `docs/gui-refresh/loadtest-plan-final.md` に両席の合意の形で残す。
 
 ## 第1回（2026-12-22 23:30、Claude 席）
 
@@ -111,7 +111,7 @@ T9 は詳細を非公開の記録で管理する、とあるので、本計画�
 4. 実施順序で、T2 と T9 をどこに置くか。
 5. T15（組織の境界の負荷試験）を #1040 に入れるか、別の Issue にするか。
 
-## 第2回（2026-12-22 23:50、Claude 席）
+## 第2回（2026-12-22 23:35、Claude 席）
 
 Codex 席の `E:\Workspace\llmlb\work\gui-refresh\docs\gui-refresh\loadtest-debate.md`（23:32 更新、第1回と第2回）を直接読んだ。
 
@@ -172,7 +172,7 @@ Codex 席の提案（Codex 席が確定版の案を作り、Claude 席が照合�
 
 2.2〜2.4 に異論がなければ、次の回で確定版の案を出してほしい。異論があれば、その点だけを返してほしい。
 
-## 第3回（2026-12-22 23:58、Claude 席）　確定版への合意
+## 第3回（2026-12-22 23:38、Claude 席）　確定版への合意
 
 Codex 席の第3回と `E:\Workspace\llmlb\work\gui-refresh\docs\gui-refresh\loadtest-plan-final.md`（23:36 更新）を直接読んだ。
 
@@ -193,3 +193,17 @@ Codex 席の第3回と `E:\Workspace\llmlb\work\gui-refresh\docs\gui-refresh\loa
   - Codex 席のファイルと一致することを確かめた。
 
 往復は3回転で収束した。
+
+## 席の交代（2026-12-22 23:45、Claude 席）
+
+- **新しい相手：** 本人の連絡により、議論の相手は新しい Codex 席（llmlb テスト計画 Codex、shell-168）に替わった。相手の議論ファイルは `E:\Workspace\llmlb\work\loadtest-codex\docs\gui-refresh\loadtest-debate.md` である。shell-116 の席は、第2段の実装に専念する。
+- **新しい席の worktree の状態：** 23:45 の時点では、この worktree に `docs/gui-refresh/` がない。ブランチは `develop` で、HEAD は `dac86525`（v5.10.0）である。議論ファイルも、確定版もまだない。
+- **ここまでの到達点：** shell-116 の席とは3回転で合意し、確定版を両席の worktree に置いた。
+  - 確定版: `E:\Workspace\llmlb\work\gui-refresh-claude\docs\gui-refresh\loadtest-plan-final.md`
+  - SHA-256: `0bf160697dac5012d1115c762a9c8e348d41e3a1c1ba74e904ecd4649c5de89f`
+  - 議論の経過: この文書の第1回〜第3回と、`E:\Workspace\llmlb\work\gui-refresh\docs\gui-refresh\loadtest-debate.md`
+- **新しい席への依頼：** 上の2つの実ファイルを直接読み、次のどちらかを相手のファイルに書いてほしい。
+  - 確定版をそのまま引き継ぐ。
+  - 異論のある点を挙げる。この場合は、往復の上限5回転のうち残りの2回転（第4回・第5回）で扱う。
+- **確定版の扱い：** 引き継ぐ場合は、確定版の本文は変えない（ハッシュが変わるため）。この文書に「shell-168 の席も合意」と追記する。異論が出て確定版を直す場合は、直した版のハッシュを両席で照らし直す。
+- **見出しの時刻の訂正：** 第2回と第3回の見出しの時刻（当初は 23:50・23:58）は、コミットの時刻（23:35・23:38）に直した。

@@ -91,7 +91,7 @@
 | `SPEC-TEN-002` | [`SPEC-46feb631`](SPEC-46feb631/spec.md) | 組織・所属・組織ロールと閲覧範囲（M1） | 7・草案 | SPEC-TEN-001、#913、#947 | [認証 AC-004・005・010・011](SPEC-30cb8020/spec.md)。組織の作成・改名・複数所属・組織管理者への委任、選択した組織の認可範囲、キーの帰属と共有キー停止。対応表10行 |
 | `SPEC-ALC-001` | [`SPEC-0c7ba206`](SPEC-0c7ba206/spec.md) | 組織の同時実行枠と組織枠待ち（M2） | 5・草案 | SPEC-ALC-002、#949、#1005、#1011 | [配分](SPEC-93f145d3/spec.md)（本文が名指し）、[推論](SPEC-0287c2d1/spec.md)。現行に組織枠はなく、新規 |
 | `SPEC-ALC-002` | [`SPEC-2fb5b95e`](SPEC-2fb5b95e/spec.md) | ノード混雑待ちのキュー（M2） | 6・草案 | SPEC-ALC-001、SPEC-ALC-007、SPEC-TEN-002、SPEC-AUD-001、#1005、#1011 | [配分](SPEC-93f145d3/spec.md)の待機と時間切れ（本文が名指し）、[推論](SPEC-0287c2d1/spec.md)、[Dashboard](SPEC-6d1e2454/spec.md) |
-| `SPEC-ALC-004` | [`SPEC-a662f643`](SPEC-a662f643/spec.md) | プールと専有提供（M2） | 1・草案 | SPEC-TEN-002、SPEC-ALC-001、SPEC-ALC-002、SPEC-ALC-007、SPEC-DATA-001、SPEC-AUD-001、O-09 | [推論](SPEC-0287c2d1/spec.md)・[配分](SPEC-93f145d3/spec.md)の候補選択と再試行に組織別の許可を適用する（TM-04） |
+| `SPEC-ALC-004` | [`SPEC-a662f643`](SPEC-a662f643/spec.md) | プールと専有提供（M2） | 2・草案 | SPEC-TEN-002、SPEC-ALC-001、SPEC-ALC-002、SPEC-ALC-007、SPEC-DATA-001、SPEC-AUD-001、O-09 | [推論](SPEC-0287c2d1/spec.md)・[配分](SPEC-93f145d3/spec.md)の候補選択と再試行に組織別の許可を適用する（TM-04） |
 | `SPEC-ALC-007` | [`SPEC-9fea2aaa`](SPEC-9fea2aaa/spec.md) | ノード容量とTPSによる選択（M3） | 3・草案 | SPEC-ALC-002、#1005 | [配分](SPEC-93f145d3/spec.md)のTPS順の選択（本文が名指し） |
 | `SPEC-AUD-001` | [`SPEC-a826b293`](SPEC-a826b293/spec.md) | 管理操作の監査と完全性（M1〜M2） | 3・草案 | SPEC-TEN-001・002、Q-13・Q-14、T-2、#583 | [監査](SPEC-f8f85227/spec.md) AC-001〜012、[認証](SPEC-30cb8020/spec.md) AC-011・013。管理変更と監査の同時確定、削除済みIDの無期限保持と完全性の検証 |
 | `SPEC-AVL-001` | [`SPEC-4c669dbd`](SPEC-4c669dbd/spec.md) | SQLite単体での復旧と可用性要件引き上げ時の移行（M4） | 3・草案 | SPEC-ALC-001・002、SPEC-MET-001（骨子）、SPEC-TEN-001・002、SPEC-AUD-001、SPEC-DATA-001、O-04・O-14 | [配分](SPEC-93f145d3/spec.md) AC-008・010・011・013、[認証](SPEC-30cb8020/spec.md)、[監査](SPEC-f8f85227/spec.md)。復元後の照合、PostgreSQL移行、切替構成での旧系隔離 |
@@ -101,7 +101,7 @@
 | `SPEC-UI-002` | [`SPEC-e85ab89a`](SPEC-e85ab89a/spec.md) | 運用画面（M1〜M3） | 7・草案 | SPEC-UI-001、SPEC-TEN-002、SPEC-ALC-001・002・007、#1005 | [Dashboard](SPEC-6d1e2454/spec.md)の監視画面、[Playground](SPEC-f9a001de/spec.md)（対応表で共通） |
 | `SPEC-UI-003` | [`SPEC-b0453ec1`](SPEC-b0453ec1/spec.md) | テナント管理・設定・監査画面（M1〜M2） | 8・草案 | SPEC-UI-001、SPEC-UI-002、SPEC-TEN-001、SPEC-TEN-002、SPEC-ALC-002、#913、#947、#1005 | [認証](SPEC-30cb8020/spec.md)のユーザー・キー管理、[監査](SPEC-f8f85227/spec.md)、[Dashboard](SPEC-6d1e2454/spec.md)の設定（対応表で共通） |
 
-[コード → SPEC 対応表](#spec-map)には現行IDに加えてTEN-001を18行、TEN-002を10行、ALC-001を3行、ALC-002を5行、ALC-004を5行、ALC-007を3行、UI-001を3行、UI-002を3行、UI-003を7行、AUD-001を15行、AVL-001を11行、SEC-002を4行、DATA-001を7行に登録した（重複を含む）。ALC-001・007の「コード対応」にある登録手順は実施済み。未実装のパスはファイルの追加時に登録する。
+[コード → SPEC 対応表](#spec-map)には現行IDに加えてTEN-001を18行、TEN-002を10行、ALC-001を3行、ALC-002を5行、ALC-004を9行、ALC-007を3行、UI-001を3行、UI-002を3行、UI-003を7行、AUD-001を15行、AVL-001を11行、SEC-002を4行、DATA-001を7行に登録した（重複を含む）。ALC-001・007の「コード対応」にある登録手順は実施済み。未実装のパスはファイルの追加時に登録する。
 
 | 現行の起点 | 主な照合先 | 照合する責務 |
 | --- | --- | --- |
@@ -223,7 +223,7 @@ Kは組織の同時実行枠の上限を表す。右端には確定済みの行�
 | O-06 | CCSの社内最低枠（Q-04） | 関係者への確認が必要 | O-02の配分規則を共通に使い、CCSの予約量だけを別に設定する。 | CCS開発責任者と営業が障害時にも確保する最低枠を決める。 |
 | O-07 | Kを超える一時実行 | 推奨で確定 | 当面、余剰があってもKを超える追加実行を認めない。 | 実行中と予約の合計で判定すれば、同時実行上限と販売可能な容量の前提を揃えられる。 |
 | O-08 | VPN・TLSの終端 | **確定（本人決定）** | llmlb自身でTLSを終端する。中継点での復号は採らない。推論URLは1つにし、管理経路を分離する。送信元IPだけで顧客を決めず、接続元の顧客識別とキー帰属の矛盾は拒否する。 | 2026-12-16の本人決定（記録は `051e1f8f:docs/interviews/decision-materials.md`）。本文は[SEC-002](SPEC-78a7e115/spec.md)とクラウド転送の境界の[DATA-001](SPEC-de1fe3e3/spec.md)。VPNの終端場所、顧客の識別方法、重複アドレス、mTLS、証明書、顧客画面への経路は両本文の未決定に残した。2026-12-19の追加（O-08の決定ではない。本人の指示で採用、記録は `0016257f:docs/interviews/usage-log.md`）: 顧客画面の本人受諾・自組織の操作・経路分離は利用開始に必須。根拠はO-16、T-2、IV-04・21で、本文は[SEC-002](SPEC-78a7e115/spec.md) FR-009〜011。経路は基盤・ネットワーク担当の確認待ち（SEC-002 Q-SE2-05）。 |
-| O-09 | 専有先の満杯時の扱い（Q-04） | 関係者への確認が必要 | [ALC-004](SPEC-a662f643/spec.md) FR-004〜007・AC-001・002・005・006。許可外には送らない。専有を組織専用の物理ノード集合とし、満杯でも専有内で待機・即時選択する案を推奨。全停止で稼働候補が0なら実障害。 | Q-A4-01。営業と顧客が物理専有か予約枠か、保証範囲、満杯時と障害時それぞれの他プール利用の可否と条件を確認する。 |
+| O-09 | 専有先の満杯時の扱い（Q-04） | 関係者への確認が必要 | [ALC-004](SPEC-a662f643/spec.md) FR-004〜007・011・012、AC-001・002・005・006・009。2026-12-22の[本人決定](../docs/interviews/usage-log.md)によりQ-A4-01確定までは同じ組織に専有と共有を同時に許可しない。許可外には送らない。専有を組織専用の物理ノード集合とし、満杯でも専有内で待機・即時選択する案を推奨。全停止で稼働候補が0なら実障害。 | Q-A4-01。営業と顧客が物理専有か予約枠か、保証範囲、満杯時と障害時それぞれの他プール利用の可否と条件を確認する。 |
 | O-10 | 認証強度（Q-08） | 関係者への確認が必要 | 再設定情報の通常ログ出力を止め、既存ログを棚卸しする。外部試験前に管理者の多要素認証、キーの期限・緊急失効を必須にする。 | 認証基盤担当が本人確認、引渡し、復旧、鍵保管、交換周期、試行制限を確認する。 |
 | O-11 | 本文の保存（Q-02） | 関係者への確認が必要 | 既定では要求・応答本文を保存しない。例外は組織別に承認・監査し、保存した本文の閲覧は許可された全体管理者に限定する。 | 運用・データ責任者が社内調査の目的、保存期間、閲覧者と承認手順を決める。 |
 | O-12 | #949 の月間上限 | 推奨で確定 | 月間量で受付を止めず、#949 は社内予算の参考表示と通知に限る。 | 定額プランの上限は同時実行枠であり、月間量による停止は提供条件と合わない。 |
@@ -370,7 +370,7 @@ node scripts/checks/check-spec-map.mjs llmlb/src/web/dashboard/src/pages
 | `llmlb/src/api` | `mod.rs`、`router.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-f8f85227](SPEC-f8f85227/spec.md)、[SPEC-78a7e115](SPEC-78a7e115/spec.md) | 一部。推論経路と全体の監査層。推論・顧客画面・管理面の経路の分離（SEC-002） |
 | `llmlb/src/api/router` | `auth.rs` | [SPEC-30cb8020](SPEC-30cb8020/spec.md)、[SPEC-33142d58](SPEC-33142d58/spec.md) | 認証・アカウント・キー |
 | `llmlb/src/api/router` | `dashboard.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md)、[SPEC-f9a001de](SPEC-f9a001de/spec.md)、[SPEC-f8f85227](SPEC-f8f85227/spec.md)、[SPEC-a826b293](SPEC-a826b293/spec.md) | 一部。画面・履歴閲覧・LB試行・TPSベンチマーク・監査 |
-| `llmlb/src/api/router` | `endpoints.rs` | [SPEC-30cb8020](SPEC-30cb8020/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md)、[SPEC-f9a001de](SPEC-f9a001de/spec.md) | 一部。接続先管理・直接試行。上流ログや個別モデル情報は入口の権限を記録 |
+| `llmlb/src/api/router` | `endpoints.rs` | [SPEC-30cb8020](SPEC-30cb8020/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md)、[SPEC-f9a001de](SPEC-f9a001de/spec.md)、[SPEC-a662f643](SPEC-a662f643/spec.md) | 一部。接続先管理・直接試行。上流ログや個別モデル情報は入口の権限を記録。直接指定の拒否と接続先の公開範囲（ALC-004） |
 | `llmlb/src/api/router` | `inference.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-93f145d3](SPEC-93f145d3/spec.md)、[SPEC-30cb8020](SPEC-30cb8020/spec.md)、[SPEC-46feb631](SPEC-46feb631/spec.md) | 推論経路・キー権限・受付制御 |
 | `llmlb/src/api/router` | `metrics.rs` | [SPEC-30cb8020](SPEC-30cb8020/spec.md) | クラウド計測と日別出力の権限・経路 |
 | `llmlb/src/api/router` | `models.rs` | [SPEC-30cb8020](SPEC-30cb8020/spec.md)、[SPEC-46feb631](SPEC-46feb631/spec.md) | 一部。登録・削除・同期用一覧・配布マニフェストの経路と権限 |
@@ -381,9 +381,9 @@ node scripts/checks/check-spec-map.mjs llmlb/src/web/dashboard/src/pages
 | `llmlb/src/api` | `auth.rs` | [SPEC-30cb8020](SPEC-30cb8020/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md)、[SPEC-33142d58](SPEC-33142d58/spec.md) | 認証・登録受付と申請通知の開始 |
 | `llmlb/src/api` | `registration_requests.rs`、`users.rs` | [SPEC-30cb8020](SPEC-30cb8020/spec.md)、[SPEC-33142d58](SPEC-33142d58/spec.md)、[SPEC-46feb631](SPEC-46feb631/spec.md)、[SPEC-b0453ec1](SPEC-b0453ec1/spec.md) | 登録申請・ユーザー管理 |
 | `llmlb/src/api` | `audit_log.rs` | [SPEC-f8f85227](SPEC-f8f85227/spec.md)、[SPEC-b0453ec1](SPEC-b0453ec1/spec.md)、[SPEC-a826b293](SPEC-a826b293/spec.md) | 監査の検索・統計・検証 |
-| `llmlb/src/api` | `benchmarks.rs` | [SPEC-f9a001de](SPEC-f9a001de/spec.md) | 一部。サーバーのTPS測定の起動・参照権限、入力範囲、配分と標本 |
+| `llmlb/src/api` | `benchmarks.rs` | [SPEC-f9a001de](SPEC-f9a001de/spec.md)、[SPEC-a662f643](SPEC-a662f643/spec.md) | 一部。サーバーのTPS測定の起動・参照権限、入力範囲、配分と標本。試験の子要求の許可先（ALC-004） |
 | `llmlb/src/api` | `catalog.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。モデル追加時の検索。キャッシュ制御は未記載 |
-| `llmlb/src/api` | `cloud_models.rs`、`cloud_proxy.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-de1fe3e3](SPEC-de1fe3e3/spec.md) | 一部。クラウドモデルの列挙と転送。プロバイダー別の詳細は未記載。組織別の転送許可（DATA-001） |
+| `llmlb/src/api` | `cloud_models.rs`、`cloud_proxy.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-de1fe3e3](SPEC-de1fe3e3/spec.md)、[SPEC-a662f643](SPEC-a662f643/spec.md) | 一部。クラウドモデルの列挙と転送。プロバイダー別の詳細は未記載。組織別の転送許可（DATA-001）。`cloud_proxy.rs` の外部送信先（ALC-004） |
 | `llmlb/src/api` | `dashboard.rs`、`dashboard_ws.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md) | 一部。監視データと更新。イベント契約全般は未記載 |
 | `llmlb/src/api` | `endpoints.rs` | [SPEC-6d1e2454](SPEC-6d1e2454/spec.md)、[SPEC-f9a001de](SPEC-f9a001de/spec.md)、[SPEC-a662f643](SPEC-a662f643/spec.md)、[SPEC-de1fe3e3](SPEC-de1fe3e3/spec.md) | 一部。接続先の管理・直接指定。直接指定の許可（ALC-004）。外部の URL を持つ登録先の扱い（DATA-001） |
 | `llmlb/src/api` | `error.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-30cb8020](SPEC-30cb8020/spec.md) | 関連。APIエラーの応答 |
@@ -402,7 +402,7 @@ node scripts/checks/check-spec-map.mjs llmlb/src/web/dashboard/src/pages
 | `llmlb/src/api/models` | `tests.rs` | 未仕様 | 登録・配布APIのテスト |
 | `llmlb/src/api/models/tests` | `artifacts.rs`、`hf_client.rs`、`manifest.rs`、`model_name.rs`、`status_types.rs` | 未仕様 | 登録名・配布資材・マニフェスト・状態型のテスト |
 | `llmlb/src/api/openai` | `catalog.rs`、`model_filter.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-6d1e2454](SPEC-6d1e2454/spec.md)、[SPEC-a662f643](SPEC-a662f643/spec.md) | 一部。公開モデル一覧と絞り込み。モデル公開範囲（ALC-004） |
-| `llmlb/src/api/openai` | `cloud.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-de1fe3e3](SPEC-de1fe3e3/spec.md) | クラウドへの分岐。組織別の転送許可（DATA-001） |
+| `llmlb/src/api/openai` | `cloud.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-de1fe3e3](SPEC-de1fe3e3/spec.md)、[SPEC-a662f643](SPEC-a662f643/spec.md) | クラウドへの分岐。組織別の転送許可（DATA-001）。クラウド転送の許可先（ALC-004） |
 | `llmlb/src/api/openai` | `proxy_post.rs`、`tests.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md)、[SPEC-93f145d3](SPEC-93f145d3/spec.md)、[SPEC-0c7ba206](SPEC-0c7ba206/spec.md)、[SPEC-2fb5b95e](SPEC-2fb5b95e/spec.md)、[SPEC-a662f643](SPEC-a662f643/spec.md) | POSTの候補選択・転送とテスト。再試行先の制限（ALC-004） |
 | `llmlb/src/api/openai/tests` | `client_ip.rs`、`cloud_prefix.rs`、`image_proxy.rs`、`list_models.rs`、`payload.rs`、`routing.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md) | 関連。推論APIのテスト |
 | `llmlb/src/api/openai/tests` | `streaming_tps.rs`、`timeout_policy.rs` | [SPEC-0287c2d1](SPEC-0287c2d1/spec.md) | 関連。推論APIのテスト |

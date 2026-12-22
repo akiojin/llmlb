@@ -29,6 +29,7 @@ pub mod models;
 pub mod openai;
 /// OpenAI互換APIユーティリティ
 pub mod openai_util;
+pub(crate) mod organizations;
 pub mod proxy;
 pub mod registration_requests;
 /// Open Responses API (SPEC-0f1de549)

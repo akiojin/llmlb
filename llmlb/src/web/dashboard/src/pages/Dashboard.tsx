@@ -1,3 +1,4 @@
+import { Organizations } from '@/components/dashboard/Organizations'
 import { useDashboardViewModel } from '@/viewmodels/useDashboardViewModel'
 import { Header } from '@/components/dashboard/Header'
 import { OperationsOverview } from '@/components/dashboard/OperationsOverview'
@@ -566,13 +567,7 @@ export default function Dashboard() {
           {isAdmin && <UserModal key={'users-' + user?.id} inline open={activeTab === 'users'} onOpenChange={goHome} />}
           <ApiKeyModal key={'keys-' + user?.id} inline open={activeTab === 'keys'} onOpenChange={goHome} />
           {activeTab === 'audit' && <AuditLogPage inline onBack={goHome} />}
-          {activeTab === 'orgs' && (
-            <section className="rounded-lg border bg-card p-6">
-              <h2 className="font-semibold">Organization management is unavailable</h2>
-              <p className="mt-2 text-sm text-muted-foreground">This server does not support organizations or memberships.</p>
-              <a className="mt-4 inline-block text-sm underline" href="#users">Manage user accounts</a>
-            </section>
-          )}
+          {activeTab === 'orgs' && user && <Organizations key={user.id} account={user.id} admin={isAdmin} />}
           {activeTab === 'settings' && (
             <>
               <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-5">

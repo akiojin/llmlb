@@ -366,36 +366,28 @@ fn extract_bearer_or_cookie_token(headers: &HeaderMap) -> Result<String, Handler
 ///
 /// token の `password_changed_at` が DB の現在値より小さい場合は 401 を返す
 /// （= パスワードが変更/リセットされた後に発行前のトークンが使われている）。
-/// dev 固定ログイン（nil UUID）や DB 未登録ユーザーはスキップする。
-///
-/// DB 参照に失敗した場合は **fail-open**（セッションを有効として扱う）。
-/// 無効化は「DB の pca がトークンより新しい」と積極的に確認できた場合のみ行う。
-/// DB 障害時に全認証ユーザーをロックアウトすると、ダッシュボードの
-/// グレースフルデグレード（キャッシュ応答）を壊し自己 DoS となるため。
-/// JWT 自体は 24h で失効するので、障害中の無効化遅延は限定的。
+/// 現在のアカウントが存在し、発行時の権限と一致する場合だけセッションを許可する。
 pub(crate) async fn enforce_session_not_revoked(
     pool: &sqlx::SqlitePool,
     claims: &Claims,
 ) -> Result<(), HandlerError> {
-    let Ok(user_id) = uuid::Uuid::parse_str(&claims.sub) else {
-        return Ok(());
-    };
+    let user_id =
+        uuid::Uuid::parse_str(&claims.sub).map_err(|_| StatusCode::UNAUTHORIZED.into_response())?;
+    #[cfg(debug_assertions)]
     if user_id.is_nil() {
         return Ok(());
     }
     match crate::db::users::find_by_id(pool, user_id).await {
-        Ok(Some(user)) if claims.password_changed_at < user.password_changed_at => Err((
-            StatusCode::UNAUTHORIZED,
-            "Session revoked: please sign in again".to_string(),
-        )
-            .into_response()
-            .into()),
-        Ok(_) => Ok(()),
-        Err(e) => {
-            // fail-open: DB 障害時はセッションを有効扱いにして可用性を優先する。
-            tracing::warn!("Session revocation check skipped (DB error): {}", e);
+        Ok(Some(user)) if claims.password_changed_at >= user.password_changed_at => {
+            if claims.role != user.role
+                || (user.must_change_password && !claims.must_change_password)
+            {
+                return Err(StatusCode::FORBIDDEN.into_response().into());
+            }
             Ok(())
         }
+        Ok(_) => Err(StatusCode::UNAUTHORIZED.into_response().into()),
+        Err(_) => Err(StatusCode::SERVICE_UNAVAILABLE.into_response().into()),
     }
 }
 

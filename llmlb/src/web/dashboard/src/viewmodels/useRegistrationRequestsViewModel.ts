@@ -1,3 +1,4 @@
+import { organizationsApi, type Org } from '@/lib/api/organizations'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '@/hooks/useAuth'
@@ -18,6 +19,11 @@ export interface RegistrationRequestsViewModel {
   rejectRequest: RegistrationRequest | null
   approvalRole: 'admin' | 'viewer'
   setApprovalRole: (role: 'admin' | 'viewer') => void
+  organizations: Org[]
+  organizationId: string
+  setOrganizationId: (id: string) => void
+  localRole: string
+  setLocalRole: (role: string) => void
   isApproving: boolean
   isRejecting: boolean
   handleOpenApprove: (request: RegistrationRequest) => void
@@ -64,12 +70,25 @@ export function useRegistrationRequestsViewModel(open: boolean): RegistrationReq
     setApprovalRole('viewer')
   }
 
+  const [organizationId, setOrganizationId] = useState('')
+  const [localRole, setLocalRole] = useState('member')
+  const options = useQuery({
+    queryKey: ['approval-organizations', user?.id],
+    queryFn: ({ signal }) => organizationsApi.list(signal),
+    enabled: !!approveRequest && isAdmin && open,
+    retry: false,
+    gcTime: 0,
+  })
+  const organizations = options.data?.organizations.filter(o => o.state === 'active') ?? []
+  const assignmentRequired = !!options.data?.organizations.length
   const invalidateRequests = () => {
     void queryClient.invalidateQueries({ queryKey: queryKeys.registrationRequests() })
   }
   const approveMutation = useMutation({
     mutationFn: ({ id, role }: { id: string; role: 'admin' | 'viewer' }) =>
-      registrationRequestsApi.approve(id, role),
+      registrationRequestsApi.approve(id, role, organizationId ? {
+        organization_id: organizationId, organization_role: localRole,
+      } : undefined),
     onSuccess: () => {
       invalidateRequests()
       void queryClient.invalidateQueries({ queryKey: queryKeys.users() })
@@ -98,11 +117,15 @@ export function useRegistrationRequestsViewModel(open: boolean): RegistrationReq
     isLoading: query.isLoading,
     error: query.error?.message,
     approveRequest, rejectRequest, approvalRole, setApprovalRole,
-    isApproving: approveMutation.isPending,
+    organizations, organizationId, setOrganizationId, localRole, setLocalRole,
+    isApproving: approveMutation.isPending || options.isPending || options.isError ||
+      (assignmentRequired && !organizations.some(o => o.id === organizationId)),
     isRejecting: rejectMutation.isPending,
     handleOpenApprove: (request: RegistrationRequest) => {
       if (!isAdmin) return
       setApprovalRole('viewer')
+      setOrganizationId('')
+      setLocalRole('member')
       setApproveRequest(request)
     },
     handleCloseApprove: () => setApproveRequest(null),

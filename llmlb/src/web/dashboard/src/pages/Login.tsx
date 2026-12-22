@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { fetchWithAuth } from '@/lib/api/client'
 import { authApi } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -128,6 +129,28 @@ export default function LoginPage() {
                   )}
                 </Button>
               </form>
+              <details className="mt-4 text-sm">
+                <summary className="cursor-pointer">Accept invitation</summary>
+                <form className="mt-3 space-y-3" onSubmit={async event => {
+                  event.preventDefault()
+                  const form = event.currentTarget
+                  const data = new FormData(form)
+                  try {
+                    await fetchWithAuth('/api/auth/accept-invitation', {
+                      method: 'POST', body: JSON.stringify({ code: data.get('code'), password: data.get('newPassword') }),
+                    })
+                    form.reset()
+                    toast({ title: 'Membership activated. Sign in with your email.' })
+                  } catch {
+                    toast({ title: 'Check your invitation and password. Existing accounts must sign in first.', variant: 'destructive' })
+                  }
+                }}>
+                  <p>Already have an account? Sign in and open Organizations.</p>
+                  <Input name="code" type="password" autoComplete="off" placeholder="Invitation code" aria-label="Invitation code" required />
+                  <Input name="newPassword" type="password" autoComplete="new-password" placeholder="New password" aria-label="New password" required />
+                  <Button>Join organization</Button>
+                </form>
+              </details>
 
               <div className="mt-4 text-center text-sm text-muted-foreground">
                 Need an account?{' '}

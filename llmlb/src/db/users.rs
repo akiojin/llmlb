@@ -91,8 +91,8 @@ pub async fn create_with_id(
     .await
 }
 
-async fn insert(
-    pool: &SqlitePool,
+pub(crate) async fn insert<'a>(
+    pool: impl sqlx::Executor<'a, Database = sqlx::Sqlite>,
     id: Uuid,
     username: &str,
     password_hash: &str,

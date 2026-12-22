@@ -24,7 +24,20 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use crate::support::http::spawn_lb;
-use crate::support::lb::{spawn_test_lb, spawn_test_lb_with_db, test_jwt_secret};
+use crate::support::lb::{spawn_test_lb_with_db, test_jwt_secret};
+
+async fn seed_admin(pool: &sqlx::SqlitePool) {
+    llmlb::db::users::create_with_id(
+        pool,
+        "11111111-2222-4333-8444-555555555555".parse().unwrap(),
+        "dashboard@example.org",
+        "unused",
+        UserRole::Admin,
+        false,
+    )
+    .await
+    .unwrap();
+}
 
 /// アップデート確認のテストで GitHub Releases API のモックに使うリポジトリ
 const GITHUB_OWNER: &str = "test-owner";
@@ -48,6 +61,7 @@ async fn build_test_app_with_github_api(github_api_base_url: Option<String>) -> 
     std::env::set_var("USERPROFILE", &temp_dir);
 
     let db_pool = crate::support::lb::create_test_db_pool().await;
+    seed_admin(&db_pool).await;
     let endpoint_registry = EndpointRegistry::new(db_pool.clone())
         .await
         .expect("Failed to create endpoint registry");
@@ -109,7 +123,14 @@ async fn build_test_app_with_github_api(github_api_base_url: Option<String>) -> 
 type WsRequest = tokio_tungstenite::tungstenite::http::Request<()>;
 
 fn admin_jwt(secret: &str) -> String {
-    create_jwt("test-admin", UserRole::Admin, secret, false, 0).expect("create test jwt")
+    create_jwt(
+        "11111111-2222-4333-8444-555555555555",
+        UserRole::Admin,
+        secret,
+        false,
+        0,
+    )
+    .expect("create test jwt")
 }
 
 /// 認証情報を持たない WebSocket 接続リクエストを生成する。`query` は URL の `?` 以降。
@@ -374,6 +395,7 @@ async fn chat_completion(client: &Client, lb_addr: SocketAddr) -> reqwest::Respo
 #[tokio::test]
 async fn test_dashboard_websocket_connects_with_login_cookie() {
     let (server, db_pool) = spawn_test_lb_with_db().await;
+    seed_admin(&db_pool).await;
     let password_hash = llmlb::auth::password::hash_password("password123").unwrap();
     llmlb::db::users::create(
         &db_pool,
@@ -417,7 +439,8 @@ async fn test_dashboard_websocket_connects_with_login_cookie() {
 async fn test_dashboard_websocket_rejects_query_token() {
     use tokio_tungstenite::tungstenite::Error;
 
-    let server = spawn_test_lb().await;
+    let (server, db_pool) = spawn_test_lb_with_db().await;
+    seed_admin(&db_pool).await;
     let token = admin_jwt(&test_jwt_secret());
 
     let request = ws_request(server.addr(), Some(&format!("token={token}")));
@@ -439,7 +462,8 @@ async fn test_dashboard_websocket_rejects_query_token() {
 async fn test_dashboard_receives_node_registered_once_on_registration() {
     let mock = spawn_openai_compatible_mock().await;
     let sentinel_mock = spawn_openai_compatible_mock().await;
-    let server = spawn_test_lb().await;
+    let (server, db_pool) = spawn_test_lb_with_db().await;
+    seed_admin(&db_pool).await;
     let mut subscriber = DashboardSubscriber::connect(server.addr()).await;
     let client = Client::new();
 
@@ -473,7 +497,8 @@ async fn test_dashboard_receives_node_registered_once_on_registration() {
 #[tokio::test]
 async fn test_dashboard_receives_no_node_registered_on_failed_registration() {
     let mock = spawn_openai_compatible_mock().await;
-    let server = spawn_test_lb().await;
+    let (server, db_pool) = spawn_test_lb_with_db().await;
+    seed_admin(&db_pool).await;
     let client = Client::new();
     let existing_id = register_endpoint(&client, server.addr(), "existing-node", &mock.uri()).await;
     let mut subscriber = DashboardSubscriber::connect(server.addr()).await;
@@ -515,7 +540,8 @@ async fn test_dashboard_receives_no_node_registered_on_failed_registration() {
 async fn test_dashboard_receives_node_removed_once_on_deletion() {
     let mock = spawn_openai_compatible_mock().await;
     let sentinel_mock = spawn_openai_compatible_mock().await;
-    let server = spawn_test_lb().await;
+    let (server, db_pool) = spawn_test_lb_with_db().await;
+    seed_admin(&db_pool).await;
     let client = Client::new();
     let endpoint_id = register_endpoint(&client, server.addr(), "removed-node", &mock.uri()).await;
     let mut subscriber = DashboardSubscriber::connect(server.addr()).await;
@@ -551,7 +577,8 @@ async fn test_dashboard_receives_node_removed_once_on_deletion() {
 async fn test_dashboard_receives_no_node_removed_on_failed_deletion() {
     let mock = spawn_openai_compatible_mock().await;
     let sentinel_mock = spawn_openai_compatible_mock().await;
-    let server = spawn_test_lb().await;
+    let (server, db_pool) = spawn_test_lb_with_db().await;
+    seed_admin(&db_pool).await;
     let client = Client::new();
     let endpoint_id = register_endpoint(&client, server.addr(), "removed-node", &mock.uri()).await;
     let deleted = delete_endpoint(&client, server.addr(), &endpoint_id).await;
@@ -587,7 +614,8 @@ async fn test_dashboard_receives_no_node_removed_on_failed_deletion() {
 #[tokio::test]
 async fn test_dashboard_receives_metrics_updated_after_proxied_request() {
     let mock = spawn_openai_compatible_mock().await;
-    let server = spawn_test_lb().await;
+    let (server, db_pool) = spawn_test_lb_with_db().await;
+    seed_admin(&db_pool).await;
     let client = Client::new();
     let endpoint_id = register_endpoint(&client, server.addr(), "metrics-node", &mock.uri()).await;
     make_endpoint_routable(&client, server.addr(), &endpoint_id).await;
@@ -611,7 +639,8 @@ async fn test_dashboard_metrics_updated_is_coalesced_under_request_burst() {
     const QUIET_PERIOD: Duration = Duration::from_secs(3);
 
     let mock = spawn_openai_compatible_mock().await;
-    let server = spawn_test_lb().await;
+    let (server, db_pool) = spawn_test_lb_with_db().await;
+    seed_admin(&db_pool).await;
     let client = Client::new();
     let endpoint_id = register_endpoint(&client, server.addr(), "burst-node", &mock.uri()).await;
     make_endpoint_routable(&client, server.addr(), &endpoint_id).await;
@@ -655,7 +684,8 @@ async fn test_dashboard_metrics_updated_is_coalesced_under_request_burst() {
 async fn test_dashboard_receives_tps_updated_after_proxied_request() {
     // TPS は処理時間が 1 ms 以上のリクエストだけが計測対象になるため、応答を遅らせる
     let mock = spawn_openai_compatible_mock_with_delay(Duration::from_millis(50)).await;
-    let server = spawn_test_lb().await;
+    let (server, db_pool) = spawn_test_lb_with_db().await;
+    seed_admin(&db_pool).await;
     let client = Client::new();
     let endpoint_id = register_endpoint(&client, server.addr(), "tps-node", &mock.uri()).await;
     make_endpoint_routable(&client, server.addr(), &endpoint_id).await;

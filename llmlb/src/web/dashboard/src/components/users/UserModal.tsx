@@ -267,7 +267,20 @@ export function UserModal({ open, onOpenChange, inline }: UserModalProps) {
                 <SelectItem value="admin">Admin</SelectItem>
               </SelectContent>
             </Select>
-            <p className="text-sm text-muted-foreground">Viewers can use inference. Administrators can also manage users and settings.</p>
+            {registrations.organizations.length > 0 && <>
+              <label className="block text-sm">Initial organization
+                <select className="block w-full rounded border bg-background p-2" value={registrations.organizationId} onChange={e => registrations.setOrganizationId(e.target.value)}>
+                  <option value="">Select organization</option>
+                  {registrations.organizations.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
+                </select>
+              </label>
+              <label className="block text-sm">Organization role
+                <select className="block w-full rounded border bg-background p-2" value={registrations.localRole} onChange={e => registrations.setLocalRole(e.target.value)}>
+                  <option value="member">Member</option>
+                  <option value="admin">Organization administrator</option>
+                </select>
+              </label>
+            </>}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={registrations.handleCloseApprove}>Cancel</Button>

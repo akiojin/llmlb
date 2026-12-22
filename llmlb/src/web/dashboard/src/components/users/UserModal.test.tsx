@@ -1,3 +1,4 @@
+import { organizationsApi } from '@/lib/api/organizations'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent, { type UserEvent } from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -47,6 +48,7 @@ async function fill(user: UserEvent, field: HTMLElement, value: string) {
 }
 
 beforeEach(() => {
+  vi.spyOn(organizationsApi, 'list').mockResolvedValue({ organizations: [] })
   vi.spyOn(usersApi, 'list').mockResolvedValue([alice, bob])
   vi.spyOn(registrationRequestsApi, 'list').mockResolvedValue([])
 })
@@ -244,13 +246,14 @@ it('approves a request with a default viewer role and refreshes users and pendin
   const dialog = within(await screen.findByRole('dialog', { name: 'Approve registration' }))
   expect(dialog.getByRole('combobox', { name: 'Approval role' })).toHaveTextContent('Viewer')
   await user.click(dialog.getByRole('button', { name: 'Approve' }))
-  await waitFor(() => expect(approve).toHaveBeenCalledExactlyOnceWith('request-new', 'viewer'))
+  await waitFor(() => expect(approve).toHaveBeenCalledExactlyOnceWith('request-new', 'viewer', undefined))
   expect(invalidate).toHaveBeenCalledWith({ queryKey: ['registration-requests'] })
   expect(invalidate).toHaveBeenCalledWith({ queryKey: ['users'] })
   expect(invalidate).toHaveBeenCalledWith({ queryKey: ['notification-settings'] })
 })
 
-it('lets the administrator select admin explicitly for approval', async () => {
+it('assigns an initial membership independently of the global role', async () => {
+  vi.mocked(organizationsApi.list).mockResolvedValue({ organizations: [{ id: 'east', name: 'East', state: 'active' }] })
   vi.mocked(registrationRequestsApi.list).mockResolvedValue([pendingRequest])
   const approve = vi.spyOn(registrationRequestsApi, 'approve').mockResolvedValue({ ...alice, username: pendingRequest.username })
   const user = userEvent.setup()
@@ -259,8 +262,10 @@ it('lets the administrator select admin explicitly for approval', async () => {
   const dialog = within(await screen.findByRole('dialog', { name: 'Approve registration' }))
   await user.click(dialog.getByRole('combobox', { name: 'Approval role' }))
   await user.click(await screen.findByRole('option', { name: 'Admin' }))
+  expect(dialog.getByRole('button', { name: 'Approve' })).toBeDisabled()
+  await user.selectOptions(await dialog.findByLabelText('Initial organization'), 'east')
   await user.click(dialog.getByRole('button', { name: 'Approve' }))
-  await waitFor(() => expect(approve).toHaveBeenCalledExactlyOnceWith('request-new', 'admin'))
+  await waitFor(() => expect(approve).toHaveBeenCalledExactlyOnceWith('request-new', 'admin', { organization_id: 'east', organization_role: 'member' }))
 })
 
 it('rejects a request only after confirmation', async () => {

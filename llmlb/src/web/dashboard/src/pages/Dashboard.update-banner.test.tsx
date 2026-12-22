@@ -1,3 +1,5 @@
+import { organizationsApi } from '@/lib/api/organizations'
+import { usersApi } from '@/lib/api/users'
 import { registrationRequestsApi } from '@/lib/api'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -157,6 +159,9 @@ describe('Dashboard update banner', () => {
   it.each(['Settings', 'Force update now', 'Rollback to previous version'])(
     'clears %s on page exit',
     async name => {
+      vi.spyOn(organizationsApi, 'mine').mockResolvedValue({ memberships: [], invitations: [] })
+      vi.spyOn(organizationsApi, 'list').mockResolvedValue({ organizations: [] })
+      vi.spyOn(usersApi, 'list').mockResolvedValue([])
       const { user } = await renderDashboard({
         update: name === 'Rollback to previous version' ? upToDate : available({ payload: 'ready', kind: 'portable' }),
         system: { rollback_available: true },

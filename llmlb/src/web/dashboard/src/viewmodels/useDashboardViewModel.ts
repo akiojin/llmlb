@@ -28,8 +28,8 @@ export interface DashboardViewModel extends Omit<DashboardDataViewModel, 'system
   activityByEndpoint: ReadonlyMap<string, RequestActivity>
 }
 
-const pages = ['overview', 'models', 'keys', 'settings']
-const adminPages = ['endpoints', 'users', 'orgs', 'audit', 'statistics', 'history', 'clients', 'logs']
+const pages = ['overview', 'models', 'orgs', 'keys', 'settings']
+const adminPages = ['endpoints', 'users', 'audit', 'statistics', 'history', 'clients', 'logs']
 
 function subscribeNavigation(notify: () => void) {
   window.addEventListener('hashchange', notify)

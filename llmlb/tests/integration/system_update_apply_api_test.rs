@@ -20,7 +20,7 @@ fn test_jwt_secret() -> String {
 
 fn admin_jwt(secret: &str) -> String {
     llmlb::auth::jwt::create_jwt(
-        "test-admin",
+        "11111111-2222-4333-8444-555555555555",
         llmlb::common::auth::UserRole::Admin,
         secret,
         false,
@@ -44,7 +44,16 @@ async fn build_app_with_history(
     std::fs::create_dir_all(&temp_dir).unwrap();
     std::env::set_var("LLMLB_DATA_DIR", &temp_dir);
 
+    use llmlb::common::auth::UserRole;
     let db_pool = support::lb::create_test_db_pool().await;
+    for (id, role) in [
+        ("11111111-2222-4333-8444-555555555555", UserRole::Admin),
+        ("11111111-2222-4333-8444-555555555556", UserRole::Viewer),
+    ] {
+        llmlb::db::users::create_with_id(&db_pool, id.parse().unwrap(), id, "unused", role, false)
+            .await
+            .unwrap();
+    }
     let request_history = Arc::new(llmlb::db::request_history::RequestHistoryStorage::new(
         db_pool.clone(),
     ));
@@ -382,7 +391,7 @@ async fn update_history_requires_admin_and_is_absent_from_public_status() {
         .unwrap();
     assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
     let token = llmlb::auth::jwt::create_jwt(
-        "viewer",
+        "11111111-2222-4333-8444-555555555556",
         llmlb::common::auth::UserRole::Viewer,
         &secret,
         false,

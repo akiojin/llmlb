@@ -136,6 +136,9 @@ mod users_create_viewer_test;
 mod auth_api_test;
 
 // ユーザー管理API契約テスト
+#[path = "contract/organization_create.rs"]
+mod organization_create;
+
 #[path = "contract/users_api_test.rs"]
 mod users_api_test;
 

@@ -197,7 +197,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          version="${RELEASE_VERSION}"
+          version="${RELEASE_VERSION%%-*}"
           if [[ -z "$version" ]]; then
             echo "::error::Release version is not available."
             exit 1

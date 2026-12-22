@@ -6,7 +6,7 @@
 
 [#947](https://github.com/akiojin/llmlb/issues/947) の本文は各節への参照を持つ。対象は[仕様コメント](https://github.com/akiojin/llmlb/issues/947#issuecomment-6534004215)の「受け入れ基準」から「Edge Cases」の直前まで。計画・タスク・過去の実行証跡は対象外とする。
 
-[複数所属の本人決定](https://github.com/akiojin/llmlb/issues/947#issuecomment-7657176749)と[旧条件の失効・後続作業への引継ぎ](https://github.com/akiojin/llmlb/issues/947#issuecomment-7901330089)に従う。正本は設計ブランチ `work/gui-refresh` の [TEN-001 第5版](../../specs/SPEC-33142d58/spec.md) と [TEN-002 第14版](../../specs/SPEC-46feb631/spec.md)。旧版のチェックは履歴として保全し、新しい条件へ転記しない。
+[複数所属の本人決定](https://github.com/akiojin/llmlb/issues/947#issuecomment-7657176749)と[旧条件の失効・後続作業への引継ぎ](https://github.com/akiojin/llmlb/issues/947#issuecomment-7901330089)に従う。正本は設計ブランチ `work/gui-refresh` の [TEN-001 第5版](../../specs/SPEC-33142d58/spec.md) と [TEN-002 第15版](../../specs/SPEC-46feb631/spec.md)。旧版のチェックは履歴として保全し、新しい条件へ転記しない。
 
 本人の公開指示を受けた後、次の順で作業する。
 

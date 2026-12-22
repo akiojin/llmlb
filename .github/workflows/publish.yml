@@ -97,6 +97,15 @@ jobs:
         if: matrix.use_cross == true
         run: cargo install cross --git https://github.com/cross-rs/cross --tag v0.2.5
 
+      - name: Align Cargo version with RC tag
+        if: contains(env.RELEASE_VERSION, '-')
+        shell: bash
+        run: |
+          set -euo pipefail
+          sed -i.bak -e '/^\[workspace\.package\]/,/^\[/ s/^version = ".*"$/version = "'"$RELEASE_VERSION"'"/' Cargo.toml
+          rm -f Cargo.toml.bak
+          grep -A1 '^\[workspace.package\]' Cargo.toml
+
       - name: Build release binaries (cross)
         if: matrix.use_cross == true
         run: cross build --release --target ${{ matrix.target }} -p llmlb

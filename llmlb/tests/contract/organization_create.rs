@@ -215,6 +215,10 @@ async fn membership_lifecycle() {
         404
     );
     assert_eq!(
+        call(&app, &viewer, "GET", me, Value::Null).await.1["memberships"][0]["state"],
+        "active"
+    );
+    assert_eq!(
         call(&app, &viewer, "GET", me, Value::Null).await.1["memberships"][0]["role"],
         "member"
     );

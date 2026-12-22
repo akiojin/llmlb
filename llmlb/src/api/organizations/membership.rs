@@ -152,6 +152,7 @@ struct Invitation {
 #[derive(Serialize, sqlx::FromRow)]
 struct Membership {
     id: String,
+    state: String,
     name: String,
     role: String,
 }
@@ -400,7 +401,7 @@ pub(crate) async fn mine(
     let mut tx = s.db_pool.begin().await.map_err(|_| ERROR)?;
     let username:String=sqlx::query_scalar("SELECT username FROM users WHERE id=? AND password_changed_at<=? AND must_change_password=0")
  .bind(&c.sub).bind(c.password_changed_at).fetch_optional(&mut *tx).await.map_err(|_|ERROR)?.ok_or(StatusCode::UNAUTHORIZED)?;
-    let memberships=sqlx::query_as::<_,Membership>("SELECT o.id,o.name,m.role FROM organization_memberships m
+    let memberships=sqlx::query_as::<_,Membership>("SELECT o.id,o.name,o.state,m.role FROM organization_memberships m
  JOIN organizations o ON o.id=m.organization_id WHERE m.user_id=? AND o.state='active' ORDER BY o.comparison_name")
  .bind(&c.sub).fetch_all(&mut *tx).await.map_err(|_|ERROR)?;
     let invites=sqlx::query_as::<_,PersonalInvite>("SELECT i.id,o.name,i.role,i.expires_at FROM organization_invitations i

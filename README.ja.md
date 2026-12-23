@@ -653,14 +653,17 @@ LLM Load Balancer (OpenAI-compatible)
 登録画面または `POST /api/auth/register` にメール形式の username と password を送ると、
 `202` と `status: "pending"` が返ります。承認待ち申請として保存され、承認前はログインや
 API キー発行ができません。管理者は Manage Users で申請を承認・却下できます。
-承認時には admin / viewer を指定し、画面の初期値は viewer です。後からのロール変更にも対応し、
+承認時には admin / viewer（初期値は viewer）に加え、有効な組織と組織ロールを1組選びます。後からのロール変更にも対応し、
 最後の管理者は降格・削除できません。未処理申請の上限は 100 件です。
 
 管理 API は `GET /api/registration-requests`、
-`POST /api/registration-requests/:id/approve`（必須 `role`）、
-`DELETE /api/registration-requests/:id` です。JWT+Admin または `users.manage` API キーが必要です。
+`POST /api/registration-requests/:id/approve`（`role`、`organization_id`、`organization_role` が必須）、
+`DELETE /api/registration-requests/:id` です。承認・却下は全体管理者のJWTに限り、一覧は `users.manage` キーでも取得できます。
+所属指定がないと400で申請は残ります。有効な組織がなければ作成または復元してから再試行してください。
+所属のあるユーザーの削除は409になります。最後の組織管理者には後任を置き、全所属を解除してから削除します。
+移行済みDBでは旧版を起動できません。[切替と復旧の手順](docs/authentication.md#organization-schema-upgrade)を事前に確認してください。
 新規申請は設定済みの管理者通知メール経路でも通知します。メール未設定でも申請は保存されます。
-6.4.0 で招待 API と未使用コードを廃止しました。
+6.4.0 で廃止した登録用招待コードと組織への招待は別の仕組みです。
 
 #### APIキー（permissions）
 
@@ -670,7 +673,7 @@ API キー発行ができません。管理者は Manage Users で申請を承�
 | `openai.models.read` | OpenAI互換モデル一覧（`GET /v1/models*`） |
 | `endpoints.read` | エンドポイントREAD（`GET /api/endpoints*`） |
 | `endpoints.manage` | エンドポイントWRITE（`POST/PUT/DELETE /api/endpoints*`, `POST /api/endpoints/:id/test`, `POST /api/endpoints/:id/sync`, `POST /api/endpoints/:id/download`） |
-| `users.manage` | ユーザー・登録申請管理（`/api/users*`、`/api/registration-requests*`） |
+| `users.manage` | ユーザー管理と登録申請一覧（`/api/users*`、`GET /api/registration-requests`） |
 | `models.manage` | モデル登録/削除（`POST /api/models/register`, `DELETE /api/models/*`） |
 | `registry.read` | モデルレジストリ/一覧（`GET /api/models/registry/*`, `GET /api/models`, `GET /api/models/hub`） |
 | `logs.read` | エンドポイントログ（`GET /api/endpoints/:id/logs`） |

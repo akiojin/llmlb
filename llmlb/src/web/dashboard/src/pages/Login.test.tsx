@@ -60,6 +60,23 @@ describe('LoginPage', () => {
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled()
   })
 
+  it('blocks duplicate invitation submissions and permits a retry on failure', async () => {
+    const pending = deferred<Response>()
+    const send = vi.fn<typeof fetch>().mockReturnValue(pending.promise)
+    vi.stubGlobal('fetch', send)
+    const user = userEvent.setup()
+    renderLogin()
+    await user.click(screen.getByText('Accept invitation'))
+    expect(screen.getByLabelText('New password')).toHaveAccessibleDescription(/72 bytes/)
+    await user.type(screen.getByLabelText('Invitation code'), 'fixture')
+    await user.type(screen.getByLabelText('New password'), 'Example1')
+    await user.dblClick(screen.getByRole('button', { name: 'Join organization' }))
+    expect(screen.getByRole('button', { name: 'Joining…' })).toBeDisabled()
+    expect(send).toHaveBeenCalledTimes(1)
+    pending.reject(new Error('offline'))
+    expect(await screen.findByRole('button', { name: 'Join organization' })).toBeEnabled()
+  })
+
   it('does not submit while a required field is empty', async () => {
     const login = vi.spyOn(authApi, 'login')
     renderLogin()

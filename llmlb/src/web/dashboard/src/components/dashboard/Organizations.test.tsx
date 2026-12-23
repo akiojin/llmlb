@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { renderPage } from '@/test/render'
+import { deferred, renderPage } from '@/test/render'
 import { organizationsApi } from '@/lib/api/organizations'
 import { usersApi } from '@/lib/api/users'
 import { Organizations } from './Organizations'
@@ -12,15 +12,22 @@ describe('Organizations', () => {
     vi.spyOn(organizationsApi, 'mine').mockResolvedValue({ memberships: [], invitations: [] })
     vi.spyOn(organizationsApi, 'list').mockResolvedValue({ organizations: [] })
     vi.spyOn(usersApi, 'list').mockResolvedValue([])
-    const create = vi.spyOn(organizationsApi, 'update').mockResolvedValue({
-      organization: { id: 'a', name: 'East', state: 'active' }, initial_passwords: [{ generated_password: 'example' }],
-    })
-    renderPage(<Organizations admin account="root" />)
+    const pending = deferred<Awaited<ReturnType<typeof organizationsApi.update>>>()
+    const create = vi.spyOn(organizationsApi, 'update').mockReturnValue(pending.promise)
+    const { rerender } = renderPage(<Organizations admin account="root" />)
     await user.type(await screen.findByLabelText('Organization name'), 'East')
     await user.click(screen.getByLabelText('Create a new administrator account'))
     await user.type(screen.getByLabelText('New administrator email'), 'alice@example.com')
     await user.click(screen.getByRole('button', { name: 'Create organization' }))
     expect(create).toHaveBeenCalledWith('/api/organizations', 'POST', { name: 'East', administrators: [{ username: 'alice@example.com' }] })
+    rerender(<Organizations admin account="root" active={false} />)
+    expect(screen.queryByText('Initial password · shown once')).not.toBeInTheDocument()
+    pending.resolve({
+      organization: { id: 'a', name: 'East', state: 'active' }, initial_passwords: [{ generated_password: 'example' }],
+    })
+    await waitFor(() => expect(organizationsApi.mine).toHaveBeenCalledTimes(2))
+    expect(screen.queryByText('Initial password · shown once')).not.toBeInTheDocument()
+    rerender(<Organizations admin account="root" active />)
     await user.click(await screen.findByRole('button', { name: 'Dismiss password' }))
     expect(screen.queryByText('Initial password · shown once')).not.toBeInTheDocument()
   })

@@ -238,6 +238,7 @@ it.each(['Approve', 'Reject'])('clears the %s confirmation on page exit', async 
 
 it('approves a request with a default viewer role and refreshes users and pending requests', async () => {
   vi.mocked(registrationRequestsApi.list).mockResolvedValue([pendingRequest])
+  vi.mocked(organizationsApi.list).mockResolvedValue({ organizations: [{ id: 'east', name: 'East', state: 'active' }] })
   const approve = vi.spyOn(registrationRequestsApi, 'approve').mockResolvedValue({ ...bob, username: pendingRequest.username })
   const user = userEvent.setup()
   const { queryClient } = await renderModal()
@@ -245,8 +246,9 @@ it('approves a request with a default viewer role and refreshes users and pendin
   await user.click(await screen.findByRole('button', { name: 'Approve new@example.com' }))
   const dialog = within(await screen.findByRole('dialog', { name: 'Approve registration' }))
   expect(dialog.getByRole('combobox', { name: 'Approval role' })).toHaveTextContent('Viewer')
+  await user.selectOptions(await dialog.findByLabelText('Initial organization'), 'east')
   await user.click(dialog.getByRole('button', { name: 'Approve' }))
-  await waitFor(() => expect(approve).toHaveBeenCalledExactlyOnceWith('request-new', 'viewer', undefined))
+  await waitFor(() => expect(approve).toHaveBeenCalledExactlyOnceWith('request-new', 'viewer', { organization_id: 'east', organization_role: 'member' }))
   expect(invalidate).toHaveBeenCalledWith({ queryKey: ['registration-requests'] })
   expect(invalidate).toHaveBeenCalledWith({ queryKey: ['users'] })
   expect(invalidate).toHaveBeenCalledWith({ queryKey: ['notification-settings'] })
@@ -278,4 +280,18 @@ it('rejects a request only after confirmation', async () => {
   expect(reject).not.toHaveBeenCalled()
   await user.click(dialog.getByRole('button', { name: 'Reject' }))
   await waitFor(() => expect(reject).toHaveBeenCalledExactlyOnceWith('request-new'))
+})
+
+it.each(['error', 'empty', 'archived'])('explains why approval is blocked: %s', async (state) => {
+  vi.mocked(registrationRequestsApi.list).mockResolvedValue([pendingRequest])
+  if (state === 'error') vi.mocked(organizationsApi.list).mockRejectedValue(new Error('offline'))
+  if (state === 'archived') vi.mocked(organizationsApi.list).mockResolvedValue({ organizations: [{ id: 'a', name: 'A', state: 'archived' }] })
+  const user = userEvent.setup()
+  await renderModal()
+  await user.click(await screen.findByRole('button', { name: 'Approve new@example.com' }))
+  const dialog = within(await screen.findByRole('dialog', { name: 'Approve registration' }))
+  await dialog.findByText(state === 'error' ? /Could not load organizations/ : /Create or restore/)
+  const button = dialog.getByRole('button', { name: 'Approve' })
+  expect(button).toBeDisabled()
+  expect(button.querySelector('.animate-spin')).toBeNull()
 })

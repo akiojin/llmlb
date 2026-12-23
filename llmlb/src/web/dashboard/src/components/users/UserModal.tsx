@@ -267,7 +267,8 @@ export function UserModal({ open, onOpenChange, inline }: UserModalProps) {
                 <SelectItem value="admin">Admin</SelectItem>
               </SelectContent>
             </Select>
-            {registrations.organizations.length > 0 && <>
+            {registrations.approvalMessage && <p role="status">{registrations.approvalMessage}</p>}
+            {!registrations.approvalMessage && registrations.organizations.length > 0 && <>
               <label className="block text-sm">Initial organization
                 <select className="block w-full rounded border bg-background p-2" value={registrations.organizationId} onChange={e => registrations.setOrganizationId(e.target.value)}>
                   <option value="">Select organization</option>
@@ -284,7 +285,7 @@ export function UserModal({ open, onOpenChange, inline }: UserModalProps) {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={registrations.handleCloseApprove}>Cancel</Button>
-            <Button onClick={registrations.handleApprove} disabled={registrations.isApproving}>
+            <Button onClick={registrations.handleApprove} disabled={!registrations.canApprove}>
               {registrations.isApproving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Approve
             </Button>

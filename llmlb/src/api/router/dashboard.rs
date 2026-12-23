@@ -39,11 +39,14 @@ pub(super) fn api_routes(state: &AppState) -> Router<AppState> {
         )
         .route("/dashboard/stats", get(dashboard::get_stats))
         .route("/dashboard/activity", get(dashboard::get_activity))
+        .route("/dashboard/overview", get(dashboard::get_overview));
+    // Instance-wide history and reports have no tenant predicate yet.
+    // Keep these routes closed to every non-admin, including former members.
+    let reports = Router::new()
         .route(
             "/dashboard/request-history",
             get(dashboard::get_request_history),
         )
-        .route("/dashboard/overview", get(dashboard::get_overview))
         .route(
             "/dashboard/request-responses",
             get(dashboard::list_request_responses),
@@ -73,11 +76,6 @@ pub(super) fn api_routes(state: &AppState) -> Router<AppState> {
             get(dashboard::get_all_model_stats),
         )
         // SPEC-62ac4b68: Clients分析API
-        .route("/benchmarks/tps", post(benchmarks::start_tps_benchmark))
-        .route(
-            "/benchmarks/tps/{run_id}",
-            get(benchmarks::get_tps_benchmark),
-        )
         .route("/dashboard/clients", get(dashboard::get_client_rankings))
         .route(
             "/dashboard/clients/timeline",
@@ -98,6 +96,16 @@ pub(super) fn api_routes(state: &AppState) -> Router<AppState> {
         .route(
             "/dashboard/clients/{ip}/api-keys",
             get(dashboard::get_client_api_keys),
+        )
+        .route_layer(middleware::from_fn(
+            crate::auth::middleware::require_admin_role_middleware,
+        ));
+    let dashboard_general_routes = dashboard_general_routes
+        .merge(reports)
+        .route("/benchmarks/tps", post(benchmarks::start_tps_benchmark))
+        .route(
+            "/benchmarks/tps/{run_id}",
+            get(benchmarks::get_tps_benchmark),
         )
         // SPEC-62ac4b68: 設定API（閾値設定等）
         .route(

@@ -48,8 +48,8 @@ function RoleSelect({ role = 'member', label }: { role?: Role; label: string }) 
   </select>
 }
 
-export function Organizations({ admin, account }: { admin: boolean; account: string }) {
-  const { archived, showArchived, direct, setDirect, password, setPassword, busy, notice, failure, setFailure, directory, users, options, org, base, manage, roster, switchTo, run } = useOrganizationsViewModel(admin, account)
+export function Organizations({ admin, account, active = true }: { admin: boolean; account: string; active?: boolean }) {
+  const { archived, showArchived, direct, setDirect, password, setPassword, busy, notice, failure, setFailure, directory, users, options, org, base, manage, roster, switchTo, run } = useOrganizationsViewModel(admin, account, active)
   function submit(action: (data: FormData) => void) {
     return (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault()
@@ -61,8 +61,10 @@ export function Organizations({ admin, account }: { admin: boolean; account: str
       action(data)
     }
   }
-  if (directory.isPending) return <p role="status">Loading organizations…</p>
-  if (directory.error) return <div role="alert" className={panel}>
+  // Keep the in-flight mutation and unacknowledged password in memory, never in hidden DOM.
+  if (!active) return null
+  if (!password && directory.isPending) return <p role="status">Loading organizations…</p>
+  if (!password && directory.error) return <div role="alert" className={panel}>
     {directory.error instanceof ApiError && directory.error.status === 404 ? 'Organization management is unavailable on this server.' : 'Could not load organizations.'}
     <Button onClick={() => void directory.refetch()}>Retry</Button>
   </div>
@@ -77,12 +79,12 @@ export function Organizations({ admin, account }: { admin: boolean; account: str
     {failure && <p className="text-destructive" role="alert">{failure}</p>}
     {notice && <p role="status">{notice}</p>}
     <fieldset disabled={busy} className="min-w-0 space-y-5">
-      {directory.data.invitations.map(inv => <div key={inv.id} className={panel}>
+      {directory.data?.invitations.map(inv => <div key={inv.id} className={panel}>
         <h2 className="flex items-center gap-2"><Mail size={16} /> Invitation to {inv.name}</h2>
         <p>{roleName(inv.role)} · expires {new Date(inv.expires_at * 1000).toLocaleString()}</p>
         <Button onClick={() => void run('/api/me/invitations/' + inv.id + '/accept', 'POST', {}, 'Invitation accepted.')}>Accept invitation</Button>
       </div>)}
-      {admin && <details className={panel} open={!directory.data.all.length}>
+      {admin && <details className={panel} open={!directory.data?.all.length}>
         <summary className="cursor-pointer font-semibold">Create organization</summary>
         <form className={row} onSubmit={submit(d => void run(root, 'POST', {
           name: value(d, 'name'), administrators: [direct ? { username: value(d, 'email') } : { user_id: value(d, 'account') }],

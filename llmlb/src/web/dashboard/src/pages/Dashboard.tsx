@@ -567,7 +567,7 @@ export default function Dashboard() {
           {isAdmin && <UserModal key={'users-' + user?.id} inline open={activeTab === 'users'} onOpenChange={goHome} />}
           <ApiKeyModal key={'keys-' + user?.id} inline open={activeTab === 'keys'} onOpenChange={goHome} />
           {activeTab === 'audit' && <AuditLogPage inline onBack={goHome} />}
-          {activeTab === 'orgs' && user && <Organizations key={user.id} account={user.id} admin={isAdmin} />}
+          {user && <Organizations key={user.id + ':' + isAdmin} active={activeTab === 'orgs'} account={user.id} admin={isAdmin} />}
           {activeTab === 'settings' && (
             <>
               <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-5">

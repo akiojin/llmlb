@@ -13,7 +13,7 @@ function message(error: unknown) {
   return 'Could not complete this request. Refresh to check the current state.'
 }
 
-export function useOrganizationsViewModel(admin: boolean, account: string) {
+export function useOrganizationsViewModel(admin: boolean, account: string, active: boolean) {
   const [selected, select] = useState('')
   const [archived, showArchived] = useState(false)
   const [direct, setDirect] = useState(false)
@@ -24,20 +24,20 @@ export function useOrganizationsViewModel(admin: boolean, account: string) {
 
   const scope = ['organizations', account, admin]
   const directory = useQuery({
-    queryKey: scope, gcTime: 0, retry: false, refetchInterval: 30000,
+    queryKey: scope, enabled: active, gcTime: 0, retry: false, refetchInterval: 30000,
     queryFn: async ({ signal }) => {
       const personal = await organizationsApi.mine(signal)
       const all = admin ? (await organizationsApi.list(signal)).organizations : personal.memberships
       return { all, invitations: personal.invitations }
     },
   })
-  const users = useQuery({ queryKey: [...scope, 'users'], enabled: admin, gcTime: 0, queryFn: usersApi.list })
+  const users = useQuery({ queryKey: [...scope, 'users'], enabled: active && admin, gcTime: 0, queryFn: usersApi.list })
   const options = directory.data?.all.filter(o => archived || o.state !== 'archived') ?? []
   const org = options.find(o => o.id === selected) ?? options[0]
   const base = root + '/' + org?.id
   const manage = admin || org?.role === 'admin'
   const roster = useQuery({
-    queryKey: [...scope, 'roster', org?.id], enabled: manage && org?.state === 'active',
+    queryKey: [...scope, 'roster', org?.id], enabled: active && manage && org?.state === 'active',
     gcTime: 0, retry: false, refetchInterval: 15000,
     queryFn: ({ signal }) => organizationsApi.members(org!.id, signal),
   })

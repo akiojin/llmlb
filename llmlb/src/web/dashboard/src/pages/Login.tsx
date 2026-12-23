@@ -9,6 +9,7 @@ import { toast } from '@/hooks/use-toast'
 import { Cpu, Lock, User } from 'lucide-react'
 
 export default function LoginPage() {
+  const [joining, setJoining] = useState(false)
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [isLoading, setIsLoading] = useState(false)
@@ -133,6 +134,8 @@ export default function LoginPage() {
                 <summary className="cursor-pointer">Accept invitation</summary>
                 <form className="mt-3 space-y-3" onSubmit={async event => {
                   event.preventDefault()
+                  if (joining) return
+                  setJoining(true)
                   const form = event.currentTarget
                   const data = new FormData(form)
                   try {
@@ -143,12 +146,15 @@ export default function LoginPage() {
                     toast({ title: 'Membership activated. Sign in with your email.' })
                   } catch {
                     toast({ title: 'Check your invitation and password. Existing accounts must sign in first.', variant: 'destructive' })
+                  } finally {
+                    setJoining(false)
                   }
                 }}>
                   <p>Already have an account? Sign in and open Organizations.</p>
                   <Input name="code" type="password" autoComplete="off" placeholder="Invitation code" aria-label="Invitation code" required />
-                  <Input name="newPassword" type="password" autoComplete="new-password" placeholder="New password" aria-label="New password" required />
-                  <Button>Join organization</Button>
+                  <p id="invitation-password-help">Use at least 8 characters and at most 72 bytes, including an uppercase letter (A–Z) and a digit (0–9).</p>
+                  <Input aria-describedby="invitation-password-help" name="newPassword" type="password" autoComplete="new-password" placeholder="New password" aria-label="New password" required />
+                  <Button disabled={joining}>{joining ? 'Joining…' : 'Join organization'}</Button>
                 </form>
               </details>
 

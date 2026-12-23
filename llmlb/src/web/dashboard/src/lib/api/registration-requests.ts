@@ -9,7 +9,7 @@ export interface RegistrationRequest {
 
 export const registrationRequestsApi = {
   list: () => fetchWithAuth<RegistrationRequest[]>('/api/registration-requests'),
-  approve: (id: string, role: 'admin' | 'viewer', assignment?: { organization_id: string; organization_role: string }) =>
+  approve: (id: string, role: 'admin' | 'viewer', assignment: { organization_id: string; organization_role: string }) =>
     fetchWithAuth<User>(`/api/registration-requests/${id}/approve`, {
       method: 'POST',
       body: JSON.stringify({ role, ...assignment }),

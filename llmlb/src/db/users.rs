@@ -342,9 +342,26 @@ pub async fn update_last_login(pool: &SqlitePool, id: Uuid) -> Result<(), LbErro
 /// * `Ok(())` - 削除成功
 /// * `Err(LbError)` - 削除失敗
 pub async fn delete(pool: &SqlitePool, id: Uuid) -> Result<(), LbError> {
+    // Serialize the membership check and deletion with invitation acceptance.
+    let mut tx = pool
+        .begin_with("BEGIN IMMEDIATE")
+        .await
+        .map_err(super::registration_requests::map_write_error)?;
+    let member: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM organization_memberships WHERE user_id=?)")
+            .bind(id.to_string())
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(super::registration_requests::map_write_error)?;
+    if member {
+        return Err(LbError::Conflict("Remove all organization memberships before deleting this account. Assign a replacement for any last organization administrator first.".into()));
+    }
     sqlx::query("DELETE FROM users WHERE id = ?")
         .bind(id.to_string())
-        .execute(pool)
+        .execute(&mut *tx)
+        .await
+        .map_err(super::registration_requests::map_write_error)?;
+    tx.commit()
         .await
         .map_err(super::registration_requests::map_write_error)?;
 

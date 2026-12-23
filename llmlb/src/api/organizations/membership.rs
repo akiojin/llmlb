@@ -453,13 +453,17 @@ pub(crate) async fn invite(
     finish(tx).await?;
     tokio::spawn(async move {
         use crate::notifications::{
-            MailMessage, MailTransport, NotificationSnapshot, SmtpCredentials, SmtpMailTransport,
+            load_settings, MailMessage, MailTransport, SmtpCredentials, SmtpMailTransport,
         };
         let credentials = SmtpCredentials::from_env();
-        let Ok(settings) = NotificationSnapshot::load(&s.db_pool, &credentials).await else {
+        let Ok(settings) = load_settings(&crate::db::settings::SettingsStorage::new(
+            s.db_pool.clone(),
+        ))
+        .await
+        else {
             return;
         };
-        if settings.delivery.is_err() {
+        if !crate::notifications::config::invitation_delivery_enabled(&settings, &credentials) {
             return;
         }
         let transport = SmtpMailTransport::new(s.db_pool, credentials);

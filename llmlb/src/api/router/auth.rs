@@ -50,6 +50,15 @@ pub(super) fn routes(state: &AppState) -> Router<AppState> {
         ));
 
     let organizations = Router::new()
+        // Registration decisions require an authenticated global admin, never delegated keys.
+        .route(
+            "/registration-requests/{id}/approve",
+            post(registration_requests::approve),
+        )
+        .route(
+            "/registration-requests/{id}",
+            delete(registration_requests::reject),
+        )
         .route("/organizations/{id}/archive", post(org::archive))
         .route("/organizations/{id}/restore", post(org::restore))
         .route(
@@ -81,14 +90,6 @@ pub(super) fn routes(state: &AppState) -> Router<AppState> {
     let users_routes = Router::new()
         .route("/users", get(users::list_users).post(users::create_user))
         .route("/registration-requests", get(registration_requests::list))
-        .route(
-            "/registration-requests/{id}/approve",
-            post(registration_requests::approve),
-        )
-        .route(
-            "/registration-requests/{id}",
-            delete(registration_requests::reject),
-        )
         .route(
             "/users/{id}",
             put(users::update_user).delete(users::delete_user),

@@ -24,6 +24,8 @@ export interface RegistrationRequestsViewModel {
   setOrganizationId: (id: string) => void
   localRole: string
   setLocalRole: (role: string) => void
+  canApprove: boolean
+  approvalMessage?: string
   isApproving: boolean
   isRejecting: boolean
   handleOpenApprove: (request: RegistrationRequest) => void
@@ -80,15 +82,22 @@ export function useRegistrationRequestsViewModel(open: boolean): RegistrationReq
     gcTime: 0,
   })
   const organizations = options.data?.organizations.filter(o => o.state === 'active') ?? []
-  const assignmentRequired = !!options.data?.organizations.length
+  const approvalMessage = options.isError
+    ? 'Could not load organizations. Reopen this dialog to retry.'
+    : options.isPending
+      ? 'Loading organizations…'
+      : !organizations.length
+        ? 'Create or restore an organization before approving this request.'
+        : undefined
+  const canApprove = !approvalMessage && organizations.some(o => o.id === organizationId)
   const invalidateRequests = () => {
     void queryClient.invalidateQueries({ queryKey: queryKeys.registrationRequests() })
   }
   const approveMutation = useMutation({
     mutationFn: ({ id, role }: { id: string; role: 'admin' | 'viewer' }) =>
-      registrationRequestsApi.approve(id, role, organizationId ? {
+      registrationRequestsApi.approve(id, role, {
         organization_id: organizationId, organization_role: localRole,
-      } : undefined),
+      }),
     onSuccess: () => {
       invalidateRequests()
       void queryClient.invalidateQueries({ queryKey: queryKeys.users() })
@@ -118,8 +127,9 @@ export function useRegistrationRequestsViewModel(open: boolean): RegistrationReq
     error: query.error?.message,
     approveRequest, rejectRequest, approvalRole, setApprovalRole,
     organizations, organizationId, setOrganizationId, localRole, setLocalRole,
-    isApproving: approveMutation.isPending || options.isPending || options.isError ||
-      (assignmentRequired && !organizations.some(o => o.id === organizationId)),
+    isApproving: approveMutation.isPending,
+    canApprove: canApprove && !approveMutation.isPending,
+    approvalMessage,
     isRejecting: rejectMutation.isPending,
     handleOpenApprove: (request: RegistrationRequest) => {
       if (!isAdmin) return
@@ -132,7 +142,7 @@ export function useRegistrationRequestsViewModel(open: boolean): RegistrationReq
     handleOpenReject: (request: RegistrationRequest) => { if (isAdmin) setRejectRequest(request) },
     handleCloseReject: () => setRejectRequest(null),
     handleApprove: () => {
-      if (isAdmin && approveRequest && !approveMutation.isPending) {
+      if (isAdmin && approveRequest && canApprove && !approveMutation.isPending) {
         approveMutation.mutate({ id: approveRequest.id, role: approvalRole })
       }
     },

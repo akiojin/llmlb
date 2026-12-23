@@ -469,4 +469,81 @@ async fn new_user_can_consume_an_invitation_once() {
         .unwrap()
         .is_empty());
     assert_eq!(counts(&pool).await, (1, 2, 2, 3));
+    let user = sqlx::query_scalar::<_, String>("SELECT id FROM users WHERE username=?")
+        .bind(email)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let viewer = llmlb::auth::jwt::create_jwt(
+        &user,
+        UserRole::Viewer,
+        &crate::support::lb::test_jwt_secret(),
+        false,
+        0,
+    )
+    .unwrap();
+    assert_eq!(
+        call(
+            &app,
+            &owner,
+            "DELETE",
+            &format!("/api/users/{user}"),
+            Value::Null
+        )
+        .await
+        .0,
+        409
+    );
+    let org_id = org["organization"]["id"].as_str().unwrap();
+    for removed in [false, true] {
+        if removed {
+            assert_eq!(
+                call(
+                    &app,
+                    &owner,
+                    "DELETE",
+                    &format!("{PATH}/{org_id}/members/{user}"),
+                    Value::Null
+                )
+                .await
+                .0,
+                204
+            );
+        }
+        for resource in [
+            "request-history",
+            "request-responses",
+            "request-responses/export",
+            "request-responses/1",
+            "clients",
+            "logs/lb",
+            "stats/tokens",
+        ] {
+            assert_eq!(
+                call(
+                    &app,
+                    &viewer,
+                    "GET",
+                    &format!("/api/dashboard/{resource}"),
+                    Value::Null
+                )
+                .await
+                .0,
+                403,
+                "{resource} removed={removed}"
+            );
+        }
+    }
+    assert_eq!(
+        call(
+            &app,
+            &owner,
+            "DELETE",
+            &format!("/api/users/{user}"),
+            Value::Null
+        )
+        .await
+        .0,
+        204
+    );
 }

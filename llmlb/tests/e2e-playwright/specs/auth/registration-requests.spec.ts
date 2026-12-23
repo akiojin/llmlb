@@ -29,11 +29,12 @@ async function openRequests(page: Page) {
   return dashboard.userModal
 }
 
-async function approve(page: Page, pending: PendingRegistration, role: 'admin' | 'viewer') {
+async function approve(page: Page, organizationId: string, pending: PendingRegistration, role: 'admin' | 'viewer') {
   const row = page.getByTestId(`registration-request-${pending.id}`)
   await expect(row).toContainText(pending.username)
   await row.getByRole('button', { name: `Approve ${pending.username}`, exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Approve registration', exact: true })
+  await dialog.getByLabel('Initial organization').selectOption(organizationId)
   const roleSelect = dialog.getByRole('combobox', { name: 'Approval role', exact: true })
   await expect(roleSelect).toHaveText('Viewer')
   if (role === 'admin') {
@@ -45,7 +46,7 @@ async function approve(page: Page, pending: PendingRegistration, role: 'admin' |
   await dialog.getByRole('button', { name: 'Approve', exact: true }).click()
   const response = await responsePromise
   expect(response.status()).toBe(201)
-  expect(response.request().postDataJSON()).toEqual({ role })
+  expect(response.request().postDataJSON()).toEqual({ role, organization_id: organizationId, organization_role: 'member' })
   expect(await response.json()).toMatchObject({ username: pending.username, role })
   await expect(dialog).not.toBeVisible()
   await expect(row).toHaveCount(0)
@@ -112,8 +113,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await testInfo.attach(`pending-registrations-${colorScheme}`, {
         body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png',
       })
-      await approve(page, viewer, 'viewer')
-      await approve(page, admin, 'admin')
+      const organizationId = await registrationApi.createOrganization()
+      await approve(page, organizationId, viewer, 'viewer')
+      await approve(page, organizationId, admin, 'admin')
       const remainingIds = (await registrationApi.pending()).map((item) => item.id)
       expect(remainingIds).not.toContain(viewer.id)
       expect(remainingIds).not.toContain(admin.id)

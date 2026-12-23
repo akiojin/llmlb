@@ -58,13 +58,14 @@ export function useDashboardDataViewModel({ pollingInterval, isViewer }: {
 
   const { data: dailyStats } = useQuery({
     queryKey: queryKeys.dashboardTodayRequests(),
+    enabled: !isViewer,
     queryFn: () => dashboardApi.getDailyTokenStats(1),
     refetchInterval: 5000,
   })
   useInvalidateOn(['metrics'], queryKeys.dashboardTodayRequests())
   // Daily statistics use UTC dates. A missing day is an actual zero; loading is unknown.
   const today = new Date().toISOString().slice(0, 10)
-  const todayRequests = dailyStats ? dailyStats.find((day) => day.date === today)?.request_count ?? 0 : undefined
+  const todayRequests = !isViewer && dailyStats ? dailyStats.find((day) => day.date === today)?.request_count ?? 0 : undefined
 
   const { data: systemInfo } = useQuery({
     queryKey: queryKeys.systemInfo(),

@@ -52,31 +52,26 @@ pub async fn approve(
     organizations::authorize(&mut tx, &actor)
         .await
         .map_err(IntoResponse::into_response)?;
+    let (Some(org), Some(role)) = (request.organization_id, request.organization_role) else {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Choose an active organization and organization role",
+        )
+            .into_response()
+            .into());
+    };
     let user = registration_requests::approve_in(&mut tx, id, request.role)
         .await
         .map_err(AppError)?;
-    match (request.organization_id, request.organization_role) {
-        (Some(org), Some(role)) => organizations::add_member(
-            &mut tx,
-            &org.to_string(),
-            &user.id.to_string(),
-            &role,
-            &actor.sub,
-        )
-        .await
-        .map_err(IntoResponse::into_response)?,
-        (None, None) => {
-            // Preserve bootstrap approval on installations without any organizations.
-            let configured: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM organizations)")
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(db_error)?;
-            if configured {
-                return Err(StatusCode::BAD_REQUEST.into_response().into());
-            }
-        }
-        _ => return Err(StatusCode::BAD_REQUEST.into_response().into()),
-    }
+    organizations::add_member(
+        &mut tx,
+        &org.to_string(),
+        &user.id.to_string(),
+        &role,
+        &actor.sub,
+    )
+    .await
+    .map_err(IntoResponse::into_response)?;
     tx.commit().await.map_err(db_error)?;
     Ok((StatusCode::CREATED, Json(UserResponse::from(user))))
 }

@@ -20,7 +20,7 @@ async fn record_check_failure_preserves_available_payload() {
     }
 
     manager
-        .record_check_failure("temporary network outage".to_string())
+        .record_check_failure(manager.selection(), "temporary network outage".to_string())
         .await;
 
     match manager.state().await {
@@ -48,7 +48,7 @@ async fn record_check_failure_transitions_non_available_to_failed() {
     }
 
     manager
-        .record_check_failure("check failed".to_string())
+        .record_check_failure(manager.selection(), "check failed".to_string())
         .await;
 
     match manager.state().await {
@@ -228,7 +228,10 @@ async fn drain_timeout_cancels_and_transitions_to_failed() {
 
     // Start apply_flow in a task — it will try to drain.
     let mgr = manager.clone();
-    let apply_task = tokio::spawn(async move { mgr.apply_flow(ApplyRequestMode::Normal).await });
+    let apply_task = tokio::spawn(async move {
+        mgr.apply_flow(ApplyRequestMode::Normal, mgr.selection())
+            .await
+    });
 
     // Let the drain start.
     time::advance(Duration::from_millis(100)).await;
@@ -296,7 +299,10 @@ async fn drain_completes_before_timeout() {
     let guard = gate.begin_for_test();
 
     let mgr = manager.clone();
-    let apply_task = tokio::spawn(async move { mgr.apply_flow(ApplyRequestMode::Normal).await });
+    let apply_task = tokio::spawn(async move {
+        mgr.apply_flow(ApplyRequestMode::Normal, mgr.selection())
+            .await
+    });
 
     // Let drain start.
     time::advance(Duration::from_millis(100)).await;
@@ -400,7 +406,7 @@ async fn set_payload_error_sets_error_on_available_state() {
     }
 
     manager
-        .set_payload_error("download timeout".to_string())
+        .set_payload_error(manager.selection(), "download timeout".to_string())
         .await;
 
     match manager.state().await {
@@ -426,7 +432,9 @@ async fn set_payload_error_noop_on_non_available_state() {
     .unwrap();
 
     // State is UpToDate (default), set_payload_error should be a no-op
-    manager.set_payload_error("some error".to_string()).await;
+    manager
+        .set_payload_error(manager.selection(), "some error".to_string())
+        .await;
 
     match manager.state().await {
         UpdateState::UpToDate { .. } => {} // unchanged
@@ -631,7 +639,7 @@ async fn a_failed_check_does_not_hide_a_drain() {
     }
 
     manager
-        .record_check_failure("error during drain".to_string())
+        .record_check_failure(manager.selection(), "error during drain".to_string())
         .await;
 
     let state = manager.state().await;
@@ -659,7 +667,7 @@ async fn a_failed_check_does_not_hide_an_update() {
     }
 
     manager
-        .record_check_failure("error during apply".to_string())
+        .record_check_failure(manager.selection(), "error during apply".to_string())
         .await;
 
     let state = manager.state().await;
@@ -903,7 +911,9 @@ async fn apply_failure_persists_reason_and_keeps_server_available() {
     });
     manager.inner.gate.start_rejecting();
     let error = anyhow::anyhow!("access denied").context("Failed to stage Windows update helper");
-    manager.record_apply_failure(&error).await;
+    manager
+        .record_apply_failure(manager.selection(), &error)
+        .await;
     assert!(!manager.inner.gate.is_rejecting());
     assert!(!manager.inner.shutdown.is_shutdown_requested());
     assert!(matches!(manager.state().await, UpdateState::Failed { .. }));
@@ -928,7 +938,7 @@ async fn apply_failure_preserves_version_already_recorded_by_drain_timeout() {
         failed_at: Utc::now(),
     };
     manager
-        .record_apply_failure(&anyhow::anyhow!("Drain timed out"))
+        .record_apply_failure(manager.selection(), &anyhow::anyhow!("Drain timed out"))
         .await;
     assert_eq!(manager.get_history()[0].version, "6.3.9");
     assert!(

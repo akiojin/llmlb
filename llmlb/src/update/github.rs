@@ -84,11 +84,12 @@ impl ReleaseSource<'_> {
         Ok(release.into())
     }
 
-    /// 事前公開版を含む、直近の100件
-    ///
-    /// `develop` の版数は常に公開済みの正式版より新しいため、最も新しい版はこの中にある。
+    /// 事前公開版を含む直近の100件。それより前もある場合は、最新の正式版を加える
     pub(super) async fn recent(&self) -> Result<Vec<GitHubRelease>> {
-        let releases: Vec<GitHubReleaseResponse> = self.get("releases?per_page=100").await?;
+        let mut releases: Vec<GitHubReleaseResponse> = self.get("releases?per_page=100").await?;
+        if releases.len() == 100 {
+            releases.push(self.get("releases/latest").await?);
+        }
         Ok(releases
             .into_iter()
             .filter(|release| !release.is_withheld())

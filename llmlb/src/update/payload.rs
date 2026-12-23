@@ -3,6 +3,7 @@
 //! ダウンロード済みアーティファクトの検証・展開・適用プラン選定を行い、
 //! 適用可能な PayloadKind を確定する。準備失敗は状態へ記録する。
 
+use super::channel::Selection;
 use super::download::{
     asset_name_from_url, download_to_path, extract_archive, find_extracted_binary, ProgressCallback,
 };
@@ -17,43 +18,35 @@ use std::path::{Path, PathBuf};
 
 impl UpdateManager {
     pub(super) async fn ensure_payload_ready(&self) -> Result<PayloadKind> {
-        let selection = self.selection();
-        let (latest, release_url, portable, installer) = {
-            let st = self.inner.state.read().await;
-            match &*st {
-                UpdateState::Available {
-                    latest,
-                    release_url,
-                    portable_asset_url,
-                    installer_asset_url,
-                    ..
-                } => (
-                    latest.clone(),
-                    release_url.clone(),
-                    portable_asset_url.clone(),
-                    installer_asset_url.clone(),
-                ),
-                _ => return Err(anyhow!("No update is available")),
-            }
-        };
-
-        {
+        let (selection, latest, release_url, portable, installer) = {
             let mut st = self.inner.state.write().await;
-            if let UpdateState::Available {
-                payload: PayloadState::Ready { kind },
+            let UpdateState::Available {
+                latest,
+                release_url,
+                portable_asset_url,
+                installer_asset_url,
+                payload,
                 ..
-            } = &*st
-            {
+            } = &mut *st
+            else {
+                return Err(anyhow!("No update is available"));
+            };
+            if let PayloadState::Ready { kind } = payload {
                 return Ok(kind.clone());
             }
-            if let UpdateState::Available { payload, .. } = &mut *st {
-                *payload = PayloadState::Downloading {
-                    started_at: Utc::now(),
-                    downloaded_bytes: None,
-                    total_bytes: None,
-                };
-            }
-        }
+            *payload = PayloadState::Downloading {
+                started_at: Utc::now(),
+                downloaded_bytes: None,
+                total_bytes: None,
+            };
+            (
+                self.selection(),
+                latest.clone(),
+                release_url.clone(),
+                portable_asset_url.clone(),
+                installer_asset_url.clone(),
+            )
+        };
 
         let mut switched = self.inner.selection.subscribe();
         let prepared = tokio::select! {
@@ -76,16 +69,15 @@ impl UpdateManager {
                     if let UpdateState::Available { payload, .. } = &mut *st {
                         *payload = PayloadState::Ready { kind: kind.clone() };
                     }
+                    #[cfg(any(target_os = "windows", target_os = "macos"))]
+                    notify_tray_ready(&self.inner.tray_proxy).await;
                 }
-
-                #[cfg(any(target_os = "windows", target_os = "macos"))]
-                notify_tray_ready(&self.inner.tray_proxy).await;
 
                 Ok(kind)
             }
             Err(err) => {
                 // 準備のどこで失敗しても `Downloading` を残さず、失敗理由を表示できるようにする (#760)。
-                self.set_payload_error(format!("{err:#}")).await;
+                self.set_payload_error(selection, format!("{err:#}")).await;
                 Err(err)
             }
         }
@@ -188,8 +180,11 @@ impl UpdateManager {
         Ok(kind)
     }
 
-    pub(super) async fn set_payload_error(&self, msg: String) {
+    pub(super) async fn set_payload_error(&self, selection: Selection, msg: String) {
         let mut st = self.inner.state.write().await;
+        if self.selection() != selection {
+            return;
+        }
         if let UpdateState::Available { payload, .. } = &mut *st {
             *payload = PayloadState::Error { message: msg };
         }

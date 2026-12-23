@@ -1,7 +1,8 @@
 //! 更新チャンネル（Issue #1044）の試験。GitHub の応答は試験用のサーバーで返す。
 
 use super::super::channel::{
-    load_channel, select_release, version_label, UpdateChannel, KEY_UPDATE_CHANNEL,
+    candidate_confirmation, load_channel, select_release, version_label, UpdateChannel,
+    KEY_UPDATE_CHANNEL,
 };
 use super::*;
 use crate::common::error::LbError;
@@ -219,7 +220,7 @@ impl World {
             .await;
     }
 
-    async fn switch(&self, channel: UpdateChannel) -> Result<(), LbError> {
+    async fn switch(&self, channel: UpdateChannel) -> Result<bool, LbError> {
         self.manager
             .switch_channel(&self.pool, ADMIN, channel)
             .await
@@ -562,6 +563,50 @@ async fn a_stable_release_beyond_the_list_is_still_a_candidate() {
     assert_eq!(w.latest().await.as_deref(), Some("98.0.0"));
 }
 
+/// 切替の前に始めた処理は、控えた時点の値を渡す。元のチャンネルへ戻した後も一致しない
+#[tokio::test]
+async fn nothing_started_before_the_switch_touches_the_new_candidate() {
+    let w = World::new().await;
+    let before = w.manager.selection();
+    w.switch(ReleaseCandidates).await.unwrap();
+    w.switch(Stable).await.unwrap();
+    assert_eq!(w.manager.channel(), before.channel);
+    let kind = PayloadKind::Portable {
+        binary_path: "new".into(),
+    };
+    *w.manager.inner.state.write().await =
+        available_state_with_payload(PayloadState::Ready { kind });
+
+    for mode in [
+        ApplyRequestMode::Normal,
+        ApplyRequestMode::InteractiveNormal,
+        ApplyRequestMode::Force,
+    ] {
+        assert!(w.manager.apply_flow(mode, before).await.is_err());
+    }
+    assert!(!w.manager.inner.gate.is_rejecting());
+    let error = anyhow::anyhow!("old");
+    w.manager.record_apply_failure(before, &error).await;
+    w.manager.set_payload_error(before, "old".into()).await;
+    let state = w.manager.state().await;
+    assert!(
+        matches!(
+            state,
+            UpdateState::Available {
+                payload: PayloadState::Ready { .. },
+                ..
+            }
+        ),
+        "{state:?}"
+    );
+    assert!(w.manager.get_history().is_empty());
+
+    *w.manager.inner.state.write().await = UpdateState::UpToDate { checked_at: None };
+    w.manager.record_check_failure(before, "old".into()).await;
+    let state = w.manager.state().await;
+    assert!(matches!(state, UpdateState::UpToDate { .. }), "{state:?}");
+}
+
 #[tokio::test]
 async fn a_scheduled_candidate_blocks_the_return_to_stable() {
     let w = World::new().await;
@@ -604,9 +649,9 @@ async fn an_apply_approved_for_the_old_candidate_is_forgotten() {
 #[tokio::test]
 async fn the_switch_and_its_audit_record_are_saved_together() {
     let w = World::new().await;
-    w.switch(ReleaseCandidates).await.unwrap();
+    assert!(w.switch(ReleaseCandidates).await.unwrap());
     // 同じ値の保存では、記録を増やさない
-    w.switch(ReleaseCandidates).await.unwrap();
+    assert!(!w.switch(ReleaseCandidates).await.unwrap());
     let rows: Vec<(String, String, String, Option<String>, String)> = sqlx::query_as(
         "SELECT actor_id, target_type, target_id, before_json, after_json FROM management_events",
     )
@@ -639,6 +684,14 @@ fn the_label_names_a_release_candidate() {
         version_label("6.8.0-rc.3"),
         "v6.8.0-rc.3 (Release candidate)"
     );
+}
+
+#[test]
+fn only_a_release_candidate_needs_confirmation() {
+    assert_eq!(candidate_confirmation("6.8.0"), None);
+    let text = candidate_confirmation("6.8.0-rc.3").unwrap();
+    assert!(text.contains("Install release candidate v6.8.0-rc.3?"));
+    assert!(text.contains("Rollback restores the program only, not the database."));
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]

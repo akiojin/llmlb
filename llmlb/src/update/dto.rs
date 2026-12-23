@@ -158,6 +158,13 @@ pub enum ApplyPhase {
     Restarting,
 }
 
+impl UpdateState {
+    /// 更新の適用を始めてから、終わるか失敗するまで
+    pub(super) fn is_in_progress(&self) -> bool {
+        matches!(self, Self::Draining { .. } | Self::Applying { .. })
+    }
+}
+
 impl ApplyPhase {
     pub(crate) fn message(&self) -> &'static str {
         match self {

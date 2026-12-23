@@ -3,7 +3,7 @@
 use std::process::Command;
 use std::sync::OnceLock;
 
-use crate::update::version_label;
+use crate::update::{candidate_confirmation, version_label};
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 
@@ -160,11 +160,23 @@ enum RuntimeEvent {
     Tray(TrayIconEvent),
     Menu(MenuEvent),
     ServerExited,
-    UpdateAvailable { latest: String, release_url: String },
+    UpdateAvailable {
+        latest: String,
+        release_url: String,
+    },
+    /// RC版の適用の確認への答え
+    CandidateAnswered {
+        version: String,
+        approved: bool,
+    },
     UpdateReady,
-    UpdateFailed { message: String },
+    UpdateFailed {
+        message: String,
+    },
     UpdateUpToDate,
-    Schedule { info: Option<ScheduleInfo> },
+    Schedule {
+        info: Option<ScheduleInfo>,
+    },
 }
 
 static UPDATE_APPLY_HANDLER: OnceLock<Box<dyn Fn() + Send + Sync + 'static>> = OnceLock::new();
@@ -189,7 +201,7 @@ where
         proxy: event_loop.create_proxy(),
     };
 
-    let mut controller = TrayController::new(options)?;
+    let mut controller = TrayController::new(options, event_loop.create_proxy())?;
     if let Err(err) = controller.ensure_initialized() {
         error!("Failed to initialize system tray: {err}");
         return Err(err);
@@ -226,6 +238,9 @@ where
                 latest,
                 release_url,
             }) => controller.on_update_available(latest, release_url),
+            Event::UserEvent(RuntimeEvent::CandidateAnswered { version, approved }) => {
+                controller.on_candidate_answered(&version, approved)
+            }
             Event::UserEvent(RuntimeEvent::UpdateReady) => controller.on_update_ready(),
             Event::UserEvent(RuntimeEvent::UpdateFailed { message }) => {
                 controller.on_update_failed(message)
@@ -240,6 +255,7 @@ where
 
 struct TrayController {
     options: TrayOptions,
+    events: EventLoopProxy<RuntimeEvent>,
     tray_icon: Option<TrayIcon>,
     menu: TrayMenu,
     /// 表示中の候補の版数とリリースページ
@@ -249,9 +265,10 @@ struct TrayController {
 }
 
 impl TrayController {
-    fn new(options: TrayOptions) -> Result<Self> {
+    fn new(options: TrayOptions, events: EventLoopProxy<RuntimeEvent>) -> Result<Self> {
         Ok(Self {
             options,
+            events,
             tray_icon: None,
             menu: TrayMenu::new()?,
             candidate: None,
@@ -320,7 +337,7 @@ impl TrayController {
         if event.id == *self.menu.open_dashboard.id() {
             self.open_dashboard();
         } else if event.id == *self.menu.restart_to_update.id() {
-            self.request_apply_update();
+            self.confirm_apply_update();
         } else if event.id == *self.menu.open_releases.id() {
             self.open_releases();
         } else if event.id == *self.menu.quit.id() {
@@ -339,6 +356,41 @@ impl TrayController {
             .as_ref()
             .map_or(RELEASES_URL, |(_, release_url)| release_url);
         open_url(url, "releases");
+    }
+
+    /// RC版は、確認が済んでいない版であることを示し、承認を得てから適用する
+    fn confirm_apply_update(&mut self) {
+        let Some((version, text)) = self
+            .candidate
+            .as_ref()
+            .and_then(|(version, _)| Some((version.clone(), candidate_confirmation(version)?)))
+        else {
+            self.request_apply_update();
+            return;
+        };
+        self.menu.restart_to_update.set_enabled(false);
+        let events = self.events.clone();
+        // 答えを待つ間も、通知領域の表示を止めない
+        std::thread::spawn(move || {
+            let approved = confirm(&text);
+            let _ = events.send_event(RuntimeEvent::CandidateAnswered { version, approved });
+        });
+    }
+
+    fn on_candidate_answered(&mut self, version: &str, approved: bool) {
+        // 尋ねている間に候補が変わったら、その答えでは適用しない
+        if !self
+            .candidate
+            .as_ref()
+            .is_some_and(|(now, _)| now == version)
+        {
+            return;
+        }
+        if approved {
+            self.request_apply_update();
+        } else {
+            self.menu.restart_to_update.set_enabled(true);
+        }
     }
 
     fn request_apply_update(&mut self) {
@@ -363,7 +415,7 @@ impl TrayController {
         self.menu
             .update_status
             .set_text(format!("Update available: {label}"));
-        self.candidate = Some((label, release_url));
+        self.candidate = Some((latest, release_url));
         self.menu.open_releases.set_enabled(true);
         // Enabled once payload is ready.
         self.menu.restart_to_update.set_enabled(false);
@@ -371,7 +423,7 @@ impl TrayController {
 
     fn on_update_ready(&mut self) {
         let text = match &self.candidate {
-            Some((label, _)) => format!("Update ready: {label}"),
+            Some((version, _)) => format!("Update ready: {}", version_label(version)),
             None => "Update ready".to_string(),
         };
         self.menu.update_status.set_text(text);
@@ -462,6 +514,46 @@ impl TrayMenu {
             quit,
         })
     }
+}
+
+/// 適用してよいかを尋ねる。尋ねられなかった場合は、承認されていないものとする
+#[cfg(target_os = "windows")]
+fn confirm(text: &str) -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        MessageBoxW, IDOK, MB_DEFBUTTON2, MB_ICONWARNING, MB_OKCANCEL, MB_SETFOREGROUND,
+    };
+    let wide = |value: &str| value.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+    let (text, title) = (wide(text), wide("LLM Load Balancer"));
+    // SAFETY: both strings are NUL-terminated and outlive the call; no owner window is needed.
+    let answer = unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            text.as_ptr(),
+            title.as_ptr(),
+            MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2 | MB_SETFOREGROUND,
+        )
+    };
+    answer == IDOK
+}
+
+/// 適用してよいかを尋ねる。尋ねられなかった場合は、承認されていないものとする
+#[cfg(target_os = "macos")]
+fn confirm(text: &str) -> bool {
+    // 取り消すと osascript は失敗で終わる
+    Command::new("osascript")
+        .args([
+            "-e",
+            "on run argv",
+            "-e",
+            "display dialog (item 1 of argv) with title \"LLM Load Balancer\" buttons \
+             {\"Cancel\", \"Restart to update\"} default button \"Cancel\" \
+             cancel button \"Cancel\" with icon caution",
+            "-e",
+            "end run",
+            text,
+        ])
+        .output()
+        .is_ok_and(|output| output.status.success())
 }
 
 fn open_url(url: &str, label: &str) {

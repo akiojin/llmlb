@@ -61,3 +61,10 @@
 - **原因**: `playwright.config.ts` はローカル実行で `reuseExistingServer` が有効なため、32768 番で応答するサーバーがあれば、自前のサーバーを起動せずそれを使う
 - **再発防止ルール**: E2E の前に `lsof -nP -iTCP:32768 -sTCP:LISTEN` を確認し、使用中なら `BASE_URL=http://127.0.0.1:<空きポート>` と隔離した `LLMLB_DATA_DIR` を指定して実行する
 - **次回チェック方法**: 実行開始直後に、指定ポートで待ち受けているプロセスが自分の worktree の `target/debug/llmlb` であることを確認する
+
+### OS 限定のコードから呼ぶ関数は、他の OS でも静的検査する
+
+- **事象**: Windows で全検査に合格して push した変更が、CI の Linux だけ `function is never used` で失敗した（PR #1066）
+- **原因**: 呼び出し元が Windows / macOS 限定の関数を、条件を付けずに定義した。試験からは呼んでいたが、試験以外のビルドでは未使用になる。手元の検査は、その OS の分しか見ない
+- **再発防止ルール**: 呼び出し元が `#[cfg(target_os = ...)]` の中だけにある関数は、定義にも `#[cfg(any(test, target_os = ...))]` を付ける
+- **次回チェック方法**: `cfg(target_os` を含むファイルや、そこから呼ぶ関数を変えたら、push の前に WSL 等の Linux で `cargo clippy -p llmlb --all-targets -- -D warnings` を通す

@@ -37,7 +37,7 @@ mod tray;
 mod windows_installer;
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
-pub(crate) use channel::version_label;
+pub(crate) use channel::{candidate_confirmation, version_label};
 pub use channel::{load_channel, UpdateChannel, KEY_UPDATE_CHANNEL};
 pub use dto::*;
 pub(crate) use helper::{internal_apply_update, internal_rollback, internal_run_installer};

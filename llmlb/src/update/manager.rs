@@ -5,8 +5,6 @@ use super::dto::*;
 use super::helper::{spawn_internal_rollback, write_restart_args_file};
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 use super::notifier::UpdateNotifier;
-#[cfg(any(target_os = "windows", target_os = "macos"))]
-use super::tray::notify_tray_failed;
 use super::{history, schedule};
 use crate::{inference_gate::InferenceGate, shutdown::ShutdownController};
 use anyhow::{anyhow, Context, Result};
@@ -562,9 +560,11 @@ impl UpdateManager {
                 tokio::select! {
                     _ = interval.tick() => mgr.background_check().await,
                     _ = mgr.inner.apply_notify.notified() => {
-                        // 承認を受け取る前の時点。この後に切り替わったら適用しない
-                        let selection = mgr.selection();
-                        let request_mode = mgr.take_apply_request_mode();
+                        // 切替は承認を消すため、同じ時点のものを受け取る。この後に切り替わったら適用しない
+                        let (selection, request_mode) = {
+                            let _state = mgr.inner.state.read().await;
+                            (mgr.selection(), mgr.take_apply_request_mode())
+                        };
                         if request_mode == ApplyRequestMode::None {
                             continue;
                         }
@@ -605,15 +605,9 @@ impl UpdateManager {
                             }
                         }
 
-                        if let Err(err) = mgr.apply_flow(request_mode).await {
+                        if let Err(err) = mgr.apply_flow(request_mode, selection).await {
                             tracing::warn!("update apply failed: {err}");
-                            if mgr.selection() != selection {
-                                // 切替で取り消された適用。新しいチャンネルの状態を書き換えない
-                                continue;
-                            }
-                            mgr.record_apply_failure(&err).await;
-                            #[cfg(any(target_os = "windows", target_os = "macos"))]
-                            notify_tray_failed(&mgr.inner.tray_proxy, err.to_string()).await;
+                            mgr.record_apply_failure(selection, &err).await;
                         }
                     }
                 }

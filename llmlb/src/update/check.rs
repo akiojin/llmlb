@@ -66,8 +66,9 @@ impl UpdateManager {
         tracing::warn!("update check failed: {error}");
         // RC版を選んだ環境では、確認できていないことを「最新」と見せない。
         // 正式版だけの環境は、外部へ接続できない場所でも使われるため、これまでどおり記録だけにする。
-        if selection.channel == UpdateChannel::ReleaseCandidates && self.selection() == selection {
-            self.record_check_failure(error.to_string()).await;
+        if selection.channel == UpdateChannel::ReleaseCandidates {
+            self.record_check_failure(selection, error.to_string())
+                .await;
             self.notify_state_changed();
         }
     }
@@ -147,12 +148,12 @@ impl UpdateManager {
         Ok(result)
     }
 
-    /// 確認の結果を採用して保存する。確認中に切り替わっていたら捨てる
+    /// 確認の結果を採用して保存する。確認中に切り替わったか、更新が始まっていたら捨てる
     async fn adopt_check(&self, selection: Selection, result: UpdateCacheFile) -> Result<()> {
         let next = self.state_from(&result)?;
         {
             let mut state = self.inner.state.write().await;
-            if self.selection() != selection {
+            if self.selection() != selection || state.is_in_progress() {
                 return Ok(());
             }
             save_cache(&self.inner.cache_path, result)?;
@@ -165,23 +166,35 @@ impl UpdateManager {
 
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     async fn notify_tray_state(&self) {
-        match self.state().await {
+        // 切替の通知と前後しないよう、ロックを持ったまま知らせる
+        let state = self.inner.state.read().await;
+        match &*state {
             UpdateState::Available {
                 latest,
                 release_url,
                 ..
-            } => notify_tray_available(&self.inner.tray_proxy, latest, release_url).await,
+            } => {
+                notify_tray_available(&self.inner.tray_proxy, latest.clone(), release_url.clone())
+                    .await
+            }
             UpdateState::UpToDate { .. } => notify_tray_up_to_date(&self.inner.tray_proxy).await,
             _ => {}
         }
     }
 
-    /// 同じチャンネルで確認した、保存済みの結果
+    /// 同じチャンネルで確認した、保存済みの結果。範囲外の版を含むものは使わない
     pub(super) fn cached_check(&self, selection: Selection) -> Option<UpdateCacheFile> {
         load_cache(&self.inner.cache_path)
             .ok()
             .flatten()
             .filter(|cache| cache.channel == selection.channel)
+            .filter(|cache| {
+                cache
+                    .latest_version
+                    .as_deref()
+                    .and_then(|version| Version::parse(version).ok())
+                    .is_none_or(|version| selection.channel.includes(&version))
+            })
     }
 
     fn fresh_check(&self, selection: Selection) -> Option<UpdateCacheFile> {
@@ -195,7 +208,7 @@ impl UpdateManager {
         matches!(self.state_from(cache), Ok(UpdateState::Available { .. }))
     }
 
-    /// 保存済みの結果を状態に反映する。切り替わっていたら何もしない
+    /// 保存済みの結果を状態に反映する。切り替わったか、更新が始まっていたら何もしない
     pub(super) async fn apply_cache(
         &self,
         selection: Selection,
@@ -203,7 +216,7 @@ impl UpdateManager {
     ) -> Result<()> {
         let next = self.state_from(&cache)?;
         let mut state = self.inner.state.write().await;
-        if self.selection() == selection {
+        if self.selection() == selection && !state.is_in_progress() {
             *state = next;
         }
         Ok(())
@@ -240,10 +253,14 @@ impl UpdateManager {
     /// Record an update check failure.
     ///
     /// Preserves an already-discovered `Available` state even if a subsequent
-    /// manual check temporarily fails.
-    pub async fn record_check_failure(&self, message: String) {
+    /// manual check temporarily fails, and an update in progress. Does nothing
+    /// if the channel was switched after `selection` was taken.
+    pub async fn record_check_failure(&self, selection: Selection, message: String) {
         {
             let mut st = self.inner.state.write().await;
+            if self.selection() != selection || st.is_in_progress() {
+                return;
+            }
             // Keep an already discovered update actionable even if a subsequent
             // manual check temporarily fails (e.g., transient GitHub outage).
             if matches!(&*st, UpdateState::Available { .. }) {
@@ -251,8 +268,6 @@ impl UpdateManager {
             }
 
             let (latest, release_url) = match &*st {
-                UpdateState::Draining { latest, .. } => (Some(latest.clone()), None),
-                UpdateState::Applying { latest, .. } => (Some(latest.clone()), None),
                 UpdateState::Failed {
                     latest,
                     release_url,
@@ -267,9 +282,8 @@ impl UpdateManager {
                 message: message.clone(),
                 failed_at: Utc::now(),
             };
+            #[cfg(any(target_os = "windows", target_os = "macos"))]
+            notify_tray_failed(&self.inner.tray_proxy, message).await;
         }
-
-        #[cfg(any(target_os = "windows", target_os = "macos"))]
-        notify_tray_failed(&self.inner.tray_proxy, message).await;
     }
 }

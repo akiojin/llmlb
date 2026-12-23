@@ -117,6 +117,7 @@ pub async fn check_update(
 
     state.lifecycle.update_manager.record_manual_check();
 
+    let selection = state.lifecycle.update_manager.selection();
     match state.lifecycle.update_manager.check_only(true).await {
         Ok(update) => {
             // If an update is available, start background download.
@@ -132,7 +133,7 @@ pub async fn check_update(
             state
                 .lifecycle
                 .update_manager
-                .record_check_failure(err.to_string())
+                .record_check_failure(selection, err.to_string())
                 .await;
             state
                 .event_bus
@@ -154,6 +155,7 @@ pub async fn apply_update(
             .into_response();
     }
 
+    let selection = state.lifecycle.update_manager.selection();
     if let Err(error) = state
         .lifecycle
         .update_manager
@@ -163,7 +165,7 @@ pub async fn apply_update(
         state
             .lifecycle
             .update_manager
-            .record_apply_failure(&error)
+            .record_apply_failure(selection, &error)
             .await;
         return AppError(LbError::Conflict(format!("{error:#}"))).into_response();
     }
@@ -190,6 +192,7 @@ pub async fn apply_force_update(
             .into_response();
     }
 
+    let selection = state.lifecycle.update_manager.selection();
     if let Err(error) = state
         .lifecycle
         .update_manager
@@ -199,7 +202,7 @@ pub async fn apply_force_update(
         state
             .lifecycle
             .update_manager
-            .record_apply_failure(&error)
+            .record_apply_failure(selection, &error)
             .await;
         return AppError(LbError::Conflict(format!("{error:#}"))).into_response();
     }
@@ -428,14 +431,13 @@ pub async fn set_update_channel(
             .into_response();
     }
     let manager = state.lifecycle.update_manager;
-    let previous = manager.channel();
     let pool = state.db_pool;
     // A client that disconnects must not leave the switch half done or the new channel unchecked.
     let switch = tokio::spawn(async move {
-        manager
+        if manager
             .switch_channel(&pool, &claims.sub, body.channel)
-            .await?;
-        if previous != body.channel {
+            .await?
+        {
             manager.check_after_switch().await;
         }
         Ok::<_, LbError>((manager.channel(), manager.state().await))

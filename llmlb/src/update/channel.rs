@@ -38,7 +38,7 @@ impl UpdateChannel {
         }
     }
 
-    fn includes(self, version: &Version) -> bool {
+    pub(super) fn includes(self, version: &Version) -> bool {
         version.build.is_empty()
             && (version.pre.is_empty()
                 || (self == Self::ReleaseCandidates && is_release_candidate(version)))
@@ -47,7 +47,7 @@ impl UpdateChannel {
 
 /// 確認や取得を始めた時点のチャンネル。切り替えるたびに変わり、元に戻しても一致しない
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(super) struct Selection {
+pub struct Selection {
     pub(super) channel: UpdateChannel,
     switches: u64,
 }
@@ -59,6 +59,7 @@ fn is_release_candidate(version: &Version) -> bool {
         .is_some_and(|number| number.parse::<u64>().is_ok())
 }
 
+#[cfg(any(test, target_os = "windows", target_os = "macos"))]
 /// 表示用の版数。RC版は、版数の `-rc.N` だけに頼らず明記する
 pub(crate) fn version_label(version: &str) -> String {
     match Version::parse(version) {
@@ -67,6 +68,20 @@ pub(crate) fn version_label(version: &str) -> String {
         }
         _ => format!("v{version}"),
     }
+}
+
+/// RC版の適用の前に尋ねる文。正式版は `None`
+#[cfg(any(test, target_os = "windows", target_os = "macos"))]
+pub(crate) fn candidate_confirmation(version: &str) -> Option<String> {
+    let parsed = Version::parse(version).ok()?;
+    is_release_candidate(&parsed).then(|| {
+        format!(
+            "Install release candidate v{version}?\n\n\
+             Release candidates have not been fully tested. Rollback restores the program only, \
+             not the database. The previous version does not start if the update changed the \
+             database, so back up the database before updating."
+        )
+    })
 }
 
 /// 保存されているチャンネルを読む。未設定、読めない、知らない値はどれも正式版だけとする
@@ -115,7 +130,8 @@ impl UpdateManager {
         self.selection().channel
     }
 
-    pub(super) fn selection(&self) -> Selection {
+    /// 確認や適用を始める前に控え、結果を記録するときに渡す
+    pub fn selection(&self) -> Selection {
         *self.inner.selection.borrow()
     }
 
@@ -130,23 +146,20 @@ impl UpdateManager {
     /// チャンネルを切り替え、切替前の候補を破棄する
     ///
     /// 設定と監査を同時に保存できたときだけ切り替える。更新の進行中と、範囲から外れる版の
-    /// 適用が予約されている間は [`LbError::Conflict`] を返す。
+    /// 適用が予約されている間は [`LbError::Conflict`] を返す。切り替えたかどうかを返す。
     pub async fn switch_channel(
         &self,
         pool: &SqlitePool,
         actor: &str,
         channel: UpdateChannel,
-    ) -> Result<(), LbError> {
+    ) -> Result<bool, LbError> {
         // 確認の結果はこのロックの中で採用するため、保存と切替の間に割り込ませない
         let mut state = self.inner.state.write().await;
         let previous = self.channel();
         if previous == channel {
-            return Ok(());
+            return Ok(false);
         }
-        if matches!(
-            &*state,
-            UpdateState::Draining { .. } | UpdateState::Applying { .. }
-        ) {
+        if state.is_in_progress() {
             return Err(LbError::Conflict("An update is in progress".to_string()));
         }
         if channel == UpdateChannel::Stable {
@@ -183,20 +196,25 @@ impl UpdateManager {
                 tracing::warn!("Failed to remove the previous update check: {error}");
             }
         }
-        drop(state);
-        self.discard_excluded_downloads();
+        // 前の候補の通知が後から届かないよう、ロックの中で知らせる
         #[cfg(any(target_os = "windows", target_os = "macos"))]
         notify_tray_up_to_date(&self.inner.tray_proxy).await;
+        drop(state);
+        self.discard_excluded_downloads();
         self.notify_state_changed();
-        Ok(())
+        Ok(true)
     }
 
     /// 切り替えた後の確認。失敗も状態に残し、「最新」と見せない
     pub async fn check_after_switch(&self) {
+        let selection = self.selection();
         match self.check_only(true).await {
             Ok(UpdateState::Available { .. }) => self.download_background(),
             Ok(_) => {}
-            Err(error) => self.record_check_failure(error.to_string()).await,
+            Err(error) => {
+                self.record_check_failure(selection, error.to_string())
+                    .await
+            }
         }
         self.notify_state_changed();
     }

@@ -3,6 +3,7 @@
 //! ペイロード準備完了を確認し、ドレイン待機を経て内部適用/インストーラ実行へ
 //! 遷移させる。状態遷移とタイムアウト処理を担う。
 
+use super::channel::Selection;
 use super::dto::*;
 use super::helper::{
     spawn_internal_apply_update, spawn_internal_run_installer, write_restart_args_file,
@@ -14,12 +15,17 @@ use std::time::Duration;
 
 impl UpdateManager {
     /// Persist failures that happen before a helper can record its own outcome.
-    pub async fn record_apply_failure(&self, error: &anyhow::Error) {
+    ///
+    /// Records nothing if the channel was switched after `selection` was taken.
+    pub async fn record_apply_failure(&self, selection: Selection, error: &anyhow::Error) {
         self.inner.gate.stop_rejecting();
         let message =
             format!("{error:#}. Check the server logs and retry, or install the release manually.");
         let version = {
             let mut state = self.inner.state.write().await;
+            if self.selection() != selection {
+                return;
+            }
             let (latest, release_url) = match &*state {
                 UpdateState::Available {
                     latest,
@@ -45,6 +51,8 @@ impl UpdateManager {
                 message: message.clone(),
                 failed_at: Utc::now(),
             };
+            #[cfg(any(target_os = "windows", target_os = "macos"))]
+            super::tray::notify_tray_failed(&self.inner.tray_proxy, error.to_string()).await;
             version
         };
         self.record_history(super::history::HistoryEntry {
@@ -124,7 +132,12 @@ impl UpdateManager {
         self.notify_state_changed();
     }
 
-    pub(super) async fn apply_flow(&self, mode: ApplyRequestMode) -> Result<()> {
+    /// Apply the update approved while `selection` was current.
+    pub(super) async fn apply_flow(
+        &self,
+        mode: ApplyRequestMode,
+        selection: Selection,
+    ) -> Result<()> {
         let payload = match mode {
             ApplyRequestMode::Normal | ApplyRequestMode::InteractiveNormal => {
                 self.ensure_payload_ready().await?
@@ -147,6 +160,9 @@ impl UpdateManager {
         // neither a duplicate apply nor a channel switch can slip in between.
         let latest = {
             let mut st = self.inner.state.write().await;
+            if self.selection() != selection {
+                return Err(anyhow!("The update channel was changed"));
+            }
             let latest = match &*st {
                 UpdateState::Available {
                     latest,

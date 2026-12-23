@@ -592,3 +592,27 @@ async fn a_quoted_mail_body_is_not_recorded() {
         assert!(!text.contains("rejected"), "{text}");
     }
 }
+
+/// 申請を受けてから発行するまでの間に、アカウントが変わった場合
+#[tokio::test]
+async fn an_account_changed_during_the_request_gets_no_link() {
+    for change in [
+        "UPDATE users SET username='alice2@example.com' WHERE id=?",
+        "UPDATE users SET disabled_at='2026-12-24T00:00:00Z' WHERE id=?",
+    ] {
+        let w = World::ready().await;
+        let before = w.user("alice@example.com").await;
+        sqlx::query(change)
+            .bind(before.id.to_string())
+            .execute(&w.pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            w.request(&before, Utc::now()).await,
+            ResetMail::NotEligible,
+            "{change}"
+        );
+        assert!(w.transport.sent().is_empty());
+        assert_eq!(w.tokens().await, 0);
+    }
+}

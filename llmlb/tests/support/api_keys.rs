@@ -34,7 +34,7 @@ pub async fn unattributed(
     creator: Uuid,
     expires_at: Option<DateTime<Utc>>,
     permissions: Vec<ApiKeyPermission>,
-) -> Unattributed {
+) -> Result<Unattributed, sqlx::Error> {
     let id = Uuid::new_v4();
     let key = format!("sk_{}", id.simple());
     let hash: String = Sha256::digest(key.as_bytes())
@@ -54,9 +54,37 @@ pub async fn unattributed(
     .bind(expires_at.map(|at| at.to_rfc3339()))
     .bind(serde_json::to_string(&permissions).unwrap())
     .execute(pool)
-    .await
-    .expect("insert an unattributed key");
-    Unattributed { id, key }
+    .await?;
+    Ok(Unattributed { id, key })
+}
+
+/// A valid issue request for a key that `username` uses in the organization "Fixture".
+#[allow(dead_code)]
+pub async fn request_for(pool: &SqlitePool, username: &str, name: &str) -> Value {
+    let organization = Uuid::from_u128(1);
+    let user = users::find_by_username(pool, username)
+        .await
+        .unwrap()
+        .unwrap();
+    sqlx::query("INSERT OR IGNORE INTO organizations VALUES(?,'Fixture','fixture','active')")
+        .bind(organization.to_string())
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT OR IGNORE INTO organization_memberships VALUES(?,?,'member')")
+        .bind(organization.to_string())
+        .bind(user.id.to_string())
+        .execute(pool)
+        .await
+        .unwrap();
+    json!({
+        "name": name,
+        "kind": "personal",
+        "user_id": user.id,
+        "organization_id": organization,
+        "permissions": ["openai.inference", "openai.models.read"],
+        "expires_in_days": 90,
+    })
 }
 
 #[allow(dead_code)]

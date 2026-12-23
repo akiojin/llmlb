@@ -72,7 +72,7 @@ async fn build_app() -> (Router, String, sqlx::SqlitePool) {
     )
     .await
     .expect("create admin user");
-    let admin_key = llmlb::db::api_keys::create(
+    let admin_key = crate::support::api_keys::unattributed(
         &state.db_pool,
         "admin-key",
         admin_user.id,
@@ -196,7 +196,7 @@ async fn test_v1_models_returns_fixed_list() {
     )
     .await
     .expect("Failed to create test user");
-    let api_key = llmlb::db::api_keys::create(
+    let api_key = crate::support::api_keys::unattributed(
         &db_pool,
         "test-key",
         test_user.id,

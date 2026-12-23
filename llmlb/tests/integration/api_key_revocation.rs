@@ -126,7 +126,8 @@ async fn management_needs_permission_and_current_delegation() {
             None,
             vec![ApiKeyPermission::EndpointsRead],
         )
-        .await;
+        .await
+        .unwrap();
         if !delegated {
             let path = format!("/api/users/{}", w.x.id);
             root(&w, "PUT", &path, json!({"role":"viewer"})).await;
@@ -222,8 +223,8 @@ async fn refused_change_leaves_every_key_active() {
     let member = format!("/api/organizations/{}/members/{}", w.a, w.root.id);
     let events = w.count("SELECT count(*) FROM management_events").await;
     for (method, path, input, expected) in [
-        ("POST", disable(&w.root.id), Value::Null, 409),
-        ("PUT", user.clone(), json!({"role":"viewer"}), 409),
+        ("POST", disable(&w.root.id), Value::Null, 400),
+        ("PUT", user.clone(), json!({"role":"viewer"}), 400),
         // The owner is the last administrator of B.
         ("POST", disable(&w.owner.id), Value::Null, 409),
     ] {

@@ -37,27 +37,19 @@ pub struct User {
     /// 運用通知の宛先メールアドレス（ログイン識別子ではない。未設定は `None`）
     #[serde(default)]
     pub email: Option<String>,
+    /// サービスアカウント（パスワードを持たず、サインインできない）
+    #[serde(default)]
+    pub service: bool,
+    /// 無効化済み（サインインとキーの利用を拒否する）
+    #[serde(default)]
+    pub disabled: bool,
 }
 
-/// APIキー
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ApiKey {
-    /// APIキーID
-    pub id: Uuid,
-    /// キーのSHA-256ハッシュ
-    pub key_hash: String,
-    /// キーの先頭部分（表示用）
-    pub key_prefix: Option<String>,
-    /// キーの名前
-    pub name: String,
-    /// 作成者のユーザーID
-    pub created_by: Uuid,
-    /// 作成日時
-    pub created_at: DateTime<Utc>,
-    /// 有効期限
-    pub expires_at: Option<DateTime<Utc>>,
-    /// 付与された権限
-    pub permissions: Vec<ApiKeyPermission>,
+impl User {
+    /// パスワードでサインインできるアカウントか
+    pub fn can_sign_in(&self) -> bool {
+        !self.service && !self.disabled
+    }
 }
 
 /// APIキー権限
@@ -111,25 +103,6 @@ impl ApiKeyPermission {
             ApiKeyPermission::MetricsRead,
         ]
     }
-}
-
-/// APIキー（平文付き、発行時のレスポンス用）
-#[derive(Debug, Clone, Serialize)]
-pub struct ApiKeyWithPlaintext {
-    /// APIキーID
-    pub id: Uuid,
-    /// 平文のAPIキー（発行時のみ表示）
-    pub key: String,
-    /// キーの先頭部分（表示用）
-    pub key_prefix: String,
-    /// キーの名前
-    pub name: String,
-    /// 作成日時
-    pub created_at: DateTime<Utc>,
-    /// 有効期限
-    pub expires_at: Option<DateTime<Utc>>,
-    /// 付与された権限
-    pub permissions: Vec<ApiKeyPermission>,
 }
 
 /// ランタイムトークン
@@ -232,30 +205,6 @@ mod tests {
         assert_eq!(set.len(), all.len());
     }
 
-    // --- ApiKey ---
-
-    #[test]
-    fn api_key_multiple_permissions() {
-        let key = ApiKey {
-            id: Uuid::new_v4(),
-            key_hash: "hash".to_string(),
-            key_prefix: Some("sk-".to_string()),
-            name: "test-key".to_string(),
-            created_by: Uuid::new_v4(),
-            created_at: Utc::now(),
-            expires_at: None,
-            permissions: vec![
-                ApiKeyPermission::OpenaiInference,
-                ApiKeyPermission::EndpointsRead,
-                ApiKeyPermission::MetricsRead,
-            ],
-        };
-        assert_eq!(key.permissions.len(), 3);
-        assert!(key.permissions.contains(&ApiKeyPermission::OpenaiInference));
-        assert!(key.permissions.contains(&ApiKeyPermission::EndpointsRead));
-        assert!(key.permissions.contains(&ApiKeyPermission::MetricsRead));
-    }
-
     // --- Claims ---
 
     #[test]
@@ -293,28 +242,12 @@ mod tests {
             must_change_password: false,
             password_changed_at: 0,
             email: None,
+            service: false,
+            disabled: false,
         };
         assert_eq!(user.username, "alice");
         assert_eq!(user.role, UserRole::Viewer);
         assert!(user.last_login.is_none());
-    }
-
-    // --- ApiKeyWithPlaintext ---
-
-    #[test]
-    fn api_key_with_plaintext_serialization() {
-        let key = ApiKeyWithPlaintext {
-            id: Uuid::new_v4(),
-            key: "sk-plain-key".to_string(),
-            key_prefix: "sk-pl".to_string(),
-            name: "my-key".to_string(),
-            created_at: Utc::now(),
-            expires_at: None,
-            permissions: vec![ApiKeyPermission::OpenaiInference],
-        };
-        let json = serde_json::to_string(&key).unwrap();
-        assert!(json.contains("sk-plain-key"));
-        assert!(json.contains("my-key"));
     }
 
     // --- RuntimeToken / RuntimeTokenWithPlaintext ---
@@ -422,6 +355,8 @@ mod tests {
             must_change_password: true,
             password_changed_at: 0,
             email: None,
+            service: false,
+            disabled: false,
         };
         let json = serde_json::to_string(&user).unwrap();
         let back: User = serde_json::from_str(&json).unwrap();
@@ -444,46 +379,10 @@ mod tests {
             must_change_password: false,
             password_changed_at: 0,
             email: None,
+            service: false,
+            disabled: false,
         };
         assert_eq!(user.role, UserRole::Admin);
-    }
-
-    // --- ApiKey struct tests ---
-
-    #[test]
-    fn api_key_serde_roundtrip() {
-        let key = ApiKey {
-            id: Uuid::new_v4(),
-            key_hash: "sha256hash".to_string(),
-            key_prefix: Some("sk_".to_string()),
-            name: "test".to_string(),
-            created_by: Uuid::new_v4(),
-            created_at: Utc::now(),
-            expires_at: Some(Utc::now()),
-            permissions: ApiKeyPermission::all(),
-        };
-        let json = serde_json::to_string(&key).unwrap();
-        let back: ApiKey = serde_json::from_str(&json).unwrap();
-        assert_eq!(back.id, key.id);
-        assert_eq!(back.name, "test");
-        assert_eq!(back.permissions.len(), 10);
-    }
-
-    #[test]
-    fn api_key_empty_permissions() {
-        let key = ApiKey {
-            id: Uuid::new_v4(),
-            key_hash: "hash".to_string(),
-            key_prefix: None,
-            name: "empty".to_string(),
-            created_by: Uuid::new_v4(),
-            created_at: Utc::now(),
-            expires_at: None,
-            permissions: vec![],
-        };
-        assert!(key.permissions.is_empty());
-        assert!(key.key_prefix.is_none());
-        assert!(key.expires_at.is_none());
     }
 
     // --- Claims edge cases ---
@@ -533,24 +432,5 @@ mod tests {
         let perm = ApiKeyPermission::OpenaiInference;
         let cloned = perm;
         assert_eq!(perm, cloned);
-    }
-
-    #[test]
-    fn api_key_with_plaintext_with_expiry() {
-        let key = ApiKeyWithPlaintext {
-            id: Uuid::new_v4(),
-            key: "sk-long-key".to_string(),
-            key_prefix: "sk-lo".to_string(),
-            name: "with-expiry".to_string(),
-            created_at: Utc::now(),
-            expires_at: Some(Utc::now()),
-            permissions: vec![
-                ApiKeyPermission::OpenaiInference,
-                ApiKeyPermission::LogsRead,
-            ],
-        };
-        let json = serde_json::to_string(&key).unwrap();
-        assert!(json.contains("expires_at"));
-        assert!(json.contains("with-expiry"));
     }
 }

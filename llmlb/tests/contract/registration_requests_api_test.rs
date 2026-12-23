@@ -195,7 +195,7 @@ async fn registration_requests_approve_each_explicit_role_and_login() {
             .await
             .unwrap()
             .unwrap();
-        let key = llmlb::db::api_keys::create(
+        let key = crate::support::api_keys::unattributed(
             &pool,
             "users",
             issuer.id,
@@ -326,7 +326,7 @@ async fn registration_requests_require_users_manage_permission() {
             StatusCode::FORBIDDEN,
         ),
     ] {
-        let key = llmlb::db::api_keys::create(&pool, name, id, None, permissions)
+        let key = crate::support::api_keys::unattributed(&pool, name, id, None, permissions)
             .await
             .unwrap();
         assert_eq!(
@@ -564,7 +564,7 @@ async fn registration_requests_leave_existing_v1_api_key_contract_unchanged() {
         .await
         .unwrap()
         .unwrap();
-    let allowed = llmlb::db::api_keys::create(
+    let allowed = crate::support::api_keys::unattributed(
         &pool,
         "existing-viewer-key",
         viewer.id,
@@ -576,7 +576,7 @@ async fn registration_requests_leave_existing_v1_api_key_contract_unchanged() {
     )
     .await
     .unwrap();
-    let inference_only = llmlb::db::api_keys::create(
+    let inference_only = crate::support::api_keys::unattributed(
         &pool,
         "existing-inference-only-key",
         viewer.id,

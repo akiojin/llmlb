@@ -782,20 +782,17 @@ mod tests {
         )
         .await
         .unwrap();
-        let key = crate::db::api_keys::create(
-            &pool,
-            "preserved",
-            user.id,
-            None,
-            vec![
-                ApiKeyPermission::UsersManage,
-                ApiKeyPermission::OpenaiInference,
-            ],
+        let key = uuid::Uuid::new_v4().to_string();
+        sqlx::query(
+            r#"INSERT INTO api_keys(id,key_hash,key_prefix,name,created_by,created_at,permissions)
+               VALUES(?,'hash','sk_12345','preserved',?,'2026-01-01T00:00:00+00:00',
+                 '["users.manage","invitations.manage","openai.inference"]')"#,
         )
+        .bind(&key)
+        .bind(user.id.to_string())
+        .execute(&pool)
         .await
         .unwrap();
-        sqlx::query(r#"UPDATE api_keys SET permissions = '["users.manage","invitations.manage","openai.inference"]' WHERE id = ?"#)
-            .bind(key.id.to_string()).execute(&pool).await.unwrap();
         run_migrations(&pool).await.unwrap();
         assert_eq!(
             crate::db::users::find_by_id(&pool, user.id)
@@ -805,18 +802,25 @@ mod tests {
                 .username,
             "existing@example.com"
         );
-        let restored = crate::db::api_keys::list(&pool)
+        let restored = crate::db::api_keys::list(&pool, None)
             .await
             .unwrap()
             .pop()
             .unwrap();
         assert_eq!(
-            restored.permissions,
+            restored.permissions(),
             vec![
                 ApiKeyPermission::UsersManage,
                 ApiKeyPermission::OpenaiInference
             ]
         );
+        // The attribution is not guessed from the creator (Issue #1033).
+        assert_eq!(restored.id, key);
+        assert_eq!(restored.created_by, user.id.to_string());
+        assert_eq!(restored.key_prefix.as_deref(), Some("sk_12345"));
+        assert_eq!(restored.expires_at, None);
+        assert!(restored.kind.is_none() && restored.user_id.is_none());
+        assert!(restored.organization_id.is_none() && restored.revoked_at.is_none());
     }
 
     #[tokio::test]

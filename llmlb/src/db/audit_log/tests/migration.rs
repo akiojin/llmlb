@@ -92,13 +92,13 @@ async fn test_request_history_migration() {
     // req-3は status='error' だが error_message=NULL なので 200 になる
     assert_eq!(error_entry.0, 200);
 
-    // トークン統計が移行データから正しく集計されること
-    let stats = storage.get_token_statistics().await.unwrap();
-    assert_eq!(stats.total_input_tokens, 350);
-    assert_eq!(stats.total_output_tokens, 150);
-    assert_eq!(stats.total_tokens, 500);
-
-    // モデル別統計
-    let by_model = storage.get_token_statistics_by_model().await.unwrap();
-    assert_eq!(by_model.len(), 2); // llama-3, gpt-4
+    // トークン数が移行データに引き継がれること
+    let tokens = entries.iter().fold((0, 0, 0), |sum, entry| {
+        (
+            sum.0 + entry.input_tokens.unwrap_or(0),
+            sum.1 + entry.output_tokens.unwrap_or(0),
+            sum.2 + entry.total_tokens.unwrap_or(0),
+        )
+    });
+    assert_eq!(tokens, (350, 150, 500));
 }

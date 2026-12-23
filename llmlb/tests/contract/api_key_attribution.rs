@@ -45,14 +45,21 @@ async fn issue_and_list_agree_on_attribution() {
         assert!(listed["key_prefix"].as_str().unwrap().starts_with("sk_"));
         assert!(listed["last_used_at"].is_null());
         assert!(w.infers(&key).await);
-        let (_, list) = w.call(&w.root.jwt, "GET", KEYS, Value::Null).await;
-        let used = list["api_keys"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|item| item["id"] == body["id"])
-            .unwrap();
-        assert!(used["last_used_at"].is_string());
+        // The last use is stored without delaying the request.
+        let mut used = false;
+        for _ in 0..100 {
+            let (_, list) = w.call(&w.root.jwt, "GET", KEYS, Value::Null).await;
+            used = list["api_keys"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|item| item["id"] == body["id"] && item["last_used_at"].is_string());
+            if used {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert!(used);
     }
 }
 
@@ -251,7 +258,8 @@ async fn organization_list_is_scoped_and_hides_the_issuer() {
         None,
         vec![ApiKeyPermission::OpenaiInference],
     )
-    .await;
+    .await
+    .unwrap();
     let a = format!("/api/organizations/{}/api-keys", w.a);
     let b = format!("/api/organizations/{}/api-keys", w.b);
     let (status, body) = w.call(&w.manager.jwt, "GET", &a, Value::Null).await;

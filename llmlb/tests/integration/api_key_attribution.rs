@@ -46,9 +46,24 @@ async fn issue_races_with_the_end_of_membership() {
 }
 
 /// ⑦: usage accepted for A stays with A whatever happens before it completes.
+/// Token counts of a streamed chat are not part of its history record.
 #[tokio::test]
 async fn usage_stays_with_the_accepted_organization() {
-    for change in ["none", "remove", "delete", "archive"] {
+    for (change, stream) in ["none", "remove", "delete", "archive"]
+        .into_iter()
+        .flat_map(|change| [(change, false), (change, true)])
+    {
+        let answer = ResponseTemplate::new(200).set_delay(std::time::Duration::from_millis(700));
+        let answer = if stream {
+            answer.set_body_raw(STREAM, "text/event-stream")
+        } else {
+            answer.set_body_json(json!({
+                "id":"1","object":"chat.completion","model":"m",
+                "choices":[{"index":0,"message":{"role":"assistant","content":"hi"},
+                            "finish_reason":"stop"}],
+                "usage":{"prompt_tokens":3,"completion_tokens":4,"total_tokens":7}
+            }))
+        };
         let w = World::new().await;
         let upstream = MockServer::start().await;
         Mock::given(method("GET"))
@@ -61,11 +76,7 @@ async fn usage_stays_with_the_accepted_organization() {
             .await;
         Mock::given(method("POST"))
             .and(path("/v1/chat/completions"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_delay(std::time::Duration::from_millis(1500))
-                    .set_body_raw(STREAM, "text/event-stream"),
-            )
+            .respond_with(answer)
             .mount(&upstream)
             .await;
         let (status, endpoint) = w
@@ -83,7 +94,8 @@ async fn usage_stays_with_the_accepted_organization() {
         }
         let a = w.issue("shared", &w.a).await;
         let b = w.issue("shared", &w.b).await;
-        let input = json!({"model":"m","stream":true,"messages":[{"role":"user","content":"hi"}]});
+        let input =
+            json!({"model":"m","stream":stream,"messages":[{"role":"user","content":"hi"}]});
         let accepted = w.call(&a.key, "POST", "/v1/chat/completions", input.clone());
         let meanwhile = async {
             // Wait until the request has been accepted and forwarded.
@@ -130,7 +142,7 @@ async fn usage_stays_with_the_accepted_organization() {
             );
             expected.push((b.id.clone(), w.b.clone()));
         }
-        let mut rows: Vec<(String, String, String, i64)> = vec![];
+        let mut rows: Vec<(String, String, String, Option<i64>)> = vec![];
         for _ in 0..100 {
             rows = sqlx::query_as(
                 "SELECT api_key_id,organization_id,user_id,total_tokens FROM request_history
@@ -148,8 +160,17 @@ async fn usage_stays_with_the_accepted_organization() {
         for (row, (key, organization)) in rows.iter().zip(&expected) {
             assert_eq!((&row.0, &row.1), (key, organization), "{change}");
             assert_eq!(row.2, w.y.id, "{change}");
-            assert_eq!(row.3, 7, "{change}");
+            assert_eq!(row.3, (!stream).then_some(7), "{change}");
         }
+        let totals: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT organization_id,count(*) FROM request_history
+             WHERE organization_id IS NOT NULL GROUP BY organization_id",
+        )
+        .fetch_all(&w.pool)
+        .await
+        .unwrap();
+        assert_eq!(totals.len(), expected.len());
+        assert!(totals.iter().all(|(_, requests)| *requests == 1));
     }
 }
 

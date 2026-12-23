@@ -39,7 +39,8 @@ async fn global_administrator_revokes_both_kinds() {
         None,
         vec![ApiKeyPermission::OpenaiInference],
     )
-    .await;
+    .await
+    .unwrap();
     let path = format!("{KEYS}/{}", old.id);
     assert_eq!(
         w.call(&w.root.jwt, "DELETE", &path, Value::Null).await.0,

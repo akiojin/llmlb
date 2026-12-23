@@ -48,7 +48,7 @@ struct Organization {
     capacity_supported: bool,
 }
 
-fn names(raw: &str) -> Result<(&str, String)> {
+pub(super) fn names(raw: &str) -> Result<(&str, String)> {
     // Q-T2-05: provisional set. Check the original input before trimming.
     let ignorable = CodePointSetData::new::<DefaultIgnorableCodePoint>();
     let categories = CodePointMapData::<GeneralCategory>::new();
@@ -80,7 +80,8 @@ fn names(raw: &str) -> Result<(&str, String)> {
 pub(super) async fn authorize(tx: &mut Transaction<'_, Sqlite>, claims: &Claims) -> Result<()> {
     let allowed: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM users
-         WHERE id=? AND role='admin' AND must_change_password=0 AND password_changed_at<=?)",
+         WHERE id=? AND role='admin' AND disabled_at IS NULL
+         AND must_change_password=0 AND password_changed_at<=?)",
     )
     .bind(&claims.sub)
     .bind(claims.password_changed_at)
@@ -237,7 +238,7 @@ pub(super) async fn create(
         }
         let result = sqlx::query(
             "INSERT INTO organization_memberships(organization_id,user_id,role)
-             SELECT ?,id,'admin' FROM users WHERE id=?",
+             SELECT ?,id,'admin' FROM users WHERE id=? AND service=0 AND disabled_at IS NULL",
         )
         .bind(&organization.id)
         .bind(admin.id.to_string())

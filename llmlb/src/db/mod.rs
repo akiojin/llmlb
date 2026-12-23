@@ -10,6 +10,9 @@ pub mod users;
 /// APIキー管理
 pub mod api_keys;
 
+/// キーとアカウントの変更監査（追記のみ）
+pub(crate) mod management_events;
+
 pub mod models;
 
 /// 登録申請管理

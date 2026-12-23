@@ -85,44 +85,21 @@ pub(super) async fn collect_stats(state: &AppState) -> DashboardStats {
             }
         };
 
-    // request_history 廃止完了まで、audit_log/request_history の双方を見て過小計上を避ける
-    let token_totals_from_audit = match state.audit.storage.get_token_statistics().await {
+    // 使用量は利用履歴だけから集計する。監査ログは監査と完全性検証だけが読む（AUD-001 FR-012）。
+    let token_totals_from_db = match state.balancer.request_history.get_token_statistics().await {
         Ok(stats) => Some(PersistedTokenTotals {
-            total_input_tokens: to_u64(stats.total_input_tokens),
-            total_output_tokens: to_u64(stats.total_output_tokens),
-            total_tokens: to_u64(stats.total_tokens),
+            total_input_tokens: stats.total_input_tokens,
+            total_output_tokens: stats.total_output_tokens,
+            total_tokens: stats.total_tokens,
         }),
         Err(e) => {
-            warn!("Failed to query token statistics from audit log: {}", e);
+            warn!(
+                "Failed to query token statistics from request history: {}",
+                e
+            );
             None
         }
     };
-    let token_totals_from_history =
-        match state.balancer.request_history.get_token_statistics().await {
-            Ok(stats) => Some(PersistedTokenTotals {
-                total_input_tokens: stats.total_input_tokens,
-                total_output_tokens: stats.total_output_tokens,
-                total_tokens: stats.total_tokens,
-            }),
-            Err(e) => {
-                warn!(
-                    "Failed to query token statistics from request history: {}",
-                    e
-                );
-                None
-            }
-        };
-    let token_totals_from_db = match (token_totals_from_audit, token_totals_from_history) {
-        (Some(audit), Some(history)) => Some(PersistedTokenTotals {
-            total_input_tokens: audit.total_input_tokens.max(history.total_input_tokens),
-            total_output_tokens: audit.total_output_tokens.max(history.total_output_tokens),
-            total_tokens: audit.total_tokens.max(history.total_tokens),
-        }),
-        (Some(audit), None) => Some(audit),
-        (None, Some(history)) => Some(history),
-        (None, None) => None,
-    };
-
     let cached_totals = LAST_KNOWN_PERSISTED_TOTALS
         .read()
         .ok()

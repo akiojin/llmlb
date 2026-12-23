@@ -91,7 +91,7 @@ async fn build_app() -> TestApp {
     )
     .await
     .expect("create admin user");
-    let admin_key = llmlb::db::api_keys::create(
+    let admin_key = crate::support::api_keys::unattributed(
         &state.db_pool,
         "admin-key",
         admin_user.id,
@@ -1202,7 +1202,7 @@ async fn test_viewer_cannot_create_endpoint() {
         llmlb::db::users::create(&db_pool, "viewer", &password_hash, UserRole::Viewer, false)
             .await
             .expect("create viewer user");
-    let viewer_key = llmlb::db::api_keys::create(
+    let viewer_key = crate::support::api_keys::unattributed(
         &db_pool,
         "viewer-key",
         viewer_user.id,
@@ -1257,7 +1257,7 @@ async fn test_viewer_cannot_update_endpoint() {
         llmlb::db::users::create(&db_pool, "viewer", &password_hash, UserRole::Viewer, false)
             .await
             .expect("create viewer user");
-    let viewer_key = llmlb::db::api_keys::create(
+    let viewer_key = crate::support::api_keys::unattributed(
         &db_pool,
         "viewer-key",
         viewer_user.id,
@@ -1311,7 +1311,7 @@ async fn test_viewer_cannot_delete_endpoint() {
         llmlb::db::users::create(&db_pool, "viewer", &password_hash, UserRole::Viewer, false)
             .await
             .expect("create viewer user");
-    let viewer_key = llmlb::db::api_keys::create(
+    let viewer_key = crate::support::api_keys::unattributed(
         &db_pool,
         "viewer-key",
         viewer_user.id,

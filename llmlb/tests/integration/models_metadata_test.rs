@@ -27,7 +27,7 @@ async fn create_admin_api_key(db_pool: &SqlitePool) -> String {
         }
     };
 
-    let api_key = llmlb::db::api_keys::create(
+    let api_key = crate::support::api_keys::unattributed(
         db_pool,
         "test-admin-key",
         admin_id,

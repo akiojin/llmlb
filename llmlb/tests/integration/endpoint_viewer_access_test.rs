@@ -43,7 +43,7 @@ async fn test_viewer_can_list_endpoints() {
     .await
     .expect("create viewer user");
 
-    let viewer_key = llmlb::db::api_keys::create(
+    let viewer_key = crate::support::api_keys::unattributed(
         &db_pool,
         "viewer-key",
         viewer_user.id,
@@ -67,14 +67,32 @@ async fn test_viewer_can_list_endpoints() {
         .unwrap();
 
     // viewerで一覧取得
+    let viewer_jwt = llmlb::auth::jwt::create_jwt(
+        &viewer_user.id.to_string(),
+        llmlb::common::auth::UserRole::Viewer,
+        &crate::support::lb::test_jwt_secret(),
+        false,
+        0,
+    )
+    .unwrap();
     let list_resp = client
+        .get(format!("http://{}/api/endpoints", server.addr()))
+        .header("authorization", format!("Bearer {}", viewer_jwt))
+        .send()
+        .await
+        .unwrap();
+
+    assert_eq!(list_resp.status().as_u16(), 200);
+
+    // viewerが発行したキーには委任できる管理権がないため、同じ取得でも拒否する
+    let key_resp = client
         .get(format!("http://{}/api/endpoints", server.addr()))
         .header("authorization", format!("Bearer {}", viewer_key))
         .send()
         .await
         .unwrap();
 
-    assert_eq!(list_resp.status().as_u16(), 200);
+    assert_eq!(key_resp.status().as_u16(), 403);
 }
 
 /// viewerロールでエンドポイント詳細を取得可能
@@ -96,7 +114,7 @@ async fn test_viewer_can_get_endpoint_detail() {
     .await
     .expect("create viewer user");
 
-    let viewer_key = llmlb::db::api_keys::create(
+    let viewer_key = crate::support::api_keys::unattributed(
         &db_pool,
         "viewer-key",
         viewer_user.id,
@@ -123,7 +141,29 @@ async fn test_viewer_can_get_endpoint_detail() {
     let endpoint_id = reg_body["id"].as_str().unwrap();
 
     // viewerで詳細取得
+    let viewer_jwt = llmlb::auth::jwt::create_jwt(
+        &viewer_user.id.to_string(),
+        llmlb::common::auth::UserRole::Viewer,
+        &crate::support::lb::test_jwt_secret(),
+        false,
+        0,
+    )
+    .unwrap();
     let detail_resp = client
+        .get(format!(
+            "http://{}/api/endpoints/{}",
+            server.addr(),
+            endpoint_id
+        ))
+        .header("authorization", format!("Bearer {}", viewer_jwt))
+        .send()
+        .await
+        .unwrap();
+
+    assert_eq!(detail_resp.status().as_u16(), 200);
+
+    // viewerが発行したキーには委任できる管理権がないため、同じ取得でも拒否する
+    let key_resp = client
         .get(format!(
             "http://{}/api/endpoints/{}",
             server.addr(),
@@ -134,7 +174,7 @@ async fn test_viewer_can_get_endpoint_detail() {
         .await
         .unwrap();
 
-    assert_eq!(detail_resp.status().as_u16(), 200);
+    assert_eq!(key_resp.status().as_u16(), 403);
 }
 
 /// viewerロールでエンドポイント登録は禁止
@@ -155,7 +195,7 @@ async fn test_viewer_cannot_create_endpoint() {
     .await
     .expect("create viewer user");
 
-    let viewer_key = llmlb::db::api_keys::create(
+    let viewer_key = crate::support::api_keys::unattributed(
         &db_pool,
         "viewer-key",
         viewer_user.id,
@@ -201,7 +241,7 @@ async fn test_viewer_cannot_update_endpoint() {
     .await
     .expect("create viewer user");
 
-    let viewer_key = llmlb::db::api_keys::create(
+    let viewer_key = crate::support::api_keys::unattributed(
         &db_pool,
         "viewer-key",
         viewer_user.id,
@@ -265,7 +305,7 @@ async fn test_viewer_cannot_delete_endpoint() {
     .await
     .expect("create viewer user");
 
-    let viewer_key = llmlb::db::api_keys::create(
+    let viewer_key = crate::support::api_keys::unattributed(
         &db_pool,
         "viewer-key",
         viewer_user.id,

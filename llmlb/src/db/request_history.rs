@@ -137,14 +137,17 @@ impl RequestHistoryStorage {
 
         let api_key_id = record.api_key_id.map(|id| id.to_string());
 
+        // 受付済みのキーの帰属は変わらないため、所属や発行者が後で変わっても計上先は動かない。
         let insert_sql = if ignore_conflicts {
             r#"
             INSERT OR IGNORE INTO request_history (
                 id, timestamp, request_type, model, endpoint_id, endpoint_name,
                 endpoint_ip, client_ip, request_body, response_body, duration_ms,
                 status, error_message, completed_at, input_tokens, output_tokens, total_tokens,
-                api_key_id
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                api_key_id, user_id, organization_id
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18,
+                (SELECT user_id FROM api_keys WHERE id = ?18),
+                (SELECT organization_id FROM api_keys WHERE id = ?18))
             "#
         } else {
             r#"
@@ -152,8 +155,10 @@ impl RequestHistoryStorage {
                 id, timestamp, request_type, model, endpoint_id, endpoint_name,
                 endpoint_ip, client_ip, request_body, response_body, duration_ms,
                 status, error_message, completed_at, input_tokens, output_tokens, total_tokens,
-                api_key_id
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                api_key_id, user_id, organization_id
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18,
+                (SELECT user_id FROM api_keys WHERE id = ?18),
+                (SELECT organization_id FROM api_keys WHERE id = ?18))
             "#
         };
 

@@ -1,6 +1,6 @@
 //! APIキーフローE2Eテスト
 //!
-//! T092: 完全なAPIキーフロー（発行 → 使用 → 削除）
+//! T092: 完全なAPIキーフロー（発行 → 使用 → 失効）
 //!
 //! NOTE: NodeRegistry廃止（SPEC-e8e9326e）に伴い、EndpointRegistryベースに更新済み。
 
@@ -76,7 +76,7 @@ async fn build_app() -> (Router, sqlx::SqlitePool) {
 
 #[tokio::test]
 async fn test_complete_api_key_flow() {
-    let (app, _db_pool) = build_app().await;
+    let (app, db_pool) = build_app().await;
 
     // Step 1: ログイン
     let login_response = app
@@ -117,12 +117,9 @@ async fn test_complete_api_key_flow() {
                 .header("authorization", format!("Bearer {}", jwt_token))
                 .header("content-type", "application/json")
                 .body(Body::from(
-                    serde_json::to_vec(&json!({
-                        "name": "Test API Key",
-                        "expires_at": null,
-                        "permissions": ["openai.inference", "openai.models.read"]
-                    }))
-                    .unwrap(),
+                    support::api_keys::request_for(&db_pool, "admin", "Test API Key")
+                        .await
+                        .to_string(),
                 ))
                 .unwrap(),
         )
@@ -213,7 +210,7 @@ async fn test_complete_api_key_flow() {
         "Should have one API key"
     );
 
-    // Step 5: APIキーを削除
+    // Step 5: APIキーを失効
     let delete_key_response = app
         .clone()
         .oneshot(
@@ -229,7 +226,7 @@ async fn test_complete_api_key_flow() {
 
     assert_eq!(delete_key_response.status(), StatusCode::NO_CONTENT);
 
-    // Step 6: 削除後、APIキーは使用できない
+    // Step 6: 失効後、APIキーは使用できず、記録は残る
     let invalid_key_response = app
         .oneshot(support::lb::with_connect_info(
             Request::builder()
@@ -254,13 +251,19 @@ async fn test_complete_api_key_flow() {
     assert_eq!(
         invalid_key_response.status(),
         StatusCode::UNAUTHORIZED,
-        "Deleted API key should not work"
+        "Revoked API key should not work"
     );
+    let kept: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM api_keys WHERE revoked_at IS NOT NULL")
+            .fetch_one(&db_pool)
+            .await
+            .unwrap();
+    assert_eq!(kept, 1);
 }
 
 #[tokio::test]
 async fn test_api_key_with_expiration() {
-    let (app, _db_pool) = build_app().await;
+    let (app, db_pool) = build_app().await;
 
     // ログイン
     let login_response = app
@@ -288,8 +291,9 @@ async fn test_api_key_with_expiration() {
     let login_data: serde_json::Value = serde_json::from_slice(&login_body).unwrap();
     let jwt_token = login_data["token"].as_str().unwrap();
 
-    // 有効期限付きAPIキーを発行（1時間後に期限切れ）
-    let expires_at = chrono::Utc::now() + chrono::Duration::hours(1);
+    // 有効期限付きAPIキーを発行（1日後に期限切れ）
+    let mut request = support::api_keys::request_for(&db_pool, "admin", "Expiring API Key").await;
+    request["expires_in_days"] = json!(1);
 
     let create_key_response = app
         .oneshot(
@@ -298,14 +302,7 @@ async fn test_api_key_with_expiration() {
                 .uri("/api/me/api-keys")
                 .header("authorization", format!("Bearer {}", jwt_token))
                 .header("content-type", "application/json")
-                .body(Body::from(
-                    serde_json::to_vec(&json!({
-                        "name": "Expiring API Key",
-                        "expires_at": expires_at.to_rfc3339(),
-                        "permissions": ["openai.inference", "openai.models.read"]
-                    }))
-                    .unwrap(),
-                ))
+                .body(Body::from(request.to_string()))
                 .unwrap(),
         )
         .await
@@ -320,4 +317,11 @@ async fn test_api_key_with_expiration() {
 
     let api_key = create_key_data["key"].as_str().unwrap();
     assert!(!api_key.is_empty());
+    let time = |field: &str| {
+        chrono::DateTime::parse_from_rfc3339(create_key_data[field].as_str().unwrap()).unwrap()
+    };
+    assert_eq!(
+        time("expires_at") - time("created_at"),
+        chrono::Duration::days(1)
+    );
 }

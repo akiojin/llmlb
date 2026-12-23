@@ -88,7 +88,7 @@ async fn build_app() -> TestApp {
     )
     .await
     .expect("create admin user");
-    let admin_key = llmlb::db::api_keys::create(
+    let admin_key = crate::support::api_keys::unattributed(
         &state.db_pool,
         "admin-key",
         admin_user.id,

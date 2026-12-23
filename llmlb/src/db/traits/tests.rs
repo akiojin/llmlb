@@ -1,4 +1,5 @@
 use super::*;
+use chrono::Utc;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -37,6 +38,8 @@ impl UserRepository for MockUserRepository {
             must_change_password,
             password_changed_at: 0,
             email: None,
+            service: false,
+            disabled: false,
         };
         self.users.lock().unwrap().insert(user.id, user.clone());
         Ok(user)

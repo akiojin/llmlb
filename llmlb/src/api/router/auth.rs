@@ -1,6 +1,6 @@
 //! 認証・アカウント管理（ログイン/ユーザー/APIキー/登録申請）のルート
 
-use crate::api::{api_keys, auth, organizations as org, registration_requests, users};
+use crate::api::{accounts, api_keys, auth, organizations as org, registration_requests, users};
 use crate::common::auth::{ApiKeyPermission, UserRole};
 use crate::AppState;
 use axum::{
@@ -33,6 +33,14 @@ pub(super) fn routes(state: &AppState) -> Router<AppState> {
             "/organizations/{id}/members/{user_id}",
             put(org::change_role).delete(org::remove_member),
         )
+        .route(
+            "/organizations/{id}/api-keys",
+            get(api_keys::list_organization_keys),
+        )
+        .route(
+            "/organizations/{id}/api-keys/{key_id}/stop",
+            post(api_keys::stop_organization_key),
+        )
         .route("/organizations/{id}/invitations", post(org::invite))
         .route(
             "/organizations/{id}/invitations/{invite_id}",
@@ -59,6 +67,17 @@ pub(super) fn routes(state: &AppState) -> Router<AppState> {
             "/registration-requests/{id}",
             delete(registration_requests::reject),
         )
+        // Keys are issued, listed and revoked by a global admin, never by another key.
+        .route(
+            "/me/api-keys",
+            get(api_keys::list_api_keys).post(api_keys::create_api_key),
+        )
+        .route(
+            "/me/api-keys/{id}",
+            put(api_keys::update_api_key).delete(api_keys::delete_api_key),
+        )
+        .route("/users/{id}/disable", post(accounts::disable))
+        .route("/service-accounts", post(accounts::create_service))
         .route("/organizations/{id}/archive", post(org::archive))
         .route("/organizations/{id}/restore", post(org::restore))
         .route(
@@ -110,27 +129,6 @@ pub(super) fn routes(state: &AppState) -> Router<AppState> {
             crate::auth::middleware::jwt_or_api_key_permission_middleware,
         ));
 
-    // ユーザー自身のAPIキー管理（JWTのみ）
-    let my_api_keys_routes = Router::new()
-        .route(
-            "/me/api-keys",
-            get(api_keys::list_api_keys).post(api_keys::create_api_key),
-        )
-        .route(
-            "/me/api-keys/{id}",
-            put(api_keys::update_api_key).delete(api_keys::delete_api_key),
-        )
-        .layer(middleware::from_fn(
-            crate::auth::middleware::require_password_changed_middleware,
-        ))
-        .layer(middleware::from_fn(
-            crate::auth::middleware::csrf_protect_middleware,
-        ))
-        .layer(middleware::from_fn_with_state(
-            state.clone(),
-            crate::auth::middleware::require_jwt_auth_middleware,
-        ));
-
     Router::new()
         // 認証エンドポイント（ログインは認証不要）
         .route("/auth/login", post(auth::login))
@@ -142,5 +140,4 @@ pub(super) fn routes(state: &AppState) -> Router<AppState> {
         .merge(membership)
         .route("/auth/accept-invitation", post(org::join))
         .merge(users_routes)
-        .merge(my_api_keys_routes)
 }

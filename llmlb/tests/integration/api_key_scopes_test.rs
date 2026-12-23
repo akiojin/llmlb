@@ -44,9 +44,10 @@ async fn create_admin_user(db_pool: &sqlx::SqlitePool) -> uuid::Uuid {
 async fn create_api_key(db_pool: &sqlx::SqlitePool, permissions: Vec<ApiKeyPermission>) -> String {
     let admin_id = create_admin_user(db_pool).await;
     let key_name = format!("test-key-{}", uuid::Uuid::new_v4());
-    let api_key = llmlb::db::api_keys::create(db_pool, &key_name, admin_id, None, permissions)
-        .await
-        .expect("create api key");
+    let api_key =
+        crate::support::api_keys::unattributed(db_pool, &key_name, admin_id, None, permissions)
+            .await
+            .expect("create api key");
     api_key.key
 }
 
@@ -105,7 +106,7 @@ async fn jwt_identity_preserved_for_me_api_keys() {
     )
     .expect("create jwt");
     let key_name = format!("me-key-{}", uuid::Uuid::new_v4());
-    let permissions = vec!["openai.inference"];
+    let request = support::api_keys::request_for(&db_pool, "admin", &key_name).await;
 
     let response = app
         .oneshot(
@@ -114,25 +115,18 @@ async fn jwt_identity_preserved_for_me_api_keys() {
                 .uri("/api/me/api-keys")
                 .header("authorization", format!("Bearer {}", jwt))
                 .header("content-type", "application/json")
-                .body(Body::from(
-                    serde_json::to_vec(&json!({
-                        "name": key_name,
-                        "permissions": permissions
-                    }))
-                    .unwrap(),
-                ))
+                .body(Body::from(request.to_string()))
                 .unwrap(),
         )
         .await
         .unwrap();
 
     assert_eq!(response.status(), StatusCode::CREATED);
-    let api_keys = llmlb::db::api_keys::list_by_creator(&db_pool, admin_id)
+    let api_keys: Vec<(String, String)> = sqlx::query_as("SELECT name,created_by FROM api_keys")
+        .fetch_all(&db_pool)
         .await
-        .expect("list api keys by creator");
-    assert_eq!(api_keys.len(), 1);
-    assert_eq!(api_keys[0].name, key_name);
-    assert_eq!(api_keys[0].created_by, admin_id);
+        .expect("read issued keys");
+    assert_eq!(api_keys, [(key_name, admin_id.to_string())]);
 }
 
 #[tokio::test]
@@ -509,294 +503,4 @@ async fn v1_models_requires_openai_models_read_permission() {
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
-}
-
-#[tokio::test]
-#[serial]
-async fn me_api_keys_routes_require_jwt_and_owner_scope() {
-    let (app, db_pool) = build_app().await;
-
-    let admin_id = create_admin_user(&db_pool).await;
-    let viewer_password_hash = llmlb::auth::password::hash_password("password123").unwrap();
-    let viewer = llmlb::db::users::create(
-        &db_pool,
-        "viewer-user",
-        &viewer_password_hash,
-        UserRole::Viewer,
-        false,
-    )
-    .await
-    .unwrap();
-
-    let admin_jwt = llmlb::auth::jwt::create_jwt(
-        &admin_id.to_string(),
-        UserRole::Admin,
-        &support::lb::test_jwt_secret(),
-        false,
-        0,
-    )
-    .expect("create admin jwt");
-    let viewer_jwt = llmlb::auth::jwt::create_jwt(
-        &viewer.id.to_string(),
-        UserRole::Viewer,
-        &support::lb::test_jwt_secret(),
-        false,
-        0,
-    )
-    .expect("create viewer jwt");
-
-    // No JWT -> 401
-    let response = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method("GET")
-                .uri("/api/me/api-keys")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
-
-    // viewer can create own key
-    let create_payload = json!({
-        "name": "viewer-key",
-        "expires_at": null
-    });
-    let response = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/api/me/api-keys")
-                .header("authorization", format!("Bearer {}", viewer_jwt))
-                .header("content-type", "application/json")
-                .body(Body::from(serde_json::to_vec(&create_payload).unwrap()))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::CREATED);
-
-    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
-        .await
-        .unwrap();
-    let created: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    let created_key = created["key"].as_str().unwrap();
-    let created_id = created["id"].as_str().unwrap();
-    assert!(created_key.starts_with("sk_"));
-
-    // viewer list includes the key
-    let response = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method("GET")
-                .uri("/api/me/api-keys")
-                .header("authorization", format!("Bearer {}", viewer_jwt))
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-
-    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
-        .await
-        .unwrap();
-    let list: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(list["api_keys"].as_array().unwrap().len(), 1);
-
-    // admin cannot delete viewer's key from self-scope endpoint
-    let response = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method("DELETE")
-                .uri(format!("/api/me/api-keys/{}", created_id))
-                .header("authorization", format!("Bearer {}", admin_jwt))
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::NOT_FOUND);
-
-    // owner can delete
-    let response = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method("DELETE")
-                .uri(format!("/api/me/api-keys/{}", created_id))
-                .header("authorization", format!("Bearer {}", viewer_jwt))
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::NO_CONTENT);
-
-    // Deleted key cannot be used
-    let payload = json!({
-        "model": "test-model",
-        "messages": [{"role": "user", "content": "Hello"}]
-    });
-    let response = app
-        .oneshot(support::lb::with_connect_info(
-            Request::builder()
-                .method("POST")
-                .uri("/v1/chat/completions")
-                .header("authorization", format!("Bearer {}", created_key))
-                .header("content-type", "application/json")
-                .body(Body::from(serde_json::to_vec(&payload).unwrap()))
-                .unwrap(),
-        ))
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
-}
-
-#[tokio::test]
-#[serial]
-async fn me_api_keys_create_enforces_role_based_permissions_payload() {
-    let (app, db_pool) = build_app().await;
-
-    let admin_id = create_admin_user(&db_pool).await;
-    let viewer_password_hash = llmlb::auth::password::hash_password("password123").unwrap();
-    let viewer = llmlb::db::users::create(
-        &db_pool,
-        "viewer-permissions-user",
-        &viewer_password_hash,
-        UserRole::Viewer,
-        false,
-    )
-    .await
-    .unwrap();
-
-    let admin_jwt = llmlb::auth::jwt::create_jwt(
-        &admin_id.to_string(),
-        UserRole::Admin,
-        &support::lb::test_jwt_secret(),
-        false,
-        0,
-    )
-    .expect("create admin jwt");
-    let viewer_jwt = llmlb::auth::jwt::create_jwt(
-        &viewer.id.to_string(),
-        UserRole::Viewer,
-        &support::lb::test_jwt_secret(),
-        false,
-        0,
-    )
-    .expect("create viewer jwt");
-
-    // admin: permissions is required
-    let admin_missing_permissions = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/api/me/api-keys")
-                .header("authorization", format!("Bearer {}", admin_jwt))
-                .header("content-type", "application/json")
-                .body(Body::from(
-                    serde_json::to_vec(&json!({
-                        "name": "admin-key-missing-permissions",
-                        "expires_at": null
-                    }))
-                    .unwrap(),
-                ))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(admin_missing_permissions.status(), StatusCode::BAD_REQUEST);
-
-    // admin: explicit non-empty permissions is accepted
-    let admin_permissions = vec!["openai.inference", "openai.models.read", "endpoints.read"];
-    let admin_create = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/api/me/api-keys")
-                .header("authorization", format!("Bearer {}", admin_jwt))
-                .header("content-type", "application/json")
-                .body(Body::from(
-                    serde_json::to_vec(&json!({
-                        "name": "admin-key-with-permissions",
-                        "expires_at": null,
-                        "permissions": admin_permissions
-                    }))
-                    .unwrap(),
-                ))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(admin_create.status(), StatusCode::CREATED);
-
-    let body = axum::body::to_bytes(admin_create.into_body(), usize::MAX)
-        .await
-        .unwrap();
-    let created: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(
-        created["permissions"],
-        json!(["openai.inference", "openai.models.read", "endpoints.read"])
-    );
-
-    // viewer: permissions must not be provided
-    let viewer_with_permissions = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/api/me/api-keys")
-                .header("authorization", format!("Bearer {}", viewer_jwt))
-                .header("content-type", "application/json")
-                .body(Body::from(
-                    serde_json::to_vec(&json!({
-                        "name": "viewer-key-with-permissions",
-                        "expires_at": null,
-                        "permissions": ["openai.inference"]
-                    }))
-                    .unwrap(),
-                ))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(viewer_with_permissions.status(), StatusCode::BAD_REQUEST);
-
-    // viewer: no permissions payload creates fixed OpenAI key
-    let viewer_create = app
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/api/me/api-keys")
-                .header("authorization", format!("Bearer {}", viewer_jwt))
-                .header("content-type", "application/json")
-                .body(Body::from(
-                    serde_json::to_vec(&json!({
-                        "name": "viewer-key-fixed-permissions",
-                        "expires_at": null
-                    }))
-                    .unwrap(),
-                ))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(viewer_create.status(), StatusCode::CREATED);
-
-    let body = axum::body::to_bytes(viewer_create.into_body(), usize::MAX)
-        .await
-        .unwrap();
-    let created: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(
-        created["permissions"],
-        json!(["openai.inference", "openai.models.read"])
-    );
 }

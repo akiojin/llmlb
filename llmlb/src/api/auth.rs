@@ -173,9 +173,10 @@ pub async fn login(
     // タイミング攻撃緩和: ユーザーが存在しない場合でもダミーハッシュに対して
     // bcrypt 検証を実行し、応答時間を実在ユーザーと均一化してから401を返す。
     // これにより応答時間差から有効なユーザー名を列挙されるのを防ぐ。結果は破棄する。
+    // 無効化済みとサービスアカウントも、存在しないユーザーと区別できない応答にする。
     let user = match user {
-        Some(user) => user,
-        None => {
+        Some(user) if user.can_sign_in() => user,
+        _ => {
             let _ = crate::auth::password::verify_password(
                 &request.password,
                 DUMMY_PASSWORD_HASH.as_str(),
@@ -553,7 +554,7 @@ pub async fn forgot_password(
     // トークン発行（DB 書き込み）は応答経路から切り離す。ユーザーの有無で処理時間が
     // 変わると、応答時間差からアカウントを列挙できてしまうため（login のダミーハッシュと同じ趣旨）。
     match user {
-        Some(user) => {
+        Some(user) if user.can_sign_in() => {
             let db_pool = app_state.db_pool.clone();
             tokio::spawn(async move {
                 match crate::db::password_reset_tokens::issue(
@@ -578,7 +579,7 @@ pub async fn forgot_password(
                 }
             });
         }
-        None => tracing::info!("Password reset requested for an unknown account"),
+        _ => tracing::info!("Password reset requested for an unknown account"),
     }
 
     Ok((

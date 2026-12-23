@@ -24,12 +24,12 @@ Requirements, per-user-story implementation status, and remaining tasks are trac
 
 ### Password reset
 
-- `POST /api/auth/forgot-password` (no auth) issues a reset token for an email ID. It always
-  returns `202` and never includes the token, so account existence is not revealed.
-- There is no mail delivery. The reset link `/dashboard/reset-password.html#token=...` is written
-  to the server log; the operator hands it to the user.
-- `POST /api/auth/reset-password` (no auth) consumes the token and sets `new_password`. Tokens
-  expire after 30 minutes, are single-use, and only the latest token per user is valid.
+- `POST /api/auth/forgot-password` (no auth) records a reset request for an email ID. It always
+  returns `202`, so account existence is not revealed.
+- An administrator sets the new password in Dashboard > Users (edit the user) and hands it to the
+  user. The user should change it after signing in.
+- `POST /api/auth/reset-password` (no auth) consumes a reset token and sets `new_password`. Tokens
+  expire, are single-use, and only the latest token per user is valid.
 - Only the SHA-256 hash of a token is stored. A successful reset or password change bumps
   `password_changed_at`, which revokes existing sessions.
 

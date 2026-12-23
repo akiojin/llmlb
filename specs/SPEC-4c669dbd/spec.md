@@ -209,7 +209,7 @@ Kの単位と値は[ALC-001/Q-A1-01・03](../SPEC-0c7ba206/spec.md)で扱う。�
 | `llmlb/src/balancer` | `lease.rs`、`manager.rs`、`mod.rs`、`types.rs` | 実行権の保持と解放、待機・実行状態 |
 | `llmlb/src/balancer/manager/tests` | `history.rs`、`load_state.rs`、`model_tps.rs`、`request_activity.rs`、`request_lifecycle.rs`、`selection.rs` | 実行権の解放と活動状態の回帰試験 |
 | `llmlb/src/auth` | `cookie.rs`、`email.rs`、`jwt.rs`、`middleware.rs`、`mod.rs`、`password.rs` | JWT失効・認可照会が失敗したときの挙動 |
-| `llmlb/src/db` | `api_keys.rs`、`password_reset_tokens.rs`、`registration_requests.rs`、`users.rs` | アカウントとキーの復元後の照合 |
+| `llmlb/src/db` | `api_keys.rs`、`password_reset_tokens.rs`、`registration_requests.rs`、`users.rs` | アカウントとキーの復元後の照合。登録申請（`registration_requests.rs`）は K-07 で廃止予定で、廃止後は照合の対象から外れる |
 | `llmlb/src/db` | `download_tasks.rs`、`endpoint_daily_stats.rs`、`settings.rs` | 設定値の保存と再読込。項目別の版は将来の要件 |
 | `llmlb/src/db` | `migrations.rs` | DB移行と再実行の回帰試験 |
 | `llmlb/src/db/audit_log` | `archive.rs`、`batch_hash.rs`、`statistics.rs`、`tests.rs` | 移管先と主DBの境界、復旧後の照合 |

@@ -250,21 +250,25 @@ async fn a_version_found_after_the_approval_needs_another_one() {
         .await;
     assert_eq!(status, StatusCode::ACCEPTED, "{body}");
 
-    let update = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+    let refused = tokio::time::timeout(std::time::Duration::from_secs(20), async {
         loop {
             let _ = changes.recv().await;
-            let (_, body) = lb.call("GET", "/api/system", &admin, Value::Null).await;
-            if body["update"]["state"] == "failed" {
-                break body["update"].clone();
+            let history = lb.manager.get_history();
+            if let [entry] = history.as_slice() {
+                break entry.clone();
             }
         }
     })
     .await
     .expect("the apply must stop and say why");
-    assert_eq!(update["latest"], "99.0.0-rc.2");
-    let message = update["message"].as_str().unwrap();
+    assert_eq!(refused.version, "99.0.0-rc.1");
+    let message = refused.message.unwrap();
     assert!(message.contains("99.0.0-rc.2"), "{message}");
     assert!(message.contains("approve"), "{message}");
+    // 新しい版はまだ試していないため、失敗ではなく候補として示す
+    let (_, body) = lb.call("GET", "/api/system", &admin, Value::Null).await;
+    assert_eq!(body["update"]["state"], "available", "{body}");
+    assert_eq!(body["update"]["latest"], "99.0.0-rc.2");
     let requests = lb.github.received_requests().await.unwrap();
     assert!(
         !requests

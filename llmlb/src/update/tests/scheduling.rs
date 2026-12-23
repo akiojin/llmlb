@@ -3,15 +3,18 @@ use super::*;
 // スケジュールループのテストは `start_paused` で仮想時間を使う。仮想時間はすべてのタスクが
 // 待機状態になるまで進まないため、ループの判定はホストの負荷に関係なく待機の満了前に完了する (#754)。
 
-/// スケジュールループが消費するまで待つ。消費された時点で戻り、上限は仮想時間で数える。
-async fn wait_for_schedule_consumed(manager: &UpdateManager) {
+/// スケジュールループが適用を要求するまで待つ。上限は仮想時間で数える。
+async fn wait_for_schedule_request(manager: &UpdateManager) -> ApplyRequest {
     tokio::time::timeout(Duration::from_secs(30), async {
-        while manager.get_schedule().unwrap().is_some() {
+        loop {
+            if let Some(request) = manager.take_apply_request() {
+                return request;
+            }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
     .await
-    .expect("schedule should be consumed by the schedule loop");
+    .expect("the schedule loop should request the update")
 }
 
 /// 5 秒間隔のスケジュールループに、起動直後・5 秒後・10 秒後の 3 回判定させる。
@@ -50,20 +53,13 @@ async fn idle_schedule_triggers_when_in_flight_zero() {
     // Start schedule loop.
     manager.start_schedule_loop();
 
-    wait_for_schedule_consumed(&manager).await;
-
-    // Schedule should have been removed (triggered).
-    assert!(
-        manager.get_schedule().unwrap().is_none(),
-        "schedule should be consumed after idle trigger"
-    );
-
     // Apply request should have been triggered for the scheduled version only.
-    assert_eq!(
-        manager.take_apply_request(),
-        Some(manager.approval(ApplyRequestMode::Normal, Some("4.5.1".to_string()))),
-        "idle schedule should trigger normal apply"
-    );
+    let request = wait_for_schedule_request(&manager).await;
+    assert_eq!(request.mode, ApplyRequestMode::Normal);
+    assert_eq!(request.version.as_deref(), Some("4.5.1"));
+    assert_eq!(request.schedule, manager.get_schedule().unwrap());
+    // 適用が始まるまでは、取消しとチャンネルの切替から見えるように残す
+    assert!(request.schedule.is_some());
 }
 
 #[tokio::test(start_paused = true)]
@@ -154,17 +150,10 @@ async fn scheduled_time_triggers_when_past_due() {
 
     manager.start_schedule_loop();
 
-    wait_for_schedule_consumed(&manager).await;
-
-    assert!(
-        manager.get_schedule().unwrap().is_none(),
-        "schedule should be consumed after scheduled_at"
-    );
-
-    let mode = pending_mode(&manager);
+    let request = wait_for_schedule_request(&manager).await;
     assert_eq!(
-        mode,
-        Some(ApplyRequestMode::Normal),
+        request.mode,
+        ApplyRequestMode::Normal,
         "scheduled trigger should request normal apply"
     );
 }
@@ -280,13 +269,14 @@ async fn scheduled_time_does_not_trigger_before_time() {
 // =======================================================================
 // UpdateManager: cancel_schedule errors when no schedule exists
 // =======================================================================
-#[test]
-fn cancel_schedule_errors_when_empty() {
+#[tokio::test]
+async fn cancel_schedule_errors_when_empty() {
     let gate = InferenceGate::default();
     let (manager, _tmp) = test_manager_with_gate(gate);
 
     let err = manager
         .cancel_schedule()
+        .await
         .expect_err("should error when no schedule");
     assert!(err.to_string().contains("No schedule exists"));
 }
@@ -313,4 +303,95 @@ fn create_schedule_errors_on_duplicate() {
         .create_schedule(sched)
         .expect_err("should error on duplicate schedule");
     assert!(err.to_string().contains("already exists"));
+}
+
+fn idle_schedule(target: &str) -> schedule::UpdateSchedule {
+    schedule::UpdateSchedule {
+        mode: schedule::ScheduleMode::Idle,
+        scheduled_at: None,
+        scheduled_by: "admin".to_string(),
+        target_version: target.to_string(),
+        created_at: Utc::now(),
+    }
+}
+
+/// 4.5.1 を適用できる状態にし、予約した適用が要求されるところまで進める
+async fn triggered_schedule() -> (UpdateManager, ApplyRequest, tempfile::TempDir) {
+    let (manager, tmp) = test_manager_with_gate(InferenceGate::default());
+    let kind = PayloadKind::Portable {
+        binary_path: "new".to_string(),
+    };
+    *manager.inner.state.write().await = available_state_with_payload(PayloadState::Ready { kind });
+    manager.create_schedule(idle_schedule("4.5.1")).unwrap();
+    manager.start_schedule_loop();
+    let request = wait_for_schedule_request(&manager).await;
+    (manager, request, tmp)
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_schedule_is_used_up_when_the_update_starts() {
+    let (manager, request, _tmp) = triggered_schedule().await;
+    let _guard = manager.inner.gate.begin_for_test();
+    let applying = manager.clone();
+    let apply = tokio::spawn(async move { applying.apply_flow(&request).await });
+    tokio::time::timeout(Duration::from_secs(30), async {
+        while !manager.state().await.is_in_progress() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the update should start");
+    assert_eq!(manager.get_schedule().unwrap(), None);
+    apply.abort();
+}
+
+/// 要求を取り出す前でも後でも、取り消した予約は適用しない。その後に作った予約にも触れない
+#[tokio::test(start_paused = true)]
+async fn a_cancelled_schedule_is_not_applied() {
+    let (manager, request, _tmp) = triggered_schedule().await;
+    let_schedule_loop_tick_three_times().await;
+    manager.cancel_schedule().await.unwrap();
+    assert_eq!(manager.take_apply_request(), None);
+
+    let mut later = idle_schedule("4.5.1");
+    later.mode = schedule::ScheduleMode::Scheduled;
+    later.scheduled_at = Some(Utc::now() + chrono::Duration::days(1));
+    manager.create_schedule(later.clone()).unwrap();
+    let error = manager.apply_flow(&request).await.unwrap_err();
+    manager.record_request_failure(&request, &error).await;
+
+    let state = manager.state().await;
+    assert!(matches!(state, UpdateState::Available { .. }), "{state:?}");
+    assert!(!manager.inner.gate.is_rejecting());
+    assert!(manager.get_history().is_empty());
+    assert_eq!(manager.get_schedule().unwrap(), Some(later));
+}
+
+/// 失敗した予約を残すと、次の確認のたびに適用をやり直してしまう
+#[tokio::test(start_paused = true)]
+async fn a_failed_schedule_is_not_retried() {
+    let (manager, request, _tmp) = triggered_schedule().await;
+    let error = anyhow::anyhow!("download failed");
+    manager.record_request_failure(&request, &error).await;
+    let state = manager.state().await;
+    assert!(matches!(state, UpdateState::Failed { .. }), "{state:?}");
+    assert_eq!(manager.get_schedule().unwrap(), None);
+    assert_eq!(manager.get_history().len(), 1);
+}
+
+/// 切戻した旧版は `update-schedule.json` だけを読み、対象の版を確かめずに即時の予約を適用する
+#[tokio::test]
+async fn a_scheduled_candidate_is_not_left_where_an_older_program_reads_it() {
+    let (manager, tmp) = test_manager_with_gate(InferenceGate::default());
+    let shared = tmp.path().join("update-schedule.json");
+    let candidate = idle_schedule("99.0.0-rc.1");
+    manager.create_schedule(candidate.clone()).unwrap();
+    assert!(!shared.exists());
+    assert_eq!(manager.get_schedule().unwrap(), Some(candidate));
+    assert!(manager.create_schedule(idle_schedule("98.0.0")).is_err());
+    manager.cancel_schedule().await.unwrap();
+    assert_eq!(manager.get_schedule().unwrap(), None);
+
+    manager.create_schedule(idle_schedule("98.0.0")).unwrap();
+    assert!(shared.exists());
 }

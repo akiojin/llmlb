@@ -661,6 +661,7 @@ async fn nothing_started_before_the_switch_touches_the_new_candidate() {
             mode,
             selection: before,
             version: Some("4.5.1".into()),
+            schedule: None,
         };
         assert!(w.manager.apply_flow(&request).await.is_err());
     }
@@ -700,7 +701,7 @@ async fn a_scheduled_candidate_blocks_the_return_to_stable() {
     assert_eq!(w.stored().await.as_deref(), Some("release_candidates"));
     assert!(w.manager.get_schedule().unwrap().is_some());
 
-    w.manager.cancel_schedule().unwrap();
+    w.manager.cancel_schedule().await.unwrap();
     w.schedule("98.0.0");
     w.switch(Stable).await.unwrap();
     assert!(w.manager.get_schedule().unwrap().is_some());

@@ -35,18 +35,20 @@ describe('UpdateChannelSettings', () => {
 
   it('replaces the previous candidate even if the refresh after saving fails', async () => {
     vi.spyOn(systemApi, 'getUpdateChannel').mockResolvedValue({ channel: 'release_candidates' })
-    vi.spyOn(systemApi, 'setUpdateChannel').mockResolvedValue({
-      channel: 'stable', update: { state: 'up_to_date', checked_at: null },
-    })
+    type Saved = Awaited<ReturnType<typeof systemApi.setUpdateChannel>>
+    let finishSave: (saved: Saved) => void = () => {}
+    vi.spyOn(systemApi, 'setUpdateChannel')
+      .mockReturnValue(new Promise<Saved>(resolve => { finishSave = resolve }))
     const system: SystemInfo = {
       version: '6.8.0', pid: 1, in_flight: 0,
       update: { state: 'failed', latest: '6.9.0-rc.1', message: 'old', failed_at: '2026-12-24T00:00:00Z' },
     }
     const getSystem = vi.spyOn(systemApi, 'getSystem').mockResolvedValueOnce(system)
+      .mockResolvedValueOnce({ ...system, update: { ...system.update, message: 'still old' } as SystemInfo['update'] })
       .mockRejectedValue(new Error('offline'))
     function State() {
-      const { data } = useQuery({ queryKey: queryKeys.systemInfo(), queryFn: systemApi.getSystem })
-      return <p>state: {data?.update.state}</p>
+      const { data, refetch } = useQuery({ queryKey: queryKeys.systemInfo(), queryFn: systemApi.getSystem })
+      return <button onClick={() => refetch()}>state: {data?.update.state}</button>
     }
     const user = userEvent.setup()
     renderWithProviders(<><State /><UpdateChannelSettings /></>)
@@ -54,8 +56,12 @@ describe('UpdateChannelSettings', () => {
 
     await user.click(await screen.findByRole('radio', { name: stable }))
     await user.click(screen.getByRole('button', { name: 'Save update channel' }))
-    expect(await screen.findByText('state: up_to_date')).toBeInTheDocument()
+    // A refresh that ends while the save is running still brings the previous candidate.
+    await user.click(screen.getByText('state: failed'))
     await waitFor(() => expect(getSystem).toHaveBeenCalledTimes(2))
+    finishSave({ channel: 'stable', update: { state: 'up_to_date', checked_at: null } })
+    expect(await screen.findByText('state: up_to_date')).toBeInTheDocument()
+    await waitFor(() => expect(getSystem).toHaveBeenCalledTimes(3))
     expect(screen.getByText('state: up_to_date')).toBeInTheDocument()
   })
 

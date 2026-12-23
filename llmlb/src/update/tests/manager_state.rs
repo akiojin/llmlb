@@ -945,3 +945,46 @@ async fn apply_failure_preserves_version_already_recorded_by_drain_timeout() {
         matches!(manager.state().await, UpdateState::Failed { latest: Some(ref version), .. } if version == "6.3.9")
     );
 }
+
+/// 版を示さない承認は、そのとき見つかっている正式版にだけ効く。強制適用の優先も失わない
+#[tokio::test]
+async fn an_unnamed_approval_covers_the_version_offered_at_that_time() {
+    let (manager, _dir) = test_manager_with_gate(InferenceGate::default());
+    let kind = PayloadKind::Portable {
+        binary_path: "new".into(),
+    };
+    *manager.inner.state.write().await = available_state_with_payload(PayloadState::Ready { kind });
+    manager.request_apply_force(None).await.unwrap();
+    manager
+        .request_apply_normal(Some("4.5.1".into()))
+        .await
+        .unwrap();
+    let request = manager.take_apply_request().unwrap();
+    assert_eq!(request.mode, ApplyRequestMode::Force);
+    assert_eq!(request.version.as_deref(), Some("4.5.1"));
+
+    manager.request_apply_normal(None).await.unwrap();
+    let request = manager.take_apply_request().unwrap();
+    assert_eq!(request.version.as_deref(), Some("4.5.1"));
+}
+
+/// 承認していない版は、試してもいないため失敗と示さない
+#[tokio::test]
+async fn an_outdated_approval_is_not_a_failure_of_the_new_version() {
+    let (manager, _dir) = test_manager_with_gate(InferenceGate::default());
+    *manager.inner.state.write().await = available_state_with_payload(PayloadState::NotReady);
+    let request = manager.approval(ApplyRequestMode::Normal, Some("4.5.0".into()));
+    let error = manager.apply_flow(&request).await.unwrap_err();
+    manager.record_request_failure(&request, &error).await;
+
+    let state = manager.state().await;
+    assert!(
+        matches!(&state, UpdateState::Available { latest, .. } if latest == "4.5.1"),
+        "{state:?}"
+    );
+    let entries = manager.get_history();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].version, "4.5.0");
+    let message = entries[0].message.as_deref().unwrap();
+    assert!(message.contains("v4.5.1"), "{message}");
+}

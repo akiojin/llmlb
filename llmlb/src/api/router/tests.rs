@@ -268,6 +268,31 @@ async fn test_dashboard_audit_logs_requires_admin_role() {
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
 }
 
+#[tokio::test]
+async fn test_dashboard_lb_logs_requires_admin_role() {
+    for (role, expected) in [
+        (UserRole::Viewer, StatusCode::FORBIDDEN),
+        (UserRole::Admin, StatusCode::OK),
+    ] {
+        let state = test_state().await;
+        let token = crate::auth::jwt::create_jwt("user", role, &state.auth.jwt_secret, false, 0)
+            .expect("create jwt");
+        let response = create_app(state)
+            .call(
+                Request::builder()
+                    .method(axum::http::Method::GET)
+                    .uri("/api/dashboard/logs/lb")
+                    .header("authorization", format!("Bearer {token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), expected, "{role:?}");
+    }
+}
+
 // --- normalize_dashboard_path tests ---
 
 #[test]

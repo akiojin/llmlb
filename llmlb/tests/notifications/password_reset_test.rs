@@ -616,3 +616,17 @@ async fn an_account_changed_during_the_request_gets_no_link() {
         assert_eq!(w.tokens().await, 0);
     }
 }
+
+/// 専用 API ができる前に、汎用の設定 API で保存できた値
+#[tokio::test]
+async fn an_unverified_stored_url_is_not_used() {
+    let w = World::without_public_url().await;
+    let user = w.user("alice@example.com").await;
+    llmlb::db::settings::SettingsStorage::new(w.pool.clone())
+        .set_setting("public_url", "http://other.example.com/page")
+        .await
+        .unwrap();
+    assert_eq!(w.settings().await["public_url"], Value::Null);
+    assert_eq!(w.request(&user, Utc::now()).await, ResetMail::Unavailable);
+    assert!(w.transport.sent().is_empty());
+}

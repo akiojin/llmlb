@@ -5,6 +5,7 @@ import {
   deleteEndpointsByName,
   listApiKeys,
   listEndpoints,
+  fillApiKeyForm,
 } from '../../helpers/api-helpers'
 import {
   REAL_LOCAL_RUNTIME_JIT_TIMEOUT_MS,
@@ -231,7 +232,7 @@ async function createApiKeyViaUi(page: Page, keyName: string): Promise<{ id: str
   const createDialog = page.getByRole('dialog').filter({ hasText: 'Create API Key' })
   await expect(createDialog).toBeVisible({ timeout: 10000 })
 
-  await createDialog.locator('#api-key-name').fill(keyName)
+  await fillApiKeyForm(page.request, createDialog, keyName)
 
   const createApiKeyResponse = page.waitForResponse(
     (response) =>

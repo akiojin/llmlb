@@ -66,6 +66,10 @@ pub struct UserResponse {
     pub last_login: Option<String>,
     /// 運用通知の宛先メールアドレス（ログイン識別子ではない。未設定は `null`）
     pub email: Option<String>,
+    /// サービスアカウントかどうか
+    pub service: bool,
+    /// 無効化済みかどうか
+    pub disabled: bool,
 }
 
 /// ユーザー一覧レスポンス
@@ -84,6 +88,8 @@ impl From<User> for UserResponse {
             created_at: user.created_at.to_rfc3339(),
             last_login: user.last_login.map(|dt| dt.to_rfc3339()),
             email: user.email,
+            service: user.service,
+            disabled: user.disabled,
         }
     }
 }
@@ -503,6 +509,8 @@ mod tests {
             created_at: "2025-01-01T00:00:00Z".to_string(),
             last_login: Some("2025-06-01T12:00:00Z".to_string()),
             email: None,
+            service: false,
+            disabled: false,
         };
         let json = serde_json::to_string(&resp).unwrap();
         assert!(json.contains("\"id\":\"123\""));
@@ -520,6 +528,8 @@ mod tests {
             created_at: "2025-01-01T00:00:00Z".to_string(),
             last_login: None,
             email: None,
+            service: false,
+            disabled: false,
         };
         let json = serde_json::to_string(&resp).unwrap();
         assert!(json.contains("\"last_login\":null"));
@@ -539,6 +549,8 @@ mod tests {
             must_change_password: false,
             password_changed_at: 0,
             email: None,
+            service: false,
+            disabled: false,
         };
         let resp = UserResponse::from(user.clone());
         assert_eq!(resp.id, user.id.to_string());
@@ -559,6 +571,8 @@ mod tests {
             must_change_password: true,
             password_changed_at: 0,
             email: None,
+            service: false,
+            disabled: false,
         };
         let resp = UserResponse::from(user.clone());
         assert_eq!(resp.username, "viewer_user");
@@ -578,6 +592,8 @@ mod tests {
             must_change_password: false,
             password_changed_at: 0,
             email: None,
+            service: false,
+            disabled: false,
         };
         let resp = UserResponse::from(user);
         // RFC 3339 timestamps contain "T" and "+" or "Z"
@@ -597,6 +613,8 @@ mod tests {
             must_change_password: false,
             password_changed_at: 0,
             email: None,
+            service: false,
+            disabled: false,
         };
         let resp = UserResponse::from(user);
         let ll = resp.last_login.unwrap();
@@ -615,6 +633,8 @@ mod tests {
                 created_at: "2025-01-01T00:00:00Z".to_string(),
                 last_login: None,
                 email: None,
+                service: false,
+                disabled: false,
             },
             generated_password: "random_password_123".to_string(),
         };
@@ -643,6 +663,8 @@ mod tests {
                     created_at: "2025-01-01T00:00:00Z".to_string(),
                     last_login: None,
                     email: None,
+                    service: false,
+                    disabled: false,
                 },
                 UserResponse {
                     id: "2".to_string(),
@@ -651,6 +673,8 @@ mod tests {
                     created_at: "2025-06-01T00:00:00Z".to_string(),
                     last_login: Some("2025-06-15T00:00:00Z".to_string()),
                     email: None,
+                    service: false,
+                    disabled: false,
                 },
             ],
         };
@@ -741,6 +765,8 @@ mod tests {
             must_change_password: false,
             password_changed_at: 0,
             email: Some("ops@example.com".to_string()),
+            service: false,
+            disabled: false,
         };
         let json = serde_json::to_value(UserResponse::from(user)).unwrap();
         assert_eq!(json["email"], "ops@example.com");

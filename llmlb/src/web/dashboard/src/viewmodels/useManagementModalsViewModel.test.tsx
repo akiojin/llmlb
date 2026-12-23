@@ -3,6 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { apiKeysApi, registrationRequestsApi, usersApi, type ApiKey, type RegistrationRequest, type User } from '@/lib/api'
+import { organizationsApi } from '@/lib/api/organizations'
 import { queryKeys } from '@/lib/queryKeys'
 import { invalidateDashboardSubscriptions } from '@/hooks/dashboardSubscriptions'
 import { useApiKeyModalViewModel } from './useApiKeyModalViewModel'
@@ -18,10 +19,13 @@ vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: auth }) }))
 const key: ApiKey = {
   id: 'key-A', name: 'existing', created_at: '2026-10-01T00:00:00Z',
   key_prefix: 'sk_prefix', permissions: ['openai.inference', 'openai.models.read'],
+  kind: 'personal', user: { id: 'user-A', name: 'alice', service: false },
+  organization: { id: 'org-A', name: 'East' }, issuer: { id: 'root', name: 'root' },
+  expires_at: '2026-12-30T00:00:00Z', last_used_at: null, state: 'active',
 }
 const user: User = {
   id: 'user-A', username: 'alice', role: 'viewer', email: 'alice@example.com',
-  created_at: '2026-10-01T00:00:00Z',
+  created_at: '2026-10-01T00:00:00Z', service: false, disabled: false,
 }
 const registration: RegistrationRequest = {
   id: 'request-A', username: 'pending@example.com', created_at: '2026-10-01T00:00:00Z',
@@ -104,22 +108,46 @@ describe('management modal ViewModels', () => {
     const list = vi.spyOn(apiKeysApi, 'list').mockResolvedValue([key])
     const response = { ...key, name: 'new', key_prefix: 'sk_new', key: 'sk_plaintext_once' }
     const create = vi.spyOn(apiKeysApi, 'create').mockResolvedValue(response)
+    vi.spyOn(organizationsApi, 'list').mockResolvedValue({ organizations: [
+      { id: 'org-A', name: 'East', state: 'active' }, { id: 'org-B', name: 'Old', state: 'archived' },
+    ] })
+    const member = { role: 'member' as const, service: false, disabled: false }
+    vi.spyOn(organizationsApi, 'members').mockResolvedValue({ invitations: [], members: [
+      { ...member, user_id: 'user-A', username: 'alice' },
+      { ...member, user_id: 'user-S', username: 'batch', service: true },
+      { ...member, user_id: 'user-D', username: 'left', disabled: true },
+    ] })
     const onOpenChange = vi.fn()
     const { client, wrapper } = setup()
     const { result } = renderHook(() => useApiKeyModalViewModel({ open: true, onOpenChange }), { wrapper })
     await waitFor(() => expect(result.current.apiKeys).toHaveLength(1))
+    act(() => result.current.handleOpenCreateDialog())
+    expect(result.current.form).toMatchObject({ kind: 'personal', days: '90' })
+    await waitFor(() => expect(result.current.organizations).toEqual([{ id: 'org-A', label: 'East' }]))
     act(() => {
-      result.current.setNewKeyName('new')
+      result.current.setField('name', ' new ')
+      result.current.setField('kind', 'shared')
+      result.current.setField('organizationId', 'org-A')
+      result.current.setField('days', '365')
       result.current.handleTogglePermission('users.manage', true)
     })
+    // Disabled members cannot use a key.
+    await waitFor(() => expect(result.current.accounts).toEqual([
+      { id: 'user-A', label: 'alice' }, { id: 'user-S', label: 'batch (service account)' },
+    ]))
+    expect(result.current.canCreate).toBe(false)
+    act(() => result.current.setField('userId', 'user-A'))
+    expect(result.current.canCreate).toBe(true)
     act(() => result.current.handleCreate())
     await waitFor(() => expect(result.current.createdKey).toBe(response.key))
-    expect(create).toHaveBeenCalledExactlyOnceWith({ name: 'new', expires_at: undefined,
-      permissions: ['openai.inference', 'openai.models.read', 'users.manage'] })
+    expect(create).toHaveBeenCalledExactlyOnceWith({
+      name: 'new', kind: 'shared', user_id: 'user-A', organization_id: 'org-A', expires_in_days: 365,
+      permissions: ['openai.inference', 'openai.models.read', 'users.manage'],
+    })
     expect(list).toHaveBeenCalledTimes(1)
-    expect(client.getQueryData(queryKeys.apiKeys())).toEqual([{ ...key, name: 'new', key_prefix: 'sk_new', expires_at: undefined }])
+    expect(client.getQueryData(queryKeys.apiKeys())).toEqual([{ ...key, name: 'new', key_prefix: 'sk_new' }])
     expect(JSON.stringify(client.getQueryData(queryKeys.apiKeys()))).not.toContain(response.key)
-    expect(result.current.newKeyName).toBe('')
+    expect(result.current.form.name).toBe('')
     act(() => result.current.toggleCreatedKey())
     expect(result.current.showKey).toBe('created')
     act(() => result.current.handleRefresh())
@@ -133,37 +161,55 @@ describe('management modal ViewModels', () => {
     expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false)
   })
 
-  it('preserves viewer fixed permissions and form reset while leaving errors visible', async () => {
-    auth.role = 'viewer'
-    const create = vi.spyOn(apiKeysApi, 'create').mockRejectedValue(new Error('permission denied'))
+  it('keeps the form after an error, resets it on close and drops the user of another organization', async () => {
+    vi.spyOn(apiKeysApi, 'create').mockRejectedValue(new Error('permission denied'))
     const { wrapper } = setup()
     const { result } = renderHook(() => useApiKeyModalViewModel({ open: false, onOpenChange: vi.fn() }), { wrapper })
     act(() => {
-      result.current.setNewKeyName('viewer key')
-      result.current.handleTogglePermission('users.manage', true)
+      result.current.setField('name', 'batch')
+      result.current.setField('organizationId', 'org-A')
+      result.current.setField('userId', 'user-A')
     })
-    expect(result.current.selectedPermissions).toEqual(['openai.inference', 'openai.models.read'])
     act(() => result.current.handleCreate())
     await waitFor(() => expect(toast).toHaveBeenCalledWith({ title: 'Failed to create API key',
       description: 'permission denied', variant: 'destructive' }))
-    expect(create).toHaveBeenCalledExactlyOnceWith({ name: 'viewer key', expires_at: undefined })
-    expect(result.current.newKeyName).toBe('viewer key')
+    expect(result.current.form).toMatchObject({ name: 'batch', userId: 'user-A' })
+    act(() => result.current.setField('organizationId', 'org-B'))
+    expect(result.current.form.userId).toBe('')
     act(() => result.current.handleCreateOpenChange(false))
-    expect(result.current.newKeyName).toBe('')
+    expect(result.current.form).toMatchObject({ name: '', organizationId: '', days: '90' })
   })
 
-  it('deletes keys and starts the list refresh without extending mutation pending', async () => {
-    const remove = vi.spyOn(apiKeysApi, 'delete').mockResolvedValue(undefined)
-    const { client, wrapper } = setup()
-    const invalidate = vi.spyOn(client, 'invalidateQueries').mockReturnValue(new Promise<void>(() => {}))
-    const { result } = renderHook(() => useApiKeyModalViewModel({ open: false, onOpenChange: vi.fn() }), { wrapper })
-    act(() => result.current.setDeleteKey(key))
-    act(() => result.current.handleDelete())
-    await waitFor(() => expect(toast).toHaveBeenCalledWith({ title: 'API key deleted' }))
-    expect(remove).toHaveBeenCalledExactlyOnceWith(key.id)
-    expect(invalidate).toHaveBeenCalledExactlyOnceWith({ queryKey: queryKeys.apiKeys() })
-    expect(result.current.deleteKey).toBeNull()
-    expect(result.current.isDeleting).toBe(false)
+  it('never requests the global key list for a viewer and hides it once it is refused', async () => {
+    auth.role = 'viewer'
+    const list = vi.spyOn(apiKeysApi, 'list').mockResolvedValue([key])
+    const { wrapper } = setup()
+    const { result, rerender } = renderHook(() => useApiKeyModalViewModel({ open: true, onOpenChange: vi.fn() }), { wrapper })
+    await act(async () => {})
+    expect(list).not.toHaveBeenCalled()
+    auth.role = 'admin'
+    rerender()
+    await waitFor(() => expect(result.current.apiKeys).toHaveLength(1))
+    list.mockRejectedValue(new Error('Admin access required'))
+    act(() => result.current.handleRefresh())
+    await waitFor(() => expect(result.current.isError).toBe(true))
+    expect(result.current.apiKeys).toBeUndefined()
+  })
+
+  it('revokes a key and keeps it in the list as revoked', async () => {
+    const list = vi.spyOn(apiKeysApi, 'list').mockResolvedValue([key])
+    const revoke = vi.spyOn(apiKeysApi, 'revoke').mockImplementation(async () => {
+      list.mockResolvedValue([{ ...key, state: 'revoked' }])
+    })
+    const { wrapper } = setup()
+    const { result } = renderHook(() => useApiKeyModalViewModel({ open: true, onOpenChange: vi.fn() }), { wrapper })
+    await waitFor(() => expect(result.current.apiKeys).toHaveLength(1))
+    expect(result.current.apiKeys?.[0]).toMatchObject({ userLabel: 'alice', issuerLabel: 'root', organizationLabel: 'East' })
+    act(() => result.current.setRevokeKey(result.current.apiKeys![0]))
+    act(() => result.current.handleRevoke())
+    await waitFor(() => expect(result.current.apiKeys?.[0].stateLabel).toBe('Revoked'))
+    expect(revoke).toHaveBeenCalledExactlyOnceWith(key.id)
+    expect(result.current.revokeKey).toBeNull()
   })
 
   it('creates a user, refreshes both recipients and users immediately, and clears the generated password on dismissal', async () => {

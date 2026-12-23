@@ -79,8 +79,11 @@ export type {
 
 export { apiKeysApi } from './api-keys'
 export type {
+  ApiKeyKind,
   ApiKeyPermission,
+  ApiKeyState,
   ApiKey,
+  CreateApiKeyRequest,
   CreateApiKeyResponse,
 } from './api-keys'
 

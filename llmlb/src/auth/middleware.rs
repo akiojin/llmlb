@@ -2,6 +2,8 @@
 
 use crate::api::error::HandlerError;
 use crate::common::auth::{ApiKeyPermission, Claims, UserRole};
+use crate::common::error::LbError;
+use crate::db::api_keys::KeyState;
 use crate::AppState;
 use axum::{
     extract::{Request, State},
@@ -13,7 +15,6 @@ use axum::{
 use chrono::{DateTime, Utc};
 use jsonwebtoken::decode_header;
 use serde_json::json;
-use sha2::{Digest, Sha256};
 use std::str::FromStr;
 use uuid::Uuid;
 
@@ -49,6 +50,15 @@ fn debug_api_key_permissions(
     None
 }
 
+/// APIキーの利用アカウントと帰属組織
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyAttribution {
+    /// 利用アカウントのユーザーID
+    pub user_id: Uuid,
+    /// 帰属組織のID
+    pub organization_id: String,
+}
+
 /// APIキー認証済みのコンテキスト
 #[derive(Debug, Clone)]
 pub struct ApiKeyAuthContext {
@@ -56,6 +66,10 @@ pub struct ApiKeyAuthContext {
     pub id: Uuid,
     /// APIキー発行者のユーザーID
     pub created_by: Uuid,
+    /// 利用アカウントと帰属組織。帰属を記録する前に発行されたキーは `None`
+    pub attribution: Option<KeyAttribution>,
+    /// 発行者がいまも管理操作を委任できるか
+    pub delegated: bool,
     /// APIキーの権限一覧
     pub permissions: Vec<crate::common::auth::ApiKeyPermission>,
     /// APIキーの有効期限
@@ -261,42 +275,72 @@ fn response_sets_csrf_cookie(response: &Response) -> bool {
         .any(|value| value.starts_with(crate::auth::DASHBOARD_CSRF_COOKIE))
 }
 
+const KEY_CHECK_UNAVAILABLE: &str = "API key verification is unavailable";
+
+/// Why a key was not accepted. A state that cannot be read is not "invalid".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum KeyRefusal {
+    Invalid,
+    Unavailable,
+}
+
+impl From<KeyRefusal> for HandlerError {
+    fn from(refusal: KeyRefusal) -> Self {
+        match refusal {
+            KeyRefusal::Invalid => (StatusCode::UNAUTHORIZED, "Invalid API key"),
+            KeyRefusal::Unavailable => (StatusCode::SERVICE_UNAVAILABLE, KEY_CHECK_UNAVAILABLE),
+        }
+        .into_response()
+        .into()
+    }
+}
+
+/// Accept a key by the state of the key, its account, organization and membership
+/// at this moment. Nothing is cached between requests.
 async fn authenticate_api_key(
     pool: &sqlx::SqlitePool,
     api_key: &str,
-) -> Result<ApiKeyAuthContext, HandlerError> {
+) -> Result<ApiKeyAuthContext, KeyRefusal> {
     if let Some(permissions) = debug_api_key_permissions(api_key) {
         tracing::warn!("Authenticated via debug API key (debug build only)");
         return Ok(ApiKeyAuthContext {
             id: Uuid::nil(),
             created_by: Uuid::nil(),
+            attribution: None,
+            delegated: true,
             permissions,
             expires_at: None,
         });
     }
 
-    let key_hash = hash_with_sha256(api_key);
-    let api_key_record = crate::db::api_keys::find_by_hash(pool, &key_hash)
+    let unavailable = |error: LbError| {
+        tracing::error!("API key verification failed: {error}");
+        KeyRefusal::Unavailable
+    };
+    let parse_id = |id: &str| Uuid::parse_str(id).map_err(|_| KeyRefusal::Unavailable);
+    let key = crate::db::api_keys::find_by_plaintext(pool, api_key)
         .await
-        .map_err(|e| {
-            tracing::warn!("API key verification failed: {}", e);
-            (StatusCode::UNAUTHORIZED, "Invalid API key".to_string()).into_response()
-        })?
-        .ok_or_else(|| (StatusCode::UNAUTHORIZED, "Invalid API key".to_string()).into_response())?;
-
-    if let Some(expires_at) = api_key_record.expires_at {
-        if expires_at < chrono::Utc::now() {
-            return Err((StatusCode::UNAUTHORIZED, "API key expired".to_string())
-                .into_response()
-                .into());
-        }
+        .map_err(unavailable)?
+        .ok_or(KeyRefusal::Invalid)?;
+    let now = Utc::now();
+    if key.state(now).map_err(unavailable)? != KeyState::Active {
+        return Err(KeyRefusal::Invalid);
     }
-
+    crate::db::api_keys::touch(pool, &key, now);
+    let attribution = match (&key.user_id, &key.organization_id) {
+        (Some(user), Some(organization)) => Some(KeyAttribution {
+            user_id: parse_id(user)?,
+            organization_id: organization.clone(),
+        }),
+        _ => None,
+    };
     Ok(ApiKeyAuthContext {
-        id: api_key_record.id,
-        created_by: api_key_record.created_by,
-        permissions: api_key_record.permissions,
-        expires_at: api_key_record.expires_at,
+        id: parse_id(&key.id)?,
+        created_by: parse_id(&key.created_by)?,
+        attribution,
+        delegated: key.delegated(),
+        permissions: key.permissions(),
+        expires_at: key.expires_at().map_err(unavailable)?,
     })
 }
 
@@ -378,7 +422,9 @@ pub(crate) async fn enforce_session_not_revoked(
         return Ok(());
     }
     match crate::db::users::find_by_id(pool, user_id).await {
-        Ok(Some(user)) if claims.password_changed_at >= user.password_changed_at => {
+        Ok(Some(user))
+            if !user.disabled && claims.password_changed_at >= user.password_changed_at =>
+        {
             if claims.role != user.role
                 || (user.must_change_password && !claims.must_change_password)
             {
@@ -562,7 +608,17 @@ pub async fn api_key_auth_middleware(
     next: Next,
 ) -> Result<Response, HandlerError> {
     let api_key = extract_api_key(&request)?;
-    let auth_context = authenticate_api_key(&pool, &api_key).await?;
+    let auth_context = match authenticate_api_key(&pool, &api_key).await {
+        Ok(context) => context,
+        Err(KeyRefusal::Unavailable) if request.uri().path().starts_with("/v1/") => {
+            return Err(crate::api::openai_util::openai_error_response(
+                KEY_CHECK_UNAVAILABLE,
+                StatusCode::SERVICE_UNAVAILABLE,
+            )
+            .into());
+        }
+        Err(refusal) => return Err(refusal.into()),
+    };
     let auth_context_for_response = auth_context.clone();
     request.extensions_mut().insert(auth_context);
 
@@ -622,13 +678,21 @@ pub async fn anthropic_api_key_auth_middleware(
             "Invalid or missing x-api-key",
         )
     })?;
-    let auth_context = authenticate_api_key(&pool, &api_key).await.map_err(|_| {
-        anthropic_error_response(
-            StatusCode::UNAUTHORIZED,
-            "authentication_error",
-            "Invalid or expired x-api-key",
-        )
-    })?;
+    let auth_context =
+        authenticate_api_key(&pool, &api_key)
+            .await
+            .map_err(|error| match error {
+                KeyRefusal::Invalid => anthropic_error_response(
+                    StatusCode::UNAUTHORIZED,
+                    "authentication_error",
+                    "Invalid or expired x-api-key",
+                ),
+                KeyRefusal::Unavailable => anthropic_error_response(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "api_error",
+                    KEY_CHECK_UNAVAILABLE,
+                ),
+            })?;
     let auth_context_for_response = auth_context.clone();
     request.extensions_mut().insert(auth_context);
 
@@ -654,7 +718,10 @@ pub async fn require_api_key_permission_middleware(
                 .into_response()
         })?;
 
-    if !has_permission(&auth_context.permissions, required_permission) {
+    // Reading the registry is delegated administration, inference is not.
+    let delegation_missing =
+        required_permission == ApiKeyPermission::RegistryRead && !auth_context.delegated;
+    if delegation_missing || !has_permission(&auth_context.permissions, required_permission) {
         return Err((
             StatusCode::FORBIDDEN,
             "Insufficient API key permission".to_string(),
@@ -666,27 +733,35 @@ pub async fn require_api_key_permission_middleware(
     Ok(next.run(request).await)
 }
 
-/// Recheck the authenticated account on every inference request. Until keys carry
-/// an organization and a separate principal, self-issued keys use their creator.
+/// Recheck the authenticated account on every inference request. Keys issued before
+/// attribution use their creator and any active membership.
 pub(crate) async fn require_inference_membership(
     State(pool): State<sqlx::SqlitePool>,
     request: Request,
     next: Next,
 ) -> Result<Response, HandlerError> {
-    let account = if let Some(key) = request.extensions().get::<ApiKeyAuthContext>() {
+    let (account, organization) = if let Some(key) = request.extensions().get::<ApiKeyAuthContext>()
+    {
         // The built-in development key has no database principal.
         #[cfg(debug_assertions)]
         if key.id.is_nil() && key.created_by.is_nil() {
             return Ok(next.run(request).await);
         }
-        key.created_by.to_string()
+        // A key acts for the account it was issued to, in its organization only.
+        match &key.attribution {
+            Some(owner) => (
+                owner.user_id.to_string(),
+                Some(owner.organization_id.clone()),
+            ),
+            None => (key.created_by.to_string(), None),
+        }
     } else if let Some(claims) = request.extensions().get::<Claims>() {
         // The debug login issues a signed administrator JWT without a database row.
         #[cfg(debug_assertions)]
         if claims.role == UserRole::Admin && claims.sub == Uuid::nil().to_string() {
             return Ok(next.run(request).await);
         }
-        claims.sub.clone()
+        (claims.sub.clone(), None)
     } else {
         return Err(StatusCode::UNAUTHORIZED.into_response().into());
     };
@@ -694,15 +769,17 @@ pub(crate) async fn require_inference_membership(
     // TEN-002 AC-029: global administrators are not unaffiliated accounts.
     let allowed = sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS (
-            SELECT 1 FROM users u WHERE u.id=? AND u.must_change_password=0
-            AND (u.role='admin' OR EXISTS (
+            SELECT 1 FROM users u WHERE u.id=?1 AND u.must_change_password=0
+            AND u.disabled_at IS NULL
+            AND ((?2 IS NULL AND u.role='admin') OR EXISTS (
                 SELECT 1 FROM organization_memberships m
                 JOIN organizations o ON o.id=m.organization_id
-                WHERE m.user_id=u.id AND o.state='active'
+                WHERE m.user_id=u.id AND o.state='active' AND (?2 IS NULL OR o.id=?2)
             ))
         )",
     )
     .bind(account)
+    .bind(organization)
     .fetch_one(&pool)
     .await;
     let (status, kind, message) = match allowed {
@@ -808,6 +885,15 @@ pub async fn jwt_or_api_key_permission_middleware(
     let api_key = extract_api_key(&request)?;
     let auth_context = authenticate_api_key(&config.app_state.db_pool, &api_key).await?;
 
+    if !auth_context.delegated {
+        return Err((
+            StatusCode::FORBIDDEN,
+            "The issuer of this API key can no longer delegate administration".to_string(),
+        )
+            .into_response()
+            .into());
+    }
+
     if !has_permission(&auth_context.permissions, config.required_permission) {
         let permission_str = serde_json::to_string(&config.required_permission)
             .unwrap_or_else(|_| "\"unknown\"".to_string());
@@ -847,20 +933,6 @@ pub async fn jwt_or_api_key_permission_middleware(
 // SPEC-e8e9326e: APIキー or ノードトークン認証ミドルウェアは廃止されました
 // api_key_or_node_token_auth_middleware と node_token_auth_middleware は削除されました
 // 新しい実装は POST /api/endpoints を使用してください
-
-/// SHA-256ハッシュ化ヘルパー関数
-///
-/// # Arguments
-/// * `input` - ハッシュ化する文字列
-///
-/// # Returns
-/// * `String` - 16進数表現のSHA-256ハッシュ（64文字）
-fn hash_with_sha256(input: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(input.as_bytes());
-    let result = hasher.finalize();
-    result.iter().map(|b| format!("{b:02x}")).collect()
-}
 
 #[cfg(test)]
 mod tests;

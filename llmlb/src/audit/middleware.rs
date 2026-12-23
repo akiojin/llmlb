@@ -90,12 +90,26 @@ pub async fn audit_middleware(
     let auth_failure = response.extensions().get::<AuthFailureInfo>().cloned();
 
     // 認証失敗の場合はdetailに理由を記録
+    let key_owner = response
+        .extensions()
+        .get::<ApiKeyAuthContext>()
+        .and_then(|key| key.attribution.clone());
     let detail = auth_failure.map(|info| {
         serde_json::json!({
             "auth_failure_reason": info.reason,
             "attempted_username": info.attempted_username,
         })
         .to_string()
+    });
+    // 発行者（api_key_owner_id）とは別に、受付時の利用者と帰属組織を残す（AUD-001 FR-012）。
+    let detail = detail.or_else(|| {
+        key_owner.map(|owner| {
+            serde_json::json!({
+                "api_key_user_id": owner.user_id,
+                "organization_id": owner.organization_id,
+            })
+            .to_string()
+        })
     });
 
     trace!(
@@ -898,6 +912,8 @@ mod tests {
         response.extensions_mut().insert(ApiKeyAuthContext {
             id: key_id,
             created_by: owner_id,
+            attribution: None,
+            delegated: true,
             permissions: vec![],
             expires_at: None,
         });
@@ -923,6 +939,8 @@ mod tests {
         response.extensions_mut().insert(ApiKeyAuthContext {
             id: key_id,
             created_by: owner_id,
+            attribution: None,
+            delegated: true,
             permissions: vec![],
             expires_at: None,
         });

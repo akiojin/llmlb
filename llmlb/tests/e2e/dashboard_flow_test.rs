@@ -96,13 +96,35 @@ async fn build_app() -> (Router, sqlx::SqlitePool, String) {
     (api::create_app(state), db_pool, jwt)
 }
 
+async fn save_usage(db_pool: &sqlx::SqlitePool, input: u32, output: u32) {
+    let mut record = llmlb::common::protocol::RequestResponseRecord::new(
+        uuid::Uuid::new_v4(),
+        "usage".to_string(),
+        "127.0.0.1".parse().unwrap(),
+        "test-model".to_string(),
+        llmlb::common::protocol::RequestType::Chat,
+        serde_json::json!({}),
+        StatusCode::OK,
+        std::time::Duration::from_millis(80),
+        None,
+        None,
+    );
+    record.input_tokens = Some(input);
+    record.output_tokens = Some(output);
+    record.total_tokens = Some(input + output);
+    llmlb::db::request_history::RequestHistoryStorage::new(db_pool.clone())
+        .save_record(&record)
+        .await
+        .unwrap();
+}
+
 #[tokio::test]
 async fn test_dashboard_stats_endpoint() {
     let (app, db_pool, jwt) = build_app().await;
 
-    // Seed audit_log_entries with token usage to ensure `/api/dashboard/stats` token totals
-    // match the persisted statistics (used by the Statistics tab).
-    // SPEC-8301d106: stats are now served from audit_log_entries, not request_history.
+    // Token totals come from the usage history. The audit log is read for audit and
+    // integrity checks only (AUD-001 FR-012), so a larger entry there must not count.
+    save_usage(&db_pool, 150, 50).await;
     let audit_storage = llmlb::db::audit_log::AuditLogStorage::new(db_pool.clone());
     let now = chrono::Utc::now();
     let entry = llmlb::audit::types::AuditLogEntry {
@@ -117,9 +139,9 @@ async fn test_dashboard_stats_endpoint() {
         api_key_owner_id: None,
         client_ip: Some("127.0.0.1".to_string()),
         duration_ms: Some(123),
-        input_tokens: Some(150),
-        output_tokens: Some(50),
-        total_tokens: Some(200),
+        input_tokens: Some(1_000),
+        output_tokens: Some(1_000),
+        total_tokens: Some(2_000),
         model_name: Some("test-model".to_string()),
         endpoint_id: None,
         detail: None,
@@ -157,17 +179,17 @@ async fn test_dashboard_stats_endpoint() {
     assert_eq!(
         stats["total_input_tokens"].as_u64(),
         Some(150),
-        "total_input_tokens should come from audit_log_entries"
+        "total_input_tokens should come from request_history"
     );
     assert_eq!(
         stats["total_output_tokens"].as_u64(),
         Some(50),
-        "total_output_tokens should come from audit_log_entries"
+        "total_output_tokens should come from request_history"
     );
     assert_eq!(
         stats["total_tokens"].as_u64(),
         Some(200),
-        "total_tokens should come from audit_log_entries"
+        "total_tokens should come from request_history"
     );
 }
 
@@ -332,34 +354,7 @@ async fn test_dashboard_stats_keeps_last_known_totals_when_statistics_unavailabl
         .await
         .expect("increment failed request counter");
 
-    // SPEC-8301d106: stats are now served from audit_log_entries
-    let audit_storage = llmlb::db::audit_log::AuditLogStorage::new(db_pool.clone());
-    let now = chrono::Utc::now();
-    let entry = llmlb::audit::types::AuditLogEntry {
-        id: None,
-        timestamp: now,
-        http_method: "POST".to_string(),
-        request_path: "/v1/chat/completions".to_string(),
-        status_code: 200,
-        actor_type: llmlb::audit::types::ActorType::User,
-        actor_id: Some("1".to_string()),
-        actor_username: Some("admin".to_string()),
-        api_key_owner_id: None,
-        client_ip: Some("127.0.0.1".to_string()),
-        duration_ms: Some(80),
-        input_tokens: Some(40),
-        output_tokens: Some(60),
-        total_tokens: Some(100),
-        model_name: Some("fallback-model".to_string()),
-        endpoint_id: Some(endpoint.id.to_string()),
-        detail: None,
-        is_migrated: false,
-        batch_id: None,
-    };
-    audit_storage
-        .insert_batch(&[entry])
-        .await
-        .expect("insert audit log entry");
+    save_usage(&db_pool, 40, 60).await;
 
     // Warm cache with persisted totals.
     let first_response = app
@@ -389,7 +384,7 @@ async fn test_dashboard_stats_keeps_last_known_totals_when_statistics_unavailabl
     assert_eq!(first_stats["total_tokens"].as_u64(), Some(100));
 
     // Keep authentication available while the statistics source fails.
-    for table in ["endpoints", "request_history", "audit_log_entries"] {
+    for table in ["endpoints", "request_history"] {
         sqlx::query(&format!("ALTER TABLE {table} RENAME TO offline_{table}"))
             .execute(&db_pool)
             .await

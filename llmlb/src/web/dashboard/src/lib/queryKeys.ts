@@ -31,6 +31,12 @@ export const queryKeys = {
   catalogRecommend: (repoId: string | undefined) => ['catalog-recommend', repoId] as const,
   registrationRequests: () => ['registration-requests'] as const,
   apiKeys: () => ['api-keys'] as const,
+  /** Active organizations a global administrator can choose from in a form. */
+  organizationChoices: () => ['organization-choices'] as const,
+  accountChoices: (organizationId: string) => ['account-choices', organizationId] as const,
+  managedOrganizations: (account: string) => ['managed-organizations', account] as const,
+  organizationApiKeys: (account: string, organizationId: string | undefined) =>
+    ['organization-api-keys', account, organizationId] as const,
   users: () => ['users'] as const,
   notificationSettings: () => ['notification-settings'] as const,
   alertThreshold: () => ['alert-threshold'] as const,

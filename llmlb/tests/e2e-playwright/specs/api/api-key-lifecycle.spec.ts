@@ -1,10 +1,11 @@
 import { test, expect } from '@playwright/test'
 import {
   ensureDashboardLogin,
+  ensureKeyUser,
   createApiKeyWithPermissions,
   deleteApiKey,
   deleteEndpointsByName,
-  type CreatedApiKey,
+  fillApiKeyForm,
 } from '../../helpers/api-helpers'
 import {
   startMockOpenAIEndpointServer,
@@ -91,7 +92,7 @@ test.describe('API Key Lifecycle @api', () => {
     await expect(createDialog).toBeVisible({ timeout: 10000 })
 
     const keyName = `e2e-akl01-${Date.now()}`
-    await createDialog.locator('#api-key-name').fill(keyName)
+    await fillApiKeyForm(request, createDialog, keyName)
 
     const createApiKeyResponse = page.waitForResponse(
       (response) =>
@@ -153,26 +154,24 @@ test.describe('API Key Lifecycle @api', () => {
 
   })
 
-  test('AKL-02: expired API key -> 401', async ({ request }) => {
-    // Create a key with past expiration
-    const pastDate = new Date(Date.now() - 86400000).toISOString() // 1 day ago
-    const expiredKey = await createApiKeyWithPermissions(
-      request,
-      `e2e-akl02-expired-${Date.now()}`,
-      ['openai.inference', 'openai.models.read'],
-      pastDate
-    )
-    expect(expiredKey.key).toBeTruthy()
-    createdKeyIds.push(expiredKey.id)
-
-    // Attempt API access with expired key
-    const resp = await request.get(`${API_BASE}/v1/models`, {
-      headers: { Authorization: `Bearer ${expiredKey.key}` },
+  test('AKL-02: an expiry of 1 to 365 days is mandatory', async ({ request }) => {
+    const user = await ensureKeyUser(request)
+    const login = await request.post(`${API_BASE}/api/auth/login`, {
+      data: { username: 'admin', password: 'test' },
     })
-    expect(resp.status()).toBe(401)
+    const { token } = (await login.json()) as { token: string }
+    for (const expiry of [{}, { expires_in_days: null }, { expires_in_days: 0 }, { expires_in_days: 366 }]) {
+      const resp = await request.post(`${API_BASE}/api/me/api-keys`, {
+        headers: { Authorization: `Bearer ${token}` },
+        data: {
+          ...user, ...expiry, name: `e2e-akl02-${Date.now()}`, kind: 'shared', permissions: ['openai.inference'],
+        },
+      })
+      expect(resp.status(), JSON.stringify(expiry)).toBe(400)
+    }
   })
 
-  test('AKL-03: delete API key -> access denied', async ({ request }) => {
+  test('AKL-03: revoke API key -> access denied', async ({ request }) => {
     // Create a valid key
     const validKey = await createApiKeyWithPermissions(
       request,
@@ -187,7 +186,7 @@ test.describe('API Key Lifecycle @api', () => {
     })
     expect(successResp.ok()).toBeTruthy()
 
-    // Delete the key
+    // Revoke the key
     const deleted = await deleteApiKey(request, validKey.id)
     expect(deleted).toBeTruthy()
 
@@ -198,39 +197,30 @@ test.describe('API Key Lifecycle @api', () => {
     expect(deniedResp.status()).toBe(401)
   })
 
-  test('AKL-04: Expired badge display in dashboard', async ({ page, request }) => {
+  test('AKL-04: revoked and expired keys stay in the list with their state', async ({ page, request }) => {
     test.setTimeout(60_000)
     await page.setViewportSize({ width: 1280, height: 900 })
 
-    // Create an expired key
-    const pastDate = new Date(Date.now() - 86400000).toISOString()
-    const expiredKey = await createApiKeyWithPermissions(
-      request,
-      `e2e-akl04-expired-${Date.now()}`,
-      ['openai.models.read'],
-      pastDate
-    )
-    expect(expiredKey.id).toBeTruthy()
-    createdKeyIds.push(expiredKey.id)
+    const name = `e2e-akl04-${Date.now()}`
+    const key = await createApiKeyWithPermissions(request, name, ['openai.models.read'])
+    expect(key.id).toBeTruthy()
+    expect(await deleteApiKey(request, key.id)).toBeTruthy()
 
-    // Create a valid (non-expired) key
-    const futureDate = new Date(Date.now() + 86400000 * 30).toISOString() // 30 days from now
-    const validKey = await createApiKeyWithPermissions(
-      request,
-      `e2e-akl04-valid-${Date.now()}`,
-      ['openai.models.read'],
-      futureDate
-    )
-    expect(validKey.id).toBeTruthy()
-    createdKeyIds.push(validKey.id)
+    // A key cannot be issued as already expired, so only that row is controlled here.
+    await page.route('**/api/me/api-keys', async (route) => {
+      const response = await route.fetch()
+      const body = await response.json()
+      const revoked = body.api_keys.find((item: { id: string }) => item.id === key.id)
+      body.api_keys.push({ ...revoked, id: 'expired', name: `${name}-expired`, state: 'expired' })
+      await route.fulfill({ response, json: body })
+    })
 
-    // Navigate to dashboard and open API Keys modal
     await ensureDashboardLogin(page)
     await page.click('#api-keys-button')
-    const apiKeysModal = page.locator('#api-keys-modal')
-    await expect(apiKeysModal).toBeVisible({ timeout: 10000 })
-
-    // Verify that an "Expired" badge is visible for the expired key
-    await expect(apiKeysModal.locator('.bg-destructive:has-text("Expired")').first()).toBeVisible({ timeout: 10000 })
+    const rows = page.locator('#api-keys-modal').getByRole('row')
+    const revokedRow = rows.filter({ has: page.getByText(name, { exact: true }) })
+    await expect(revokedRow.getByText('Revoked', { exact: true })).toBeVisible({ timeout: 10000 })
+    await expect(revokedRow.getByRole('button')).toHaveCount(0)
+    await expect(rows.filter({ hasText: `${name}-expired` }).getByText('Expired', { exact: true })).toBeVisible()
   })
 })

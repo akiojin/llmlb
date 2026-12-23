@@ -1,9 +1,9 @@
 import { ManagementSurface } from '@/components/ui/management-surface'
 import { useApiKeyModalViewModel } from '@/viewmodels/useApiKeyModalViewModel'
+import { ApiKeyTable } from './ApiKeyTable'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import {
@@ -14,14 +14,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -35,7 +27,6 @@ import {
 import {
   Key,
   Plus,
-  Trash2,
   Copy,
   Check,
   Eye,
@@ -43,6 +34,8 @@ import {
   Loader2,
   RefreshCw,
 } from 'lucide-react'
+
+const field = 'h-10 w-full rounded-md border bg-background px-3 text-sm'
 
 interface ApiKeyModalProps {
   inline?: boolean
@@ -52,21 +45,21 @@ interface ApiKeyModalProps {
 
 export function ApiKeyModal({ open, onOpenChange, inline }: ApiKeyModalProps) {
   const {
-    isAdmin, createOpen, deleteKey, setDeleteKey, newKeyName, setNewKeyName,
-    newKeyExpires, setNewKeyExpires, selectedPermissions, permissionOptions,
-    createdKey, showKey, copiedId, createTriggerRef, createdKeyCodeRef, apiKeys, isLoading,
-    isCreating, isDeleting, canCreate, handleMainOpenChange, handleCreateOpenChange,
+    isAdmin, createOpen, revokeKey, setRevokeKey, form, setField, organizations, accounts,
+    choicesFailed, permissionOptions,
+    createdKey, showKey, copiedId, createTriggerRef, createdKeyCodeRef, apiKeys, isLoading, isError,
+    isCreating, isRevoking, canCreate, handleMainOpenChange, handleCreateOpenChange,
     handleOpenCreateDialog, handleCopy, handleCreate, handleTogglePermission,
-    toggleCreatedKey, handleRefresh, handleDelete,
+    toggleCreatedKey, handleRefresh, handleRevoke,
   } = useApiKeyModalViewModel({ open, onOpenChange })
 
-  if (inline && !open) return null
+  if (!isAdmin || (inline && !open)) return null
 
   return (
     <>
       <ManagementSurface id="api-keys-modal" inline={inline} open={open} onOpenChange={handleMainOpenChange}
         title={<> <Key className="h-5 w-5" /> API Keys </>}
-        description="Manage your API keys for programmatic access.">
+        description="Issue keys to accounts in their organizations, and revoke them.">
 
           <div className="space-y-4 py-4">
             {/* Actions */}
@@ -138,77 +131,21 @@ export function ApiKeyModal({ open, onOpenChange, inline }: ApiKeyModalProps) {
             )}
 
             {/* API Keys Table */}
-            <ScrollArea className="h-64 rounded-md border">
+            <ScrollArea className="h-96 rounded-md border">
               {isLoading ? (
                 <div className="flex h-full items-center justify-center">
                   <Loader2 className="h-6 w-6 animate-spin" />
                 </div>
+              ) : isError ? (
+                <p role="alert" className="p-4 text-sm text-destructive">API keys are unavailable. Check your access and refresh.</p>
               ) : !apiKeys || apiKeys.length === 0 ? (
                 <div className="flex h-full flex-col items-center justify-center gap-2 text-muted-foreground">
                   <Key className="h-8 w-8" />
                   <p>No API keys</p>
                 </div>
               ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Name</TableHead>
-                      <TableHead>Access</TableHead>
-                      <TableHead>Key prefix</TableHead>
-                      <TableHead>Created</TableHead>
-                      <TableHead>Expires</TableHead>
-                      <TableHead className="text-right">Actions</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {apiKeys.map((key) => (
-                      <TableRow key={key.id}>
-                        <TableCell className="font-medium">{key.name}</TableCell>
-                        <TableCell>
-                          <div className="flex flex-wrap gap-1">
-                            {key.permissions.map((permission) => (
-                              <Badge key={`${key.id}-${permission}`} variant="secondary">
-                                {permission}
-                              </Badge>
-                            ))}
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <span
-                            className="text-xs text-muted-foreground select-none"
-                            title="API keys are shown once at creation time; if lost, create a new key."
-                          >
-                            ••••••••••
-                          </span>
-                        </TableCell>
-                        <TableCell className="text-sm text-muted-foreground">
-                          {key.createdAtLabel}
-                        </TableCell>
-                        <TableCell>
-                          {key.expires_at ? (
-                            <Badge
-                              variant={key.expired ? 'destructive' : 'outline'}
-                            >
-                              {key.expiresLabel}
-                            </Badge>
-                          ) : (
-                            <Badge variant="secondary">Never</Badge>
-                          )}
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <Button
-                            variant="outline"
-                            size="icon"
-                            className="h-8 w-8"
-                            onClick={() => setDeleteKey(key)}
-                          >
-                            <Trash2 className="h-4 w-4 text-destructive" />
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                <ApiKeyTable global keys={apiKeys} action="Revoke"
+                  canAct={key => key.state !== 'revoked'} onAct={setRevokeKey} />
               )}
             </ScrollArea>
           </div>
@@ -233,61 +170,61 @@ export function ApiKeyModal({ open, onOpenChange, inline }: ApiKeyModalProps) {
           <div className="space-y-4 py-4">
             <div className="space-y-2">
               <Label htmlFor="api-key-name">Name</Label>
-              <Input
-                id="api-key-name"
-                placeholder="My API Key"
-                value={newKeyName}
-                onChange={(e) => setNewKeyName(e.target.value)}
-              />
+              <Input id="api-key-name" value={form.name} onChange={(e) => setField('name', e.target.value)} />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="key-expires">Expires (optional)</Label>
-              <Input
-                id="key-expires"
-                type="datetime-local"
-                value={newKeyExpires}
-                onChange={(e) => setNewKeyExpires(e.target.value)}
-              />
+              <Label htmlFor="key-kind">Kind</Label>
+              <select id="key-kind" className={field} aria-describedby="key-kind-hint" value={form.kind} onChange={(e) => setField('kind', e.target.value)}>
+                <option value="personal">Personal</option>
+                <option value="shared">Shared by the organization</option>
+              </select>
+              <p id="key-kind-hint" className="text-xs text-muted-foreground">
+                {form.kind === 'shared'
+                  ? 'Administrators of the organization can stop this key.'
+                  : 'Only global administrators can revoke this key. It also stops if your account is disabled or deleted.'}
+              </p>
             </div>
             <div className="space-y-2">
-              <Label className="text-foreground">Access</Label>
-              <div className="rounded-md border border-border/70 bg-muted/20 p-3 text-sm text-muted-foreground">
-                {isAdmin ? (
-                  <div className="space-y-3">
-                    <p>Select one or more permissions for this key:</p>
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                      {permissionOptions.map((permission) => {
-                        const checked = selectedPermissions.includes(permission)
-                        return (
-                          <label
-                            key={permission}
-                            className="flex items-center gap-2 rounded border border-border/50 bg-background/50 px-2 py-1.5"
-                          >
-                            <Checkbox
-                              checked={checked}
-                              onCheckedChange={(value) =>
-                                handleTogglePermission(permission, value === true)
-                              }
-                            />
-                            <span className="font-mono text-xs text-foreground">
-                              {permission}
-                            </span>
-                          </label>
-                        )
-                      })}
-                    </div>
-                  </div>
-                ) : (
-                  <>
-                    Viewer keys always include:
-                    <div className="mt-2 flex flex-wrap gap-1">
-                      <Badge variant="secondary">openai.inference</Badge>
-                      <Badge variant="secondary">openai.models.read</Badge>
-                    </div>
-                  </>
-                )}
+              <Label htmlFor="key-organization">Organization</Label>
+              <select id="key-organization" className={field} value={form.organizationId} onChange={(e) => setField('organizationId', e.target.value)}>
+                <option value="" disabled>Select organization</option>
+                {organizations.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
+              </select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="key-account">User</Label>
+              <select id="key-account" className={field} value={form.userId} disabled={!form.organizationId} onChange={(e) => setField('userId', e.target.value)}>
+                <option value="" disabled>{form.organizationId ? 'Select a member of the organization' : 'Select an organization first'}</option>
+                {accounts.map(a => <option key={a.id} value={a.id}>{a.label}</option>)}
+              </select>
+              {choicesFailed && <p role="alert" className="text-sm text-destructive">Could not load the choices.</p>}
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="key-expiry">Expires in</Label>
+              <select id="key-expiry" className={field} value={form.days} onChange={(e) => setField('days', e.target.value)}>
+                <option value="30">30 days</option>
+                <option value="90">90 days</option>
+                <option value="365">1 year (365 days)</option>
+              </select>
+            </div>
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-medium">Access</legend>
+              <p className="text-xs text-muted-foreground">Management permissions work only while you remain a global administrator.</p>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {permissionOptions.map((permission) => (
+                  <label
+                    key={permission}
+                    className="flex items-center gap-2 rounded border border-border/50 bg-background/50 px-2 py-1.5"
+                  >
+                    <Checkbox
+                      checked={form.permissions.includes(permission)}
+                      onCheckedChange={(value) => handleTogglePermission(permission, value === true)}
+                    />
+                    <span className="font-mono text-xs text-foreground">{permission}</span>
+                  </label>
+                ))}
               </div>
-            </div>
+            </fieldset>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => handleCreateOpenChange(false)}>
@@ -306,25 +243,26 @@ export function ApiKeyModal({ open, onOpenChange, inline }: ApiKeyModalProps) {
         </DialogContent>
       </Dialog>
 
-      {/* Delete Confirmation Dialog */}
-      <AlertDialog open={!!deleteKey} onOpenChange={() => setDeleteKey(null)}>
+      {/* Revoke Confirmation Dialog */}
+      <AlertDialog open={!!revokeKey} onOpenChange={() => setRevokeKey(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete API Key</AlertDialogTitle>
+            <AlertDialogTitle>Revoke API Key</AlertDialogTitle>
             <AlertDialogDescription>
-              {`Are you sure you want to delete "${deleteKey?.name}"? This action cannot be undone.`}
+              {revokeKey && `Revoke "${revokeKey.name}" (${revokeKey.key_prefix ?? 'no prefix'}) used by ${revokeKey.userLabel} in ${revokeKey.organizationLabel}? The next request with this key is refused. This action cannot be undone.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              onClick={handleDelete}
+              disabled={isRevoking}
+              onClick={(event) => { event.preventDefault(); handleRevoke() }}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              {isDeleting && (
+              {isRevoking && (
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
               )}
-              Delete
+              Revoke
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

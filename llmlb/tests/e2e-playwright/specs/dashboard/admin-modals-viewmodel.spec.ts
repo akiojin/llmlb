@@ -25,7 +25,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       const createdAt = '2026-10-01T00:00:00Z'
       const secret = 'sk_modal_viewmodel_plaintext_only_once'
       let keys: ApiKey[] = []
-      const seedAdmin: User = { id: 'modal-seed-admin', username: 'admin', role: 'admin', email: null, created_at: createdAt }
+      const seedAdmin: User = { id: 'modal-seed-admin', username: 'admin', role: 'admin', email: null, created_at: createdAt, service: false, disabled: false }
       let users: User[] = [seedAdmin]
       let registrations: PendingRegistration[] = []
       const gets = { keys: 0, users: 0, registrations: 0, notifications: 0 }
@@ -45,7 +45,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
         keyPayloads.push(payload)
         const key: ApiKey = {
           id: `key-${keyPayloads.length}`, name: payload.name, key_prefix: 'sk_modal',
-          created_at: createdAt, permissions: payload.permissions,
+          created_at: createdAt, permissions: payload.permissions, kind: payload.kind,
+          user: { id: payload.user_id, name: 'alice', service: false },
+          organization: { id: payload.organization_id, name: 'East' }, issuer: { id: 'root', name: 'admin' },
+          expires_at: '2026-12-30T00:00:00Z', last_used_at: null, state: 'active',
         }
         keys = [key, ...keys]
         return route.fulfill({ json: { ...key, key: secret } })
@@ -53,7 +56,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await page.route('**/api/me/api-keys/*', (route) => {
         expect(route.request().method()).toBe('DELETE')
         expect(route.request().headers()['x-csrf-token']).toBeTruthy()
-        keys = keys.filter((key) => !route.request().url().endsWith(`/${key.id}`))
+        keys = keys.map((key) => route.request().url().endsWith(`/${key.id}`) ? { ...key, state: 'revoked' as const } : key)
         return route.fulfill({ status: 204 })
       })
       await page.route('**/api/users', (route) => {
@@ -67,7 +70,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         userPayloads.push(payload)
         const user: User = {
           id: 'modal-user', username: payload.username, role: payload.role,
-          email: payload.email ?? null, created_at: createdAt,
+          email: payload.email ?? null, created_at: createdAt, service: false, disabled: false,
         }
         users = [seedAdmin, user]
         return route.fulfill({ json: { user, generated_password: 'modal-generated-password' } })
@@ -87,6 +90,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await page.route('**/api/organizations', route => route.fulfill({ json: {
         organizations: [{ id: 'east', name: 'East', state: 'active' }],
       } }))
+      await page.route('**/api/organizations/east/members', route => route.fulfill({ json: {
+        members: [{ user_id: 'alice', username: 'alice', role: 'member', service: false, disabled: false }], invitations: [],
+      } }))
       await page.route('**/api/registration-requests', (route) => {
         expect(route.request().method()).toBe('GET')
         gets.registrations++
@@ -98,7 +104,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         const payload = route.request().postDataJSON()
         approvalPayloads.push(payload)
         const pending = registrations.find((item) => route.request().url().endsWith(`/${item.id}/approve`))!
-        const user: User = { id: pending.id, username: pending.username, role: payload.role, email: null, created_at: createdAt }
+        const user: User = { id: pending.id, username: pending.username, role: payload.role, email: null, created_at: createdAt, service: false, disabled: false }
         users = [...users, user]
         registrations = registrations.filter((item) => item.id !== pending.id)
         return route.fulfill({ status: 201, json: user })
@@ -160,12 +166,28 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await keyForm.getByRole('button', { name: 'Cancel', exact: true }).click()
       await keyModal.getByRole('button', { name: 'Create Key', exact: true }).click()
       await expect(keyForm.getByLabel('Name', { exact: true })).toHaveValue('')
-      await keyForm.getByLabel('Name', { exact: true }).fill('modal-key')
+      const fillKey = async (name: string) => {
+        await keyForm.getByLabel('Name', { exact: true }).fill(name)
+        await expect(keyForm.getByLabel('Expires in')).toHaveValue('90')
+        await visible(keyForm.getByLabel('Organization', { exact: true }))
+        await expect.poll(async () => {
+          await page.clock.runFor(1)
+          return keyForm.getByLabel('Organization', { exact: true }).locator('option').count()
+        }).toBe(2)
+        await keyForm.getByLabel('Organization', { exact: true }).selectOption('east')
+        await expect.poll(async () => {
+          await page.clock.runFor(1)
+          return keyForm.getByLabel('User', { exact: true }).locator('option').count()
+        }).toBe(2)
+        await keyForm.getByLabel('User', { exact: true }).selectOption('alice')
+      }
+      await fillKey('modal-key')
       await keyForm.getByRole('button', { name: 'Create', exact: true }).click()
-      await visible(keyModal.getByRole('cell', { name: 'modal-key', exact: true }))
+      await visible(keyModal.getByText('modal-key', { exact: true }))
       await hidden(keyForm)
       expect(keyPayloads).toEqual([{
-        name: 'modal-key', permissions: ['openai.inference', 'openai.models.read'],
+        name: 'modal-key', kind: 'personal', user_id: 'alice', organization_id: 'east', expires_in_days: 90,
+        permissions: ['openai.inference', 'openai.models.read'],
       }])
       expect(gets.keys).toBe(1) // Creation inserts the public row without a list refetch.
       await expect(keyModal.getByRole('table')).not.toContainText(secret)
@@ -184,7 +206,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await page.clock.runFor(1)
       expect(gets.keys).toBe(2)
       await keyModal.getByRole('button', { name: 'Create Key', exact: true }).click()
-      await keyForm.getByLabel('Name', { exact: true }).fill('close-secret-key')
+      await fillKey('close-secret-key')
       await keyForm.getByRole('button', { name: 'Create', exact: true }).click()
       await visible(createdKey)
       await page.getByRole('link', { name: 'Overview', exact: true }).click()
@@ -195,10 +217,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(keyModal).not.toContainText(secret)
       const keyRow = keyModal.getByRole('row').filter({ hasText: 'close-secret-key' })
       await keyRow.getByRole('button').click()
-      await page.getByRole('alertdialog', { name: 'Delete API Key' }).getByRole('button', { name: 'Delete', exact: true }).click()
-      await hidden(keyRow)
-      await visible(keyModal)
-      await expect(keyModal.getByRole('cell', { name: 'close-secret-key', exact: true })).toHaveCount(0)
+      await page.getByRole('alertdialog', { name: 'Revoke API Key' }).getByRole('button', { name: 'Revoke', exact: true }).click()
+      await visible(keyRow.getByText('Revoked', { exact: true }))
+      await expect(keyRow.getByRole('button')).toHaveCount(0)
       await page.getByRole('link', { name: 'Overview', exact: true }).click()
       await hidden(keyModal)
 

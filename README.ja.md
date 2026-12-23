@@ -679,16 +679,24 @@ API キー発行ができません。管理者は Manage Users で申請を承�
 | `logs.read` | エンドポイントログ（`GET /api/endpoints/:id/logs`） |
 | `metrics.read` | メトリクス（`GET /api/metrics/cloud`, `GET /api/metrics/cloud/export`） |
 
-APIキー管理はJWTで本人用エンドポイントを利用します:
-- `GET /api/me/api-keys`
-- `POST /api/me/api-keys`
-- `PUT /api/me/api-keys/:id`
-- `DELETE /api/me/api-keys/:id`
+APIキーの発行・変更・失効は全体管理者だけがJWTで行います。キーは1つのアカウントと1つの組織に属し、
+有効期限（1〜365日）が必須です。平文は発行時の応答にだけ含まれます。
 
-`POST /api/me/api-keys` の permissions 指定ルール:
-- `admin`: `permissions` 配列を必須で指定（1件以上）
-- `viewer`: `permissions` は指定不可（サーバーが `openai.inference` と
-  `openai.models.read` を固定付与）
+- `GET /api/me/api-keys`（全キーの一覧）
+- `POST /api/me/api-keys`（`name`、`kind`、`user_id`、`organization_id`、`permissions`、
+  `expires_in_days` がすべて必須）
+- `PUT /api/me/api-keys/:id`（名前と有効期限の変更）
+- `DELETE /api/me/api-keys/:id`（失効。記録は一覧に残ります）
+- `POST /api/service-accounts`（サービス用アカウントの作成）
+- `POST /api/users/:id/disable`（アカウントの無効化。キーとセッションが止まります）
+
+組織管理者は自分の組織のキーを一覧でき、有効な共用キーを停止できます。
+
+- `GET /api/organizations/:id/api-keys`
+- `POST /api/organizations/:id/api-keys/:key_id/stop`
+
+キーが止まる条件と、組織への帰属を導入する前に発行したキーの扱いは
+[認証の説明](docs/authentication.md#attribution-and-management)を参照してください。
 
 **補足**:
 - `/api/auth/login` は無認証で、JWTをHttpOnly Cookieに設定します（Authorizationヘッダーも利用可）。

@@ -301,7 +301,7 @@ async fn playground_and_endpoint_proxy_routes_forward_chat_completions() {
         .await
         .unwrap()
         .unwrap();
-    let key = llmlb::db::api_keys::create(
+    let key = crate::support::api_keys::unattributed(
         &lb.db_pool,
         "viewer",
         viewer.id,
@@ -656,7 +656,7 @@ async fn upgrade_rehearsal_existing_credentials_require_accepted_membership() {
         .await
         .unwrap()
         .unwrap();
-    let key = llmlb::db::api_keys::create(
+    let key = crate::support::api_keys::unattributed(
         &lb.db_pool,
         "existing",
         viewer.id,

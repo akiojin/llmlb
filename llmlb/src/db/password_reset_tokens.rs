@@ -66,6 +66,7 @@ pub async fn consume(pool: &SqlitePool, token: &str) -> Result<Option<Uuid>, LbE
     let user_id: Option<String> = sqlx::query_scalar(
         "UPDATE password_reset_tokens SET used_at = ?
          WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?
+           AND user_id IN (SELECT id FROM users WHERE service = 0 AND disabled_at IS NULL)
          RETURNING user_id",
     )
     .bind(now)

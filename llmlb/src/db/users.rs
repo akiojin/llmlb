@@ -1,9 +1,12 @@
 // T050-T052: ユーザーCRUD操作
 
+use super::api_keys::{revoke, Scope};
+use super::management_events::{record, Target};
 use crate::common::auth::{User, UserRole};
-use crate::common::error::LbError;
+use crate::common::error::{CommonError, LbError};
 use chrono::{DateTime, Utc};
-use sqlx::SqlitePool;
+use serde_json::json;
+use sqlx::{SqliteConnection, SqlitePool};
 use uuid::Uuid;
 
 /// ユーザーを作成
@@ -134,6 +137,8 @@ pub(crate) async fn insert<'a>(
         must_change_password,
         password_changed_at: 0,
         email: email.map(str::to_string),
+        service: false,
+        disabled: false,
     })
 }
 
@@ -149,7 +154,7 @@ pub(crate) async fn insert<'a>(
 /// * `Err(LbError)` - 検索失敗
 pub async fn find_by_username(pool: &SqlitePool, username: &str) -> Result<Option<User>, LbError> {
     let row = sqlx::query_as::<_, UserRow>(
-        "SELECT id, username, password_hash, role, created_at, last_login, must_change_password, password_changed_at, email FROM users WHERE username = ?"
+        "SELECT id, username, password_hash, role, created_at, last_login, must_change_password, password_changed_at, email, service, disabled_at IS NOT NULL AS disabled FROM users WHERE username = ?"
     )
     .bind(username)
     .fetch_optional(pool)
@@ -169,7 +174,7 @@ pub async fn find_by_username(pool: &SqlitePool, username: &str) -> Result<Optio
 /// * `Err(LbError)` - 取得失敗
 pub async fn list(pool: &SqlitePool) -> Result<Vec<User>, LbError> {
     let rows = sqlx::query_as::<_, UserRow>(
-        "SELECT id, username, password_hash, role, created_at, last_login, must_change_password, password_changed_at, email FROM users ORDER BY created_at DESC"
+        "SELECT id, username, password_hash, role, created_at, last_login, must_change_password, password_changed_at, email, service, disabled_at IS NOT NULL AS disabled FROM users ORDER BY created_at DESC"
     )
     .fetch_all(pool)
     .await
@@ -189,7 +194,7 @@ pub async fn list(pool: &SqlitePool) -> Result<Vec<User>, LbError> {
 /// * `Err(LbError)` - 取得失敗
 pub async fn find_any_admin_id(pool: &SqlitePool) -> Result<Option<Uuid>, LbError> {
     let id: Option<String> = sqlx::query_scalar(
-        "SELECT id FROM users WHERE role = 'admin' ORDER BY created_at ASC LIMIT 1",
+        "SELECT id FROM users WHERE role = 'admin' AND disabled_at IS NULL ORDER BY created_at ASC LIMIT 1",
     )
     .fetch_optional(pool)
     .await
@@ -257,7 +262,7 @@ pub(crate) async fn update_with_email_by(
         .await
         .map_err(super::registration_requests::map_write_error)?;
     let current = sqlx::query_as::<_, UserRow>(
-        "SELECT id, username, password_hash, role, created_at, last_login, must_change_password, password_changed_at, email FROM users WHERE id = ?",
+        "SELECT id, username, password_hash, role, created_at, last_login, must_change_password, password_changed_at, email, service, disabled_at IS NOT NULL AS disabled FROM users WHERE id = ?",
     )
         .bind(id.to_string())
         .fetch_optional(&mut *transaction)
@@ -265,6 +270,13 @@ pub(crate) async fn update_with_email_by(
         .map_err(|error| LbError::Database(format!("Failed to find user: {error}")))?
         .map(UserRow::into_user)
         .ok_or_else(|| LbError::Database(format!("User not found: {}", id)))?;
+
+    if current.service {
+        return Err(LbError::Common(CommonError::Validation(
+            "A service account has no password, email or role to change".into(),
+        )));
+    }
+    require_current_admin(&mut transaction, actor).await?;
 
     let new_username = username.unwrap_or(&current.username);
     if new_username != current.username {
@@ -308,6 +320,17 @@ pub(crate) async fn update_with_email_by(
         .execute(&mut *transaction)
         .await
         .map_err(super::registration_requests::map_write_error)?;
+    if new_role != current.role {
+        record(
+            &mut transaction,
+            actor,
+            Target::User(&id.to_string()),
+            "role",
+            Some(json!({"role": current.role})),
+            json!({"role": new_role}),
+        )
+        .await?;
+    }
     transaction
         .commit()
         .await
@@ -323,6 +346,8 @@ pub(crate) async fn update_with_email_by(
         must_change_password: new_must_change_password,
         password_changed_at: new_password_changed_at,
         email: new_email,
+        service: current.service,
+        disabled: current.disabled,
     })
 }
 
@@ -409,7 +434,28 @@ pub(crate) async fn delete_by(pool: &SqlitePool, id: Uuid, actor: &str) -> Resul
     if member {
         return Err(LbError::Conflict("Remove all organization memberships before deleting this account. Assign a replacement for any last organization administrator first.".into()));
     }
+    require_current_admin(&mut tx, actor).await?;
+    let before: Option<(String, bool, bool)> =
+        sqlx::query_as("SELECT role,service,disabled_at IS NOT NULL FROM users WHERE id=?")
+            .bind(id.to_string())
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(super::registration_requests::map_write_error)?;
+    let Some((role, service, disabled)) = before else {
+        return Ok(());
+    };
     cancel_login_invitations(&mut tx, id, actor).await?;
+    let account = id.to_string();
+    revoke(&mut tx, actor, "revoke", Scope::Account(&account)).await?;
+    record(
+        &mut tx,
+        actor,
+        Target::User(&account),
+        "delete",
+        Some(json!({"role": role, "service": service, "disabled": disabled})),
+        serde_json::Value::Null,
+    )
+    .await?;
     sqlx::query("DELETE FROM users WHERE id = ?")
         .bind(id.to_string())
         .execute(&mut *tx)
@@ -420,6 +466,117 @@ pub(crate) async fn delete_by(pool: &SqlitePool, id: Uuid, actor: &str) -> Resul
         .map_err(super::registration_requests::map_write_error)?;
 
     Ok(())
+}
+
+/// Re-check a deciding administrator inside the transaction of the decision.
+/// "system" is this program itself, for example a password reset by its owner.
+async fn require_current_admin(tx: &mut SqliteConnection, actor: &str) -> Result<(), LbError> {
+    if actor == "system" {
+        return Ok(());
+    }
+    // The built-in development administrator has no database row.
+    #[cfg(debug_assertions)]
+    if actor == Uuid::nil().to_string() {
+        return Ok(());
+    }
+    let current: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM users WHERE id=? AND role='admin' AND disabled_at IS NULL)",
+    )
+    .bind(actor)
+    .fetch_one(tx)
+    .await
+    .map_err(super::registration_requests::map_write_error)?;
+    if current {
+        Ok(())
+    } else {
+        Err(LbError::Authorization("Admin access required".into()))
+    }
+}
+
+/// Disable an account in the caller's transaction: its sessions, its sign-in and
+/// every key that depends on it end together.
+pub(crate) async fn disable(
+    tx: &mut SqliteConnection,
+    id: Uuid,
+    actor: &str,
+) -> Result<(), LbError> {
+    let error = super::registration_requests::map_write_error;
+    let account = id.to_string();
+    let disabled: bool = sqlx::query_scalar("SELECT disabled_at IS NOT NULL FROM users WHERE id=?")
+        .bind(&account)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(error)?
+        .ok_or_else(|| LbError::NotFound("User not found".into()))?;
+    if disabled {
+        return Err(LbError::Conflict("The account is already disabled".into()));
+    }
+    let last_organization_admin: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM organization_memberships m
+         JOIN users me ON me.id=m.user_id AND me.service=0
+         WHERE m.user_id=?1 AND m.role='admin' AND NOT EXISTS(
+           SELECT 1 FROM organization_memberships other JOIN users u ON u.id=other.user_id
+           WHERE other.organization_id=m.organization_id AND other.role='admin'
+             AND other.user_id<>?1 AND u.service=0 AND u.disabled_at IS NULL))",
+    )
+    .bind(&account)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(error)?;
+    if last_organization_admin {
+        return Err(LbError::Conflict(
+            "Assign another administrator to every organization this account administers first"
+                .into(),
+        ));
+    }
+    let now = Utc::now();
+    sqlx::query(
+        "UPDATE users SET disabled_at=?,password_changed_at=MAX(?,password_changed_at+1)
+         WHERE id=?",
+    )
+    .bind(now.to_rfc3339())
+    .bind(now.timestamp_millis())
+    .bind(&account)
+    .execute(&mut *tx)
+    .await
+    .map_err(error)?;
+    revoke(tx, actor, "revoke", Scope::Account(&account)).await?;
+    record(
+        tx,
+        actor,
+        Target::User(&account),
+        "disable",
+        Some(json!({"disabled": false})),
+        json!({"disabled": true}),
+    )
+    .await
+}
+
+/// Create an account that holds keys and memberships but can never sign in.
+pub(crate) async fn insert_service(
+    tx: &mut SqliteConnection,
+    name: &str,
+    organizations: &[String],
+    actor: &str,
+) -> Result<User, LbError> {
+    let id = Uuid::new_v4();
+    let mut user = insert(&mut *tx, id, name, "", UserRole::Viewer, false, None).await?;
+    sqlx::query("UPDATE users SET service=1 WHERE id=?")
+        .bind(id.to_string())
+        .execute(&mut *tx)
+        .await
+        .map_err(super::registration_requests::map_write_error)?;
+    user.service = true;
+    record(
+        tx,
+        actor,
+        Target::User(&id.to_string()),
+        "create_service",
+        None,
+        json!({"service": true, "organization_ids": organizations}),
+    )
+    .await?;
+    Ok(user)
 }
 
 /// IDでユーザーを検索
@@ -434,7 +591,7 @@ pub(crate) async fn delete_by(pool: &SqlitePool, id: Uuid, actor: &str) -> Resul
 /// * `Err(LbError)` - 検索失敗
 pub async fn find_by_id(pool: &SqlitePool, id: Uuid) -> Result<Option<User>, LbError> {
     let row = sqlx::query_as::<_, UserRow>(
-        "SELECT id, username, password_hash, role, created_at, last_login, must_change_password, password_changed_at, email FROM users WHERE id = ?",
+        "SELECT id, username, password_hash, role, created_at, last_login, must_change_password, password_changed_at, email, service, disabled_at IS NOT NULL AS disabled FROM users WHERE id = ?",
     )
     .bind(id.to_string())
     .fetch_optional(pool)
@@ -478,16 +635,18 @@ pub async fn is_last_admin(pool: &SqlitePool, user_id: Uuid) -> Result<bool, LbE
         .await?
         .ok_or_else(|| LbError::Database(format!("User not found: {}", user_id)))?;
 
-    if user.role != UserRole::Admin {
-        // 管理者でなければ最後の管理者ではない
+    if user.role != UserRole::Admin || user.disabled {
+        // 有効な管理者でなければ最後の管理者ではない
         return Ok(false);
     }
 
     // 管理者の総数をカウント
-    let admin_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE role = 'admin'")
-        .fetch_one(pool)
-        .await
-        .map_err(|e| LbError::Database(format!("Failed to count admins: {}", e)))?;
+    let admin_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM users WHERE role = 'admin' AND disabled_at IS NULL",
+    )
+    .fetch_one(pool)
+    .await
+    .map_err(|e| LbError::Database(format!("Failed to count admins: {}", e)))?;
 
     // 管理者が1人だけの場合、このユーザーは最後の管理者
     Ok(admin_count == 1)
@@ -535,7 +694,8 @@ pub async fn list_notification_recipients(
 ) -> Result<Vec<NotificationRecipient>, LbError> {
     let rows: Vec<(String, String)> = sqlx::query_as(
         "SELECT username, email FROM users
-         WHERE role = 'admin' AND email IS NOT NULL AND email != ''
+         WHERE role = 'admin' AND disabled_at IS NULL
+           AND email IS NOT NULL AND email != ''
          ORDER BY username ASC",
     )
     .fetch_all(pool)
@@ -562,6 +722,10 @@ struct UserRow {
     password_changed_at: i64,
     #[sqlx(default)]
     email: Option<String>,
+    #[sqlx(default)]
+    service: bool,
+    #[sqlx(default)]
+    disabled: bool,
 }
 
 impl UserRow {
@@ -591,6 +755,8 @@ impl UserRow {
             must_change_password: self.must_change_password != 0,
             password_changed_at: self.password_changed_at,
             email: self.email.filter(|email| !email.is_empty()),
+            service: self.service,
+            disabled: self.disabled,
         }
     }
 }

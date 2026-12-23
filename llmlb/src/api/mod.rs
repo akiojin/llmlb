@@ -2,6 +2,7 @@
 //!
 //! ノード登録、ヘルスチェック、プロキシAPI
 
+pub(crate) mod accounts;
 pub mod anthropic;
 pub mod api_keys;
 pub mod audio;

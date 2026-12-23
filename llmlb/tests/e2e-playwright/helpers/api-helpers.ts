@@ -7,7 +7,7 @@
  * - Workflow helpers (register, wait for completion)
  */
 
-import { expect, request as playwrightRequest, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, request as playwrightRequest, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 
 const API_BASE = process.env.BASE_URL || 'http://127.0.0.1:32768';
 const AUTH_HEADER = { Authorization: 'Bearer sk_debug' };
@@ -631,29 +631,83 @@ export interface CreatedApiKey {
   key: string;
 }
 
+/** Organization and account that use the keys of these tests. */
+export const KEY_ORGANIZATION = 'E2E keys';
+export const KEY_ACCOUNT = 'e2e-keys';
+
+let keyUser: Promise<{ organization_id: string; user_id: string }> | undefined;
+
+/** Create, once per server, the organization and service account that use test keys. */
+export function ensureKeyUser(
+  request: APIRequestContext
+): Promise<{ organization_id: string; user_id: string }> {
+  keyUser ??= findOrCreateKeyUser(request).catch((error) => {
+    keyUser = undefined;
+    throw error;
+  });
+  return keyUser;
+}
+
+async function findOrCreateKeyUser(request: APIRequestContext) {
+  const headers = { Authorization: `Bearer ${await getDashboardJwt()}` };
+  const organizations = `${API_BASE}/api/organizations`;
+  // Another worker may create the same records first, so read them back either way.
+  await request.post(organizations, {
+    headers,
+    data: { name: KEY_ORGANIZATION, administrators: [{ username: 'e2e-keys-admin@example.com' }] },
+  });
+  const listed = await (await request.get(organizations, { headers })).json();
+  const organization = listed.organizations.find(
+    (item: { name: string }) => item.name === KEY_ORGANIZATION
+  );
+  expect(organization, 'organization for test keys').toBeTruthy();
+  await request.post(`${API_BASE}/api/service-accounts`, {
+    headers,
+    data: { name: KEY_ACCOUNT, organization_ids: [organization.id] },
+  });
+  const roster = await (
+    await request.get(`${organizations}/${organization.id}/members`, { headers })
+  ).json();
+  const account = roster.members.find(
+    (item: { username: string }) => item.username === KEY_ACCOUNT
+  );
+  expect(account, 'service account for test keys').toBeTruthy();
+  return { organization_id: organization.id as string, user_id: account.user_id as string };
+}
+
+/** Fill the "Create API Key" dialog for the account that uses test keys. */
+export async function fillApiKeyForm(
+  request: APIRequestContext,
+  dialog: Locator,
+  name: string
+): Promise<void> {
+  const user = await ensureKeyUser(request);
+  await dialog.locator('#api-key-name').fill(name);
+  // The debug administrator has no stored account, and a personal key needs its issuer.
+  await dialog.getByLabel('Kind').selectOption('shared');
+  await dialog.getByLabel('Organization', { exact: true }).selectOption(user.organization_id);
+  await dialog.getByLabel('User', { exact: true }).selectOption(user.user_id);
+}
+
 /**
- * Create an API key for the logged-in user.
+ * Issue a shared API key as the global administrator.
  */
 export async function createApiKeyWithPermissions(
   request: APIRequestContext,
   name: string,
   permissions: string[],
-  expiresAt?: string
+  expiresInDays = 30
 ): Promise<CreatedApiKey> {
   const token = await getDashboardJwt();
-  const payload: Record<string, unknown> = { name };
-  if (expiresAt) {
-    payload.expires_at = expiresAt;
-  }
-  if (permissions.length > 0) {
-    payload.permissions = permissions;
-  }
   const response = await request.post(`${API_BASE}/api/me/api-keys`, {
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
+    headers: { Authorization: `Bearer ${token}` },
+    data: {
+      ...(await ensureKeyUser(request)),
+      name,
+      kind: 'shared',
+      permissions,
+      expires_in_days: expiresInDays,
     },
-    data: payload,
   });
   if (!response.ok()) {
     return { id: '', key: '' };
@@ -662,7 +716,7 @@ export async function createApiKeyWithPermissions(
 }
 
 /**
- * Delete an API key by id
+ * Revoke an API key by id. The record stays in the list.
  */
 export async function deleteApiKey(
   request: APIRequestContext,

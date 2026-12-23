@@ -3,24 +3,6 @@ use axum::{body::Body, http::Request, middleware as axum_middleware, routing::ge
 use tower::ServiceExt;
 
 #[test]
-fn test_hash_with_sha256() {
-    let input = "test_api_key_12345";
-    let hash = hash_with_sha256(input);
-
-    // SHA-256ハッシュは64文字の16進数
-    assert_eq!(hash.len(), 64);
-    assert!(hash.chars().all(|c| c.is_ascii_hexdigit()));
-
-    // 同じ入力は同じハッシュを生成
-    let hash2 = hash_with_sha256(input);
-    assert_eq!(hash, hash2);
-
-    // 異なる入力は異なるハッシュを生成
-    let hash3 = hash_with_sha256("different_input");
-    assert_ne!(hash, hash3);
-}
-
-#[test]
 fn origin_matches_accepts_default_https_port_variants() {
     let mut headers = HeaderMap::new();
     headers.insert("x-forwarded-host", "example.com:443".parse().unwrap());
@@ -692,23 +674,6 @@ fn has_permission_empty_permissions() {
 // hash_with_sha256 tests (additional)
 // =========================================================================
 
-#[test]
-fn hash_with_sha256_empty_input() {
-    let hash = hash_with_sha256("");
-    assert_eq!(hash.len(), 64);
-    assert!(hash.chars().all(|c| c.is_ascii_hexdigit()));
-}
-
-#[test]
-fn hash_with_sha256_known_value() {
-    // SHA-256 of "hello" is well-known
-    let hash = hash_with_sha256("hello");
-    assert_eq!(
-        hash,
-        "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
-    );
-}
-
 // =========================================================================
 // extract_api_key tests
 // =========================================================================
@@ -799,6 +764,8 @@ fn api_key_auth_context_clone() {
     let ctx = ApiKeyAuthContext {
         id: Uuid::new_v4(),
         created_by: Uuid::new_v4(),
+        attribution: None,
+        delegated: true,
         permissions: vec![ApiKeyPermission::OpenaiInference],
         expires_at: None,
     };
@@ -813,6 +780,8 @@ fn api_key_auth_context_debug() {
     let ctx = ApiKeyAuthContext {
         id: Uuid::nil(),
         created_by: Uuid::nil(),
+        attribution: None,
+        delegated: true,
         permissions: vec![],
         expires_at: None,
     };

@@ -129,7 +129,7 @@ async fn build_app(seeds: Vec<(Endpoint, EndpointModel)>) -> TestApp {
         llmlb::db::users::create(&db_pool, "admin", &password_hash, UserRole::Admin, false)
             .await
             .expect("create admin user");
-    let admin_key = llmlb::db::api_keys::create(
+    let admin_key = crate::support::api_keys::unattributed(
         &db_pool,
         "admin-key",
         admin_user.id,

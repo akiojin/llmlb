@@ -14,6 +14,8 @@ const alice: User = {
   role: 'admin',
   email: 'alice@example.com',
   created_at: '2026-09-30T00:00:00Z',
+  service: false,
+  disabled: false,
 }
 
 const bob: User = {
@@ -22,6 +24,8 @@ const bob: User = {
   role: 'viewer',
   email: null,
   created_at: '2026-09-30T00:00:00Z',
+  service: false,
+  disabled: false,
 }
 
 function rowFor(username: string) {
@@ -199,8 +203,33 @@ describe('UserModal notification email', () => {
     expect(remove).toHaveBeenCalledExactlyOnceWith('user-bob')
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['notification-settings'] })
   })
-})
 
+  it('creates a service account for chosen organizations and never offers to edit it', async () => {
+    const batch: User = { ...bob, id: 'user-batch', username: 'batch', service: true }
+    vi.spyOn(usersApi, 'list').mockResolvedValue([alice, bob])
+    vi.spyOn(organizationsApi, 'list').mockResolvedValue({ organizations: [
+      { id: 'a', name: 'East', state: 'active' }, { id: 'b', name: 'Old', state: 'archived' },
+    ] })
+    const create = vi.spyOn(usersApi, 'createService').mockImplementation(async () => {
+      vi.mocked(usersApi.list).mockResolvedValue([alice, bob, batch])
+      return { user: batch }
+    })
+    const user = userEvent.setup()
+    await renderModal()
+    await user.click(screen.getByRole('button', { name: 'Add Service Account' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Create Service Account' }))
+    await user.type(dialog.getByLabelText('Name'), ' batch ')
+    expect(dialog.getByRole('button', { name: 'Create' })).toBeDisabled()
+    await user.click(await dialog.findByLabelText('East'))
+    expect(dialog.queryByLabelText('Old')).not.toBeInTheDocument()
+    expect(dialog.queryByLabelText(/password/i)).not.toBeInTheDocument()
+    await user.click(dialog.getByRole('button', { name: 'Create' }))
+    await screen.findByRole('cell', { name: 'batch' })
+    expect(create.mock.calls[0][0]).toEqual({ name: 'batch', organization_ids: ['a'] })
+    expect(within(rowFor('batch')).getByText('Service account')).toBeInTheDocument()
+    expect(within(rowFor('batch')).getByRole('button', { name: 'Edit batch' })).toBeDisabled()
+  })
+})
 
 describe('UserModal registration approval', () => {
   it('shows a pending registration section alongside existing users', async () => {
@@ -217,7 +246,6 @@ describe('UserModal registration approval', () => {
     expect(await screen.findByRole('option', { name: 'Viewer' })).toHaveAttribute('data-disabled')
   })
 })
-
 
 const pendingRequest = { id: 'request-new', username: 'new@example.com', created_at: '2026-10-01T00:00:00Z' }
 

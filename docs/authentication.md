@@ -57,8 +57,7 @@ Clients send the key via:
 ### Permissions
 
 API keys carry a list of `permissions` (string IDs). The backend default-denies: keys without
-permissions cannot access protected endpoints. The legacy `scopes` field is deprecated and is
-rejected by the API.
+permissions cannot access protected endpoints.
 
 | Permission | Grants |
 |---|---|
@@ -72,19 +71,41 @@ rejected by the API.
 | `logs.read` | Node log proxy (`GET /api/nodes/:node_id/logs`) |
 | `metrics.read` | Metrics export (`GET /api/metrics/cloud`, `GET /api/metrics/cloud/export`) |
 
-### Self-service API key management
+### Attribution and management
 
-Authenticated users manage their own keys via JWT-only endpoints:
+Every new key belongs to one account and one organization, and carries an expiry. Only global
+administrators issue, change and revoke keys (JWT-only):
 
-- `GET /api/me/api-keys`
-- `POST /api/me/api-keys`
-- `PUT /api/me/api-keys/:id`
-- `DELETE /api/me/api-keys/:id`
+- `GET /api/me/api-keys`: every key, with user, organization, issuer and state
+- `POST /api/me/api-keys`: `name`, `kind`, `user_id`, `organization_id`, `permissions` and
+  `expires_in_days` (1 to 365) are all required. The full key is returned only here.
+- `PUT /api/me/api-keys/:id`: change the name or the expiry
+- `DELETE /api/me/api-keys/:id`: revoke. The record stays in the list.
+- `POST /api/service-accounts`: create an account without sign-in for services (`name`,
+  `organization_ids`)
+- `POST /api/users/:id/disable`: disable an account. Its keys and sessions stop.
 
-`POST /api/me/api-keys` is server-managed and always issues keys with:
+The user and the organization of a key cannot be changed after issue. Requests made with the key
+are recorded under both.
 
-- `openai.inference`
-- `openai.models.read`
+| Kind | Stops working when |
+|---|---|
+| `personal` | its user or its issuer is disabled or deleted, or its user leaves the organization |
+| `shared` | its user is disabled or deleted, or leaves the organization. It outlives its issuer |
+
+Permissions beyond `openai.*` work only while the issuer is still a global administrator.
+
+Archiving an organization revokes all of its keys. Organization administrators can list the keys of
+their own organization and stop active shared keys:
+
+- `GET /api/organizations/:id/api-keys`: the issuer is shown as a role, not by name
+- `POST /api/organizations/:id/api-keys/:key_id/stop`
+
+A stopped, expired or unavailable key gets `401` from the next request on. If the state of a key
+cannot be read, the request is refused with `503`.
+
+Keys issued before attribution was introduced keep working for their creator and are shown as
+unattributed. Issue a new key to attribute their use to an organization.
 
 Note: For routes that accept either JWT or API key, llmlb prefers JWT if present. Avoid sending a
 JWT-looking token (three dot-separated segments) as an API key in `Authorization: Bearer`.

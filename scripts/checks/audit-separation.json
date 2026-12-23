@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "tables": [
+    "audit_log_entries",
+    "audit_batch_hashes",
+    "audit_hash_chain_state",
+    "audit_log_fts",
+    "organization_events",
+    "management_events"
+  ],
+  "types": [
+    "AuditLogStorage",
+    "audit.storage",
+    "audit.archive_pool"
+  ],
+  "readers": [
+    {"file": "db/audit_log.rs", "reason": "HTTP アクセス監査の保存と読出しの実装"},
+    {"file": "db/audit_log/archive.rs", "reason": "HTTP アクセス監査の別 DB への移管"},
+    {"file": "db/audit_log/batch_hash.rs", "reason": "監査記録の完全性検証"},
+    {"file": "audit/hash_chain.rs", "reason": "監査記録の完全性検証"},
+    {"file": "audit/writer.rs", "reason": "HTTP アクセス監査の書込みとハッシュ連鎖"},
+    {"file": "api/audit_log.rs", "reason": "全体管理者向けの監査画面の API"}
+  ],
+  "writers": [
+    {"file": "db/management_events.rs", "tables": ["management_events"], "reason": "キーとアカウントの変更の監査"},
+    {"file": "db/users.rs", "tables": ["organization_events"], "reason": "アカウントの変更に伴う所属の終了の監査"},
+    {"file": "api/organizations.rs", "tables": ["organization_events"], "reason": "組織の変更の監査"},
+    {"file": "api/organizations/membership.rs", "tables": ["organization_events"], "reason": "所属と招待の変更の監査"}
+  ],
+  "callers": [
+    {"file": "lib.rs", "names": ["AuditLogStorage", "AuditLogWriter"], "reason": "監査の保存先を保持する状態の定義"},
+    {"file": "bootstrap.rs", "names": ["AuditLogStorage", "AuditLogWriter", "create_archive_pool", "verify_chain"], "reason": "起動時と定期の完全性検証・移管"},
+    {"file": "db/migrations.rs", "names": ["AuditLogStorage"], "reason": "監査記録の形式の移行"},
+    {"file": "api/router/dashboard.rs", "names": ["list_audit_logs", "get_audit_log_stats", "verify_hash_chain"], "reason": "全体管理者向けの監査画面の経路"}
+  ],
+  "boundaries": [
+    {"file": "bootstrap.rs", "function": "initialize_inner", "reason": "起動処理。監査の内容は返さない"},
+    {"file": "db/migrations.rs", "function": "run_migrations", "reason": "DB の移行。監査の内容は返さない"},
+    {"file": "api/router/dashboard.rs", "function": "api_routes", "reason": "経路の登録。監査の内容は返さない"}
+  ],
+  "dynamic_sql": [
+    {"file": "db/api_keys.rs", "function": "find_by_plaintext", "reason": "表はキー・利用者・組織に固定。差し込むのは固定の条件だけ"},
+    {"file": "db/api_keys.rs", "function": "find", "reason": "表はキー・利用者・組織に固定。差し込むのは固定の条件だけ"},
+    {"file": "db/api_keys.rs", "function": "list", "reason": "表はキー・利用者・組織に固定。差し込むのは固定の条件だけ"},
+    {"file": "db/api_keys.rs", "function": "revoke", "reason": "表はキー・利用者・組織に固定。差し込むのは固定の条件だけ"},
+    {"file": "db/request_history.rs", "function": "insert_record", "reason": "固定の 2 文の選択。表は request_history と api_keys"},
+    {"file": "db/request_history.rs", "function": "execute_count_query", "reason": "呼出し元は filter_and_paginate だけ。表は request_history に固定。差し込むのは固定の条件だけ"},
+    {"file": "db/request_history.rs", "function": "execute_select_query", "reason": "呼出し元は filter_and_paginate だけ。表は request_history に固定。差し込むのは固定の条件だけ"},
+    {"file": "db/request_history/clients.rs", "function": "get_client_ip_ranking", "reason": "固定の 2 文の選択。表は request_history"},
+    {"file": "db/request_history/clients.rs", "function": "get_request_heatmap", "reason": "固定の 2 文の選択。表は request_history"},
+    {"file": "db/request_history/clients.rs", "function": "get_client_detail", "reason": "表は request_history に固定。差し込むのは固定の条件だけ"},
+    {"file": "db/request_history/clients.rs", "function": "get_client_api_keys", "reason": "表は request_history と api_keys に固定。差し込むのは固定の条件だけ"}
+  ]
+}

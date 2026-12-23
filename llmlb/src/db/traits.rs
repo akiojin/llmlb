@@ -4,10 +4,10 @@
 //! 各traitは既存のフリー関数/構造体メソッドに対応する。
 
 use async_trait::async_trait;
-use chrono::{DateTime, Duration, Utc};
+use chrono::Duration;
 use uuid::Uuid;
 
-use crate::common::auth::{ApiKey, ApiKeyPermission, ApiKeyWithPlaintext, User, UserRole};
+use crate::common::auth::{User, UserRole};
 use crate::common::error::LbError;
 use crate::common::protocol::RequestResponseRecord;
 use crate::registry::models::ModelInfo;
@@ -139,29 +139,6 @@ pub trait UserRepository: Send + Sync {
     async fn is_first_boot(&self) -> Result<bool, LbError>;
     /// 最後の管理者チェック
     async fn is_last_admin(&self, user_id: Uuid) -> Result<bool, LbError>;
-}
-
-// ---------------------------------------------------------------------------
-// ApiKeyRepository
-// ---------------------------------------------------------------------------
-
-/// APIキーCRUD操作のRepository trait
-#[async_trait]
-pub trait ApiKeyRepository: Send + Sync {
-    /// APIキーを生成
-    async fn create_api_key(
-        &self,
-        name: &str,
-        created_by: Uuid,
-        expires_at: Option<DateTime<Utc>>,
-        permissions: Vec<ApiKeyPermission>,
-    ) -> Result<ApiKeyWithPlaintext, LbError>;
-    /// ハッシュ値でAPIキーを検索
-    async fn find_by_hash(&self, key_hash: &str) -> Result<Option<ApiKey>, LbError>;
-    /// すべてのAPIキーを取得
-    async fn list_api_keys(&self) -> Result<Vec<ApiKey>, LbError>;
-    /// APIキーを削除
-    async fn delete_api_key(&self, id: Uuid) -> Result<(), LbError>;
 }
 
 // ---------------------------------------------------------------------------
@@ -476,31 +453,6 @@ impl UserRepository for SqlitePool {
 
     async fn is_last_admin(&self, user_id: Uuid) -> Result<bool, LbError> {
         super::users::is_last_admin(self, user_id).await
-    }
-}
-
-#[async_trait]
-impl ApiKeyRepository for SqlitePool {
-    async fn create_api_key(
-        &self,
-        name: &str,
-        created_by: Uuid,
-        expires_at: Option<DateTime<Utc>>,
-        permissions: Vec<ApiKeyPermission>,
-    ) -> Result<ApiKeyWithPlaintext, LbError> {
-        super::api_keys::create(self, name, created_by, expires_at, permissions).await
-    }
-
-    async fn find_by_hash(&self, key_hash: &str) -> Result<Option<ApiKey>, LbError> {
-        super::api_keys::find_by_hash(self, key_hash).await
-    }
-
-    async fn list_api_keys(&self) -> Result<Vec<ApiKey>, LbError> {
-        super::api_keys::list(self).await
-    }
-
-    async fn delete_api_key(&self, id: Uuid) -> Result<(), LbError> {
-        super::api_keys::delete(self, id).await
     }
 }
 

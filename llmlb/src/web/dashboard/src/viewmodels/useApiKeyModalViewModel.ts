@@ -5,13 +5,16 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   apiKeysApi,
   type ApiKey,
+  type ApiKeyKind,
   type ApiKeyPermission,
+  type CreateApiKeyRequest,
   type CreateApiKeyResponse,
 } from '@/lib/api'
+import { organizationsApi } from '@/lib/api/organizations'
 import { useAuth } from '@/hooks/useAuth'
+import { toApiKeyRow, type ApiKeyRow } from './apiKeyRows'
 import {
   copyToClipboard,
-  formatRelativeTime,
   selectTextForManualCopy,
   cleanupManualCopyBuffer,
 } from '@/lib/utils'
@@ -22,22 +25,31 @@ interface ApiKeyModalOptions {
   onOpenChange: (open: boolean) => void
 }
 
-export interface ApiKeyRow extends ApiKey {
-  createdAtLabel: string
-  expired: boolean
-  expiresLabel: string
+export interface Choice {
+  id: string
+  label: string
+}
+
+/** What a global administrator decides when issuing a key. */
+export interface ApiKeyForm {
+  name: string
+  kind: ApiKeyKind
+  organizationId: string
+  userId: string
+  days: string
+  permissions: ApiKeyPermission[]
 }
 
 export interface ApiKeyModalViewModel {
   isAdmin: boolean
   createOpen: boolean
-  deleteKey: ApiKey | null
-  setDeleteKey: (key: ApiKey | null) => void
-  newKeyName: string
-  setNewKeyName: (value: string) => void
-  newKeyExpires: string
-  setNewKeyExpires: (value: string) => void
-  selectedPermissions: ApiKeyPermission[]
+  revokeKey: ApiKeyRow | null
+  setRevokeKey: (key: ApiKeyRow | null) => void
+  form: ApiKeyForm
+  setField: (field: 'name' | 'kind' | 'organizationId' | 'userId' | 'days', value: string) => void
+  organizations: Choice[]
+  accounts: Choice[]
+  choicesFailed: boolean
   permissionOptions: ApiKeyPermission[]
   createdKey: string | null
   showKey: string | null
@@ -46,8 +58,9 @@ export interface ApiKeyModalViewModel {
   createdKeyCodeRef: RefObject<HTMLElement | null>
   apiKeys: ApiKeyRow[] | undefined
   isLoading: boolean
+  isError: boolean
   isCreating: boolean
-  isDeleting: boolean
+  isRevoking: boolean
   canCreate: boolean
   handleMainOpenChange: (open: boolean) => void
   handleCreateOpenChange: (open: boolean) => void
@@ -57,15 +70,15 @@ export interface ApiKeyModalViewModel {
   handleTogglePermission: (permission: ApiKeyPermission, checked: boolean) => void
   toggleCreatedKey: () => void
   handleRefresh: () => void
-  handleDelete: () => void
+  handleRevoke: () => void
 }
 
-const VIEWER_FIXED_PERMISSIONS: ApiKeyPermission[] = [
-  'openai.inference',
-  'openai.models.read',
-]
+const EMPTY_FORM: ApiKeyForm = {
+  name: '', kind: 'personal', organizationId: '', userId: '', days: '90',
+  permissions: ['openai.inference', 'openai.models.read'],
+}
 
-const ADMIN_PERMISSION_OPTIONS: ApiKeyPermission[] = [
+const PERMISSION_OPTIONS: ApiKeyPermission[] = [
   'openai.inference',
   'openai.models.read',
   'endpoints.read',
@@ -84,12 +97,8 @@ export function useApiKeyModalViewModel({ open, onOpenChange }: ApiKeyModalOptio
   const isAdmin = user?.role === 'admin'
   const queryClient = useQueryClient()
   const [createOpen, setCreateOpen] = useState(false)
-  const [deleteKey, setDeleteKey] = useState<ApiKey | null>(null)
-  const [newKeyName, setNewKeyName] = useState('')
-  const [newKeyExpires, setNewKeyExpires] = useState('')
-  const [selectedPermissions, setSelectedPermissions] = useState<ApiKeyPermission[]>(
-    VIEWER_FIXED_PERMISSIONS
-  )
+  const [revokeKey, setRevokeKey] = useState<ApiKeyRow | null>(null)
+  const [form, setForm] = useState(EMPTY_FORM)
   const [createdKey, setCreatedKey] = useState<string | null>(null)
   const [showKey, setShowKey] = useState<string | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
@@ -100,16 +109,30 @@ export function useApiKeyModalViewModel({ open, onOpenChange }: ApiKeyModalOptio
   const {
     data: apiKeys,
     isLoading,
+    isError,
     refetch,
   } = useQuery({
     queryKey: queryKeys.apiKeys(),
     queryFn: apiKeysApi.list,
-    enabled: open,
+    enabled: open && isAdmin,
+    gcTime: 0,
     // Plaintext keys are only shown once at creation time. We must not auto-refresh
     // this query while the modal is open, otherwise it becomes unclear whether the
     // key is still "copyable".
     refetchInterval: false,
     refetchOnWindowFocus: false,
+  })
+
+  const choosing = open && isAdmin && createOpen
+  const organizations = useQuery({
+    queryKey: queryKeys.organizationChoices(), enabled: choosing, gcTime: 0,
+    queryFn: ({ signal }) => organizationsApi.list(signal),
+  })
+  // Only accounts that belong to the selected organization can use its keys.
+  const accounts = useQuery({
+    queryKey: queryKeys.accountChoices(form.organizationId), gcTime: 0,
+    enabled: choosing && !!form.organizationId,
+    queryFn: ({ signal }) => organizationsApi.members(form.organizationId, signal),
   })
 
   const clearCreatedKeyState = () => {
@@ -120,9 +143,7 @@ export function useApiKeyModalViewModel({ open, onOpenChange }: ApiKeyModalOptio
   }
 
   const resetCreateForm = () => {
-    setNewKeyName('')
-    setNewKeyExpires('')
-    setSelectedPermissions(VIEWER_FIXED_PERMISSIONS)
+    setForm(EMPTY_FORM)
   }
 
   // Clear displayed credentials on departure, but keep results that arrive later.
@@ -134,7 +155,7 @@ export function useApiKeyModalViewModel({ open, onOpenChange }: ApiKeyModalOptio
       setShowKey(null)
       setCopiedId(null)
       setCreateOpen(false)
-      setDeleteKey(null)
+      setRevokeKey(null)
       resetCreateForm()
     }
   }
@@ -179,30 +200,16 @@ export function useApiKeyModalViewModel({ open, onOpenChange }: ApiKeyModalOptio
 
   // Create API key mutation
   const createMutation = useMutation({
-    mutationFn: (data: {
-      name: string
-      expires_at?: string
-      permissions?: ApiKeyPermission[]
-    }) =>
-      apiKeysApi.create(data),
-    onSuccess: (data: CreateApiKeyResponse) => {
+    mutationFn: (data: CreateApiKeyRequest) => apiKeysApi.create(data),
+    onSuccess: ({ key, ...created }: CreateApiKeyResponse) => {
       // Update list without refetching, so the "created key" stays visible/copyable
       // until the user explicitly refreshes or closes the modal.
       queryClient.setQueryData(queryKeys.apiKeys(), (old?: ApiKey[]) => {
         const next = Array.isArray(old) ? old : []
-        const withoutDup = next.filter((k) => k.id !== data.id)
-        const created: ApiKey = {
-          id: data.id,
-          name: data.name,
-          key_prefix: data.key_prefix,
-          created_at: data.created_at,
-          expires_at: data.expires_at,
-          permissions: data.permissions,
-        }
-        return [created, ...withoutDup]
+        return [created, ...next.filter((k) => k.id !== created.id)]
       })
 
-      setCreatedKey(data.key)
+      setCreatedKey(key)
       setShowKey(null)
       setCopiedId(null)
       resetCreateForm()
@@ -218,20 +225,22 @@ export function useApiKeyModalViewModel({ open, onOpenChange }: ApiKeyModalOptio
     },
   })
 
-  // Delete API key mutation
-  const deleteMutation = useMutation({
-    mutationFn: (id: string) => apiKeysApi.delete(id),
+  // Revoke API key mutation. The key stays in the list as revoked.
+  const revokeMutation = useMutation({
+    mutationFn: (id: string) => apiKeysApi.revoke(id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.apiKeys() })
-      setDeleteKey(null)
-      toast({ title: 'API key deleted' })
+      toast({ title: 'API key revoked' })
     },
     onError: (error) => {
       toast({
-        title: 'Failed to delete API key',
+        title: 'Failed to revoke API key',
         description: error instanceof Error ? error.message : 'Unknown error',
         variant: 'destructive',
       })
+    },
+    onSettled: () => {
+      setRevokeKey(null)
+      void queryClient.invalidateQueries({ queryKey: queryKeys.apiKeys() })
     },
   })
 
@@ -264,58 +273,47 @@ export function useApiKeyModalViewModel({ open, onOpenChange }: ApiKeyModalOptio
     }
   }
 
-  const handleCreate = () => {
-    const payload: {
-      name: string
-      expires_at?: string
-      permissions?: ApiKeyPermission[]
-    } = {
-      name: newKeyName,
-      expires_at: newKeyExpires || undefined,
-    }
+  const handleCreate = () => createMutation.mutate({
+    name: form.name.trim(),
+    kind: form.kind,
+    user_id: form.userId,
+    organization_id: form.organizationId,
+    permissions: form.permissions,
+    expires_in_days: Number(form.days),
+  })
 
-    if (isAdmin) {
-      payload.permissions = selectedPermissions
-    }
+  const setField: ApiKeyModalViewModel['setField'] = (field, value) => setForm((prev) => ({
+    ...prev,
+    [field]: value,
+    // The account was chosen among the members of the previous organization.
+    ...(field === 'organizationId' ? { userId: '' } : {}),
+  }))
 
-    createMutation.mutate(payload)
-  }
-
-  const handleTogglePermission = (permission: ApiKeyPermission, checked: boolean) => {
-    if (!isAdmin) return
-
-    setSelectedPermissions((prev) => {
-      if (checked) {
-        if (prev.includes(permission)) return prev
-        return [...prev, permission]
-      }
-      return prev.filter((p) => p !== permission)
-    })
-  }
-
-  const isExpired = (expiresAt: string | null | undefined) => {
-    if (!expiresAt) return false
-    return new Date(expiresAt) < new Date()
-  }
+  const handleTogglePermission = (permission: ApiKeyPermission, checked: boolean) => setForm((prev) => ({
+    ...prev,
+    permissions: PERMISSION_OPTIONS.filter((option) =>
+      option === permission ? checked : prev.permissions.includes(option)),
+  }))
 
   return {
-    isAdmin, createOpen, deleteKey, setDeleteKey, newKeyName, setNewKeyName,
-    newKeyExpires, setNewKeyExpires, selectedPermissions,
-    permissionOptions: ADMIN_PERMISSION_OPTIONS,
+    isAdmin, createOpen, revokeKey, setRevokeKey, form, setField,
+    organizations: organizations.data?.organizations
+      .filter((org) => org.state === 'active').map((org) => ({ id: org.id, label: org.name })) ?? [],
+    accounts: accounts.data?.members.filter((member) => !member.disabled).map((member) => ({
+      id: member.user_id, label: member.username + (member.service ? ' (service account)' : ''),
+    })) ?? [],
+    choicesFailed: organizations.isError || accounts.isError,
+    permissionOptions: PERMISSION_OPTIONS,
     createdKey, showKey, copiedId, createTriggerRef, createdKeyCodeRef,
-    isLoading, isCreating: createMutation.isPending, isDeleting: deleteMutation.isPending,
-    canCreate: !!newKeyName && !createMutation.isPending && (!isAdmin || selectedPermissions.length > 0),
-    apiKeys: apiKeys?.map((key) => ({ ...key,
-      createdAtLabel: formatRelativeTime(key.created_at),
-      expired: isExpired(key.expires_at),
-      expiresLabel: key.expires_at
-        ? isExpired(key.expires_at) ? 'Expired' : formatRelativeTime(key.expires_at)
-        : 'Never',
-    })),
+    isLoading, isError, isCreating: createMutation.isPending, isRevoking: revokeMutation.isPending,
+    canCreate: !createMutation.isPending && !!form.name.trim() && !!form.organizationId && !!form.userId
+      && form.permissions.length > 0,
+    // Never keep showing a list that this account can no longer read.
+    apiKeys: isAdmin && !isError ? apiKeys?.map(toApiKeyRow) : undefined,
     handleMainOpenChange, handleCreateOpenChange, handleOpenCreateDialog,
     handleCopy, handleCreate, handleTogglePermission,
     toggleCreatedKey: () => setShowKey(showKey === 'created' ? null : 'created'),
     handleRefresh: () => { clearCreatedKeyState(); void refetch() },
-    handleDelete: () => { if (deleteKey) deleteMutation.mutate(deleteKey.id) },
+    handleRevoke: () => { if (revokeKey) revokeMutation.mutate(revokeKey.id) },
   }
 }

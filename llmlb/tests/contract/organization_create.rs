@@ -10,7 +10,7 @@ async fn requires_current_global_admin() {
     let (id, token) = identity(&pool, "admin", UserRole::Admin).await;
     let (_, viewer) = identity(&pool, "viewer", UserRole::Viewer).await;
     let (other_id, other) = identity(&pool, "other", UserRole::Admin).await;
-    let key = llmlb::db::api_keys::create(
+    let key = crate::support::api_keys::unattributed(
         &pool,
         "management",
         other_id.parse().unwrap(),
@@ -497,10 +497,11 @@ async fn new_user_can_consume_an_invitation_once() {
     let org_id = org["organization"]["id"].as_str().unwrap();
     let (status, issued) = call(
         &app,
-        &viewer,
+        &owner,
         "POST",
         "/api/me/api-keys",
-        json!({"name":"membership"}),
+        json!({"name":"membership","kind":"personal","user_id":user,"organization_id":org_id,
+               "permissions":["openai.inference","openai.models.read"],"expires_in_days":90}),
     )
     .await;
     assert_eq!(status, 201);
@@ -550,9 +551,11 @@ async fn new_user_can_consume_an_invitation_once() {
                 (key, "/v1/images/variations"),
             ] {
                 let (status, body) = call(&app, credential, "POST", path, json!({})).await;
-                assert_eq!(status, 403, "{path}");
+                // Leaving revokes the key itself. The session stays valid without the right.
+                let expected = if credential == key { 401 } else { 403 };
+                assert_eq!(status, expected, "{path}");
                 if path == "/v1/messages" {
-                    assert_eq!(body["error"]["type"], "permission_error");
+                    assert_eq!(body["error"]["type"], "authentication_error");
                 }
             }
         }

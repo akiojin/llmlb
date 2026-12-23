@@ -100,6 +100,8 @@ pub(crate) async fn approve_in(
         must_change_password: false,
         password_changed_at: 0,
         email: None,
+        service: false,
+        disabled: false,
     };
     sqlx::query("INSERT INTO users (id, username, password_hash, role, created_at, must_change_password, password_changed_at) VALUES (?, ?, ?, ?, ?, 0, 0)")
         .bind(user.id.to_string()).bind(&user.username).bind(&user.password_hash)

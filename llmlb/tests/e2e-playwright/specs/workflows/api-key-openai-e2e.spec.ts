@@ -1,5 +1,5 @@
 import { test, expect, type APIRequestContext } from '@playwright/test'
-import { deleteApiKey, deleteEndpointsByName, listApiKeys } from '../../helpers/api-helpers'
+import { deleteApiKey, deleteEndpointsByName, listApiKeys, fillApiKeyForm } from '../../helpers/api-helpers'
 import { DashboardPage } from '../../pages/dashboard.page'
 import {
   startMockOpenAIEndpointServer,
@@ -106,7 +106,7 @@ test.describe('API Key Create + OpenAI API Calls @api-keys', () => {
     const createDialog = page.getByRole('dialog').filter({ hasText: 'Create API Key' })
     await expect(createDialog).toBeVisible({ timeout: 10000 })
 
-    await createDialog.locator('#api-key-name').fill(apiKeyName)
+    await fillApiKeyForm(request, createDialog, apiKeyName)
     await createDialog.getByRole('button', { name: 'Create', exact: true }).click()
 
     // Wait for onSuccess (dialog auto-closes on success).

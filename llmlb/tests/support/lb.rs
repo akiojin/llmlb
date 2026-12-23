@@ -530,11 +530,7 @@ pub async fn create_test_api_key(lb_addr: SocketAddr, db_pool: &SqlitePool) -> S
     let create_key_response = client
         .post(format!("http://{}/api/me/api-keys", lb_addr))
         .header("authorization", format!("Bearer {}", jwt_token))
-        .json(&json!({
-            "name": "Test API Key",
-            "expires_at": null,
-            "permissions": ["openai.inference", "openai.models.read"]
-        }))
+        .json(&super::api_keys::request_for(db_pool, "admin", "Test API Key").await)
         .send()
         .await
         .expect("create api key should succeed");

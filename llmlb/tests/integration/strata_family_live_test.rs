@@ -40,7 +40,7 @@ async fn check_live_endpoint(
     let admin = llmlb::db::users::create(&db_pool, "live-admin", &password, UserRole::Admin, false)
         .await
         .unwrap();
-    let admin_key = llmlb::db::api_keys::create(
+    let admin_key = crate::support::api_keys::unattributed(
         &db_pool,
         "live-smoke-admin",
         admin.id,

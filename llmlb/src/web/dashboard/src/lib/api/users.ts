@@ -9,6 +9,9 @@ export interface User {
   /** Destination for operational notifications. Not a login identifier. */
   email: string | null
   created_at: string
+  /** Uses API keys and never signs in. */
+  service: boolean
+  disabled: boolean
 }
 
 export interface CreateUserResponse {
@@ -24,6 +27,13 @@ export const usersApi = {
 
   create: (data: { username: string; role: string; email?: string }) =>
     fetchWithAuth<CreateUserResponse>('/api/users', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+
+  /** `organization_ids` are the organizations its keys can belong to. */
+  createService: (data: { name: string; organization_ids: string[] }) =>
+    fetchWithAuth<{ user: User }>('/api/service-accounts', {
       method: 'POST',
       body: JSON.stringify(data),
     }),

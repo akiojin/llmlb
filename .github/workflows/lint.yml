@@ -41,6 +41,8 @@ jobs:
               - 'scripts/checks/module-structure-allowlist.txt'
               - 'scripts/checks/check-event-publishers.sh'
               - 'scripts/checks/event-publishers-allowlist.txt'
+              - 'scripts/checks/check-audit-separation.mjs'
+              - 'scripts/checks/audit-separation.json'
               - 'scripts/checks/check-flaky-patterns.sh'
               - 'scripts/checks/flaky-patterns-allowlist.txt'
 
@@ -74,6 +76,11 @@ jobs:
         # 無い状態を必須チェックで検出する（ポーリングで画面が更新されるため、欠落しても症状が出ない）
         if: needs.changes.outputs.rust == 'true'
         run: make event-publishers
+
+      - name: Check audit separation
+        # Issue #1031, AUD-001 AC-012: 無期限の監査記録を使用履歴・集計から直接にも間接にも読ませない
+        if: needs.changes.outputs.rust == 'true'
+        run: make audit-separation
 
       - name: Check flaky patterns
         if: needs.changes.outputs.rust == 'true'

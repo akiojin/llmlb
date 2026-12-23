@@ -1,4 +1,5 @@
 use super::*;
+use crate::db::api_keys::{revoke, KeyState, Scope};
 use sha2::{Digest, Sha256};
 use sqlx::SqliteConnection;
 
@@ -38,7 +39,7 @@ fn valid_role(role: &str) -> Result<()> {
     }
 }
 
-async fn write(pool: &SqlitePool) -> Result<Tx> {
+pub(crate) async fn write(pool: &SqlitePool) -> Result<Tx> {
     pool.begin_with("BEGIN IMMEDIATE").await.map_err(|_| ERROR)
 }
 
@@ -49,11 +50,11 @@ async fn global(pool: &SqlitePool, actor: &Claims) -> Result<Tx> {
 }
 
 // An unknown organization and an inaccessible one have the same response.
-async fn manage(db: &mut SqliteConnection, actor: &Claims, id: &str) -> Result<()> {
+pub(crate) async fn manage(db: &mut SqliteConnection, actor: &Claims, id: &str) -> Result<()> {
     let allowed: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM users u JOIN organizations o ON o.id=?
  LEFT JOIN organization_memberships m ON m.organization_id=o.id AND m.user_id=u.id
- WHERE u.id=? AND u.password_changed_at<=? AND u.must_change_password=0
+ WHERE u.id=? AND u.password_changed_at<=? AND u.must_change_password=0 AND u.disabled_at IS NULL
  AND o.state='active' AND (u.role='admin' OR m.role='admin'))",
     )
     .bind(id)
@@ -140,6 +141,8 @@ struct Member {
     user_id: String,
     username: String,
     role: String,
+    service: bool,
+    disabled: bool,
     only_membership: bool,
 }
 #[derive(Serialize, sqlx::FromRow)]
@@ -166,7 +169,7 @@ struct PersonalInvite {
 
 async fn roster(db: &mut SqliteConnection, id: &str) -> Result<(Vec<Member>, Vec<Invitation>)> {
     let people=sqlx::query_as::<_,Member>(
- "SELECT m.user_id,u.username,m.role,NOT EXISTS(
+ "SELECT m.user_id,u.username,m.role,u.service,u.disabled_at IS NOT NULL AS disabled,NOT EXISTS(
  SELECT 1 FROM organization_memberships other WHERE other.user_id=m.user_id AND other.organization_id<>m.organization_id
  ) AS only_membership FROM organization_memberships m JOIN users u ON u.id=m.user_id
  WHERE m.organization_id=? ORDER BY u.username")
@@ -194,10 +197,19 @@ pub(crate) async fn members(
     if authorize(&mut tx, &c).await.is_ok() {
         response["losing_last_membership"] =
             json!(people.iter().filter(|p| p.only_membership).count());
+        response["active_api_keys"] = json!(crate::db::api_keys::list(&mut *tx, Some(&id))
+            .await
+            .map_err(|_| ERROR)?
+            .iter()
+            .filter(|key| matches!(key.state(chrono::Utc::now()), Ok(KeyState::Active)))
+            .count());
     }
     response["members"] = json!(people
         .iter()
-        .map(|p| json!({"user_id":p.user_id,"username":p.username,"role":p.role}))
+        .map(
+            |p| json!({"user_id":p.user_id,"username":p.username,"role":p.role,
+            "service":p.service,"disabled":p.disabled})
+        )
         .collect::<Vec<_>>());
     Ok(Json(response))
 }
@@ -238,6 +250,9 @@ pub(crate) async fn archive(
         )
         .await?;
     }
+    revoke(&mut tx, &c.sub, "revoke", Scope::Organization(&id))
+        .await
+        .map_err(|_| ERROR)?;
     sqlx::query("DELETE FROM organization_memberships WHERE organization_id=?")
         .bind(&id)
         .execute(&mut *tx)
@@ -289,6 +304,7 @@ pub(crate) async fn restore(
     finish(tx).await
 }
 
+/// Add an account that a person signs in with.
 pub(crate) async fn add_member(
     db: &mut SqliteConnection,
     id: &str,
@@ -297,12 +313,35 @@ pub(crate) async fn add_member(
     actor: &str,
 ) -> Result<()> {
     valid_role(role)?;
+    insert_member(db, id, user, role, actor, false).await
+}
+
+/// Add a new service account. Organizations cannot add one themselves.
+pub(crate) async fn add_service(
+    db: &mut SqliteConnection,
+    id: &str,
+    user: &str,
+    actor: &str,
+) -> Result<()> {
+    insert_member(db, id, user, "member", actor, true).await
+}
+
+async fn insert_member(
+    db: &mut SqliteConnection,
+    id: &str,
+    user: &str,
+    role: &str,
+    actor: &str,
+    service: bool,
+) -> Result<()> {
     let inserted = sqlx::query(
         "INSERT INTO organization_memberships(organization_id,user_id,role)
- SELECT o.id,u.id,? FROM organizations o JOIN users u ON u.id=? WHERE o.id=? AND o.state='active'",
+ SELECT o.id,u.id,? FROM organizations o JOIN users u ON u.id=? AND u.service=? AND u.disabled_at IS NULL
+ WHERE o.id=? AND o.state='active'",
     )
     .bind(role)
     .bind(user)
+    .bind(service)
     .bind(id)
     .execute(&mut *db)
     .await
@@ -339,9 +378,18 @@ async fn update(
     .map_err(|_| ERROR)?
     .ok_or(MISSING)?;
     if old == "admin" && role.as_deref() != Some("admin") {
-        let count:i64=sqlx::query_scalar("SELECT count(*) FROM organization_memberships WHERE organization_id=? AND role='admin'")
- .bind(&id).fetch_one(&mut *tx).await.map_err(|_|ERROR)?;
-        if count <= 1 {
+        // Only accounts that can sign in keep an organization managed.
+        let last: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM users WHERE id=?2 AND service=0) AND NOT EXISTS(
+ SELECT 1 FROM organization_memberships m JOIN users u ON u.id=m.user_id
+ WHERE m.organization_id=?1 AND m.user_id<>?2 AND m.role='admin' AND u.service=0 AND u.disabled_at IS NULL)",
+        )
+        .bind(&id)
+        .bind(&user)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|_| ERROR)?;
+        if last {
             return Err(CONFLICT);
         }
     }
@@ -358,6 +406,13 @@ async fn update(
         .map_err(|_| ERROR)?;
         ("role", json!({"user_id":user,"role":role}))
     } else {
+        let scope = Scope::Membership {
+            organization: &id,
+            user: &user,
+        };
+        revoke(&mut tx, &c.sub, "revoke", scope)
+            .await
+            .map_err(|_| ERROR)?;
         sqlx::query("DELETE FROM organization_memberships WHERE organization_id=? AND user_id=?")
             .bind(&id)
             .bind(&user)

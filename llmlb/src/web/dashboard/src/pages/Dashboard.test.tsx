@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { organizationsApi } from '@/lib/api/organizations'
 import {
   apiKeysApi,
   auditLogApi,
@@ -125,7 +126,9 @@ describe('Dashboard', () => {
 
   beforeEach(() => {
     window.history.replaceState(null, '', '/dashboard/')
-  vi.spyOn(registrationRequestsApi, 'list').mockResolvedValue([])
+    vi.spyOn(registrationRequestsApi, 'list').mockResolvedValue([])
+    vi.spyOn(organizationsApi, 'mine').mockResolvedValue({ memberships: [], invitations: [] })
+    vi.spyOn(organizationsApi, 'list').mockResolvedValue({ organizations: [{ id: 'a', name: 'East', state: 'active' }] })
     api = stubDashboardApis()
     // Freeze polling without freezing React Query's notifications or DOM waits.
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
@@ -201,6 +204,26 @@ describe('Dashboard', () => {
     expect(screen.getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page')
   })
 
+  it.each(['member', 'admin'] as const)('gives a key list to an organization %s only if they administer it', async role => {
+    vi.mocked(organizationsApi.mine).mockResolvedValue({
+      memberships: [{ id: 'a', name: 'East', state: 'active', role }], invitations: [],
+    })
+    const global = vi.spyOn(apiKeysApi, 'list')
+    const list = vi.spyOn(apiKeysApi, 'listOrganization').mockResolvedValue([])
+    window.history.replaceState(null, '', '/dashboard/#keys')
+    renderPage(<Dashboard />, { user: viewerUser })
+    if (role === 'admin') {
+      expect(await screen.findByText('No API keys')).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: 'API Keys' })).toHaveAttribute('aria-current', 'page')
+    } else {
+      expect(await screen.findByText('You do not administer any organization.')).toBeInTheDocument()
+      expect(screen.queryByRole('link', { name: 'API Keys' })).not.toBeInTheDocument()
+      expect(list).not.toHaveBeenCalled()
+    }
+    expect(screen.queryByRole('button', { name: 'Create Key' })).not.toBeInTheDocument()
+    expect(global).not.toHaveBeenCalled()
+  })
+
   it('shows the request history when the Requests tab is selected', async () => {
     renderPage(<Dashboard />)
     await screen.findByText('gpu-box-1')
@@ -242,16 +265,22 @@ describe('Dashboard', () => {
     const pending = deferred<void>()
     vi.spyOn(usersApi, 'list').mockResolvedValue([])
     vi.spyOn(apiKeysApi, 'list').mockResolvedValue([])
+    vi.spyOn(organizationsApi, 'members').mockResolvedValue({
+      members: [{ user_id: '1', username: 'alice', role: 'member', service: false, disabled: false }], invitations: [],
+    })
     const createUser = vi.spyOn(usersApi, 'create').mockImplementation(async () => {
       await pending.promise
       return {
-        user: { id: 'new', username: 'new@example.com', role: 'viewer', created_at: '2026-10-01', email: null },
+        user: { id: 'new', username: 'new@example.com', role: 'viewer', created_at: '2026-10-01', email: null, service: false, disabled: false },
         generated_password: 'test-only',
       }
     })
     const createKey = vi.spyOn(apiKeysApi, 'create').mockImplementation(async () => {
       await pending.promise
-      return { id: 'new', name: 'demo', key: 'test-only', key_prefix: 'demo', created_at: '2026-10-01', permissions: [] }
+      return {
+        id: 'new', name: 'demo', key: 'test-only', key_prefix: 'demo', created_at: '2026-10-01', permissions: [],
+        kind: 'personal', user: null, expires_at: '2026-12-30', last_used_at: null, state: 'active',
+      }
     })
     const user = userEvent.setup()
     renderPage(<Dashboard />)
@@ -263,6 +292,10 @@ describe('Dashboard', () => {
     await user.click(await screen.findByRole('button', { name: users ? 'Add User' : 'Create Key' }))
     const dialog = within(await screen.findByRole('dialog'))
     await user.type(dialog.getByLabelText(users ? 'Email' : 'Name'), users ? 'new@example.com' : 'demo')
+    if (!users) {
+      await user.selectOptions(dialog.getByLabelText('Organization'), await dialog.findByRole('option', { name: 'East' }))
+      await user.selectOptions(dialog.getByLabelText('User'), await dialog.findByRole('option', { name: 'alice' }))
+    }
     await user.click(dialog.getByRole('button', { name: 'Create' }))
     await waitFor(() => expect(users ? createUser : createKey).toHaveBeenCalledOnce())
     await user.click(dialog.getByRole('button', { name: 'Cancel' }))

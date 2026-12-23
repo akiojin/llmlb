@@ -4,6 +4,12 @@
 #[path = "support/mod.rs"]
 mod support;
 
+#[path = "integration/api_key_attribution.rs"]
+mod api_key_attribution;
+
+#[path = "integration/api_key_revocation.rs"]
+mod api_key_revocation;
+
 #[path = "integration/organization_create.rs"]
 mod organization_create;
 

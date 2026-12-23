@@ -32,6 +32,7 @@ import {
 import { Navigation } from '@/components/dashboard/Navigation'
 import { NotificationSettings } from '@/components/notifications/NotificationSettings'
 import { ApiKeyModal } from '@/components/api-keys/ApiKeyModal'
+import { OrganizationKeys } from '@/components/api-keys/OrganizationKeys'
 import { UserModal } from '@/components/users/UserModal'
 import AuditLogPage from './AuditLog'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -55,7 +56,7 @@ import {
 
 export default function Dashboard() {
   const {
-    user, isViewer, isAdmin, data, isLoading, error, errorMessage, refetch,
+    user, isViewer, isAdmin, hasKeys, data, isLoading, error, errorMessage, refetch,
     isLoadingHistory, endpointsData, isLoadingEndpoints, endpointsKnown, lastRefreshed, fetchTimeMs,
     systemVersion, viewerModels, isLoadingViewerModels, refetchViewerModels,
     modelsView, setModelsView, historyItems, activeTab, updateBanner: update,
@@ -466,7 +467,7 @@ export default function Dashboard() {
 
   return (
     <div className="console-layout">
-      <Navigation active={section} admin={isAdmin} username={user?.username} version={systemVersion} />
+      <Navigation active={section} admin={isAdmin} keys={hasKeys} username={user?.username} version={systemVersion} />
       <div className="min-w-0">
         <Header
           title={titles[section]}
@@ -565,7 +566,8 @@ export default function Dashboard() {
           {activeTab === 'logs' && <LogViewer />}
           {/* Keep pending creations alive across sections, scoped to the signed-in account. */}
           {isAdmin && <UserModal key={'users-' + user?.id} inline open={activeTab === 'users'} onOpenChange={goHome} />}
-          <ApiKeyModal key={'keys-' + user?.id} inline open={activeTab === 'keys'} onOpenChange={goHome} />
+          {isAdmin && <ApiKeyModal key={'keys-' + user?.id} inline open={activeTab === 'keys'} onOpenChange={goHome} />}
+          {user && isViewer && <OrganizationKeys key={'organization-keys-' + user.id} account={user.id} active={activeTab === 'keys'} />}
           {activeTab === 'audit' && <AuditLogPage inline onBack={goHome} />}
           {user && <Organizations key={user.id + ':' + isAdmin} active={activeTab === 'orgs'} account={user.id} admin={isAdmin} />}
           {activeTab === 'settings' && (

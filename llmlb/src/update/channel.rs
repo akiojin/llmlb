@@ -119,7 +119,7 @@ pub(super) fn select_release(
         .max_by(|(a, _), (b, _)| a.cmp(b))
 }
 
-fn targets_release_candidate(schedule: &UpdateSchedule) -> bool {
+pub(super) fn targets_release_candidate(schedule: &UpdateSchedule) -> bool {
     Version::parse(&schedule.target_version)
         .is_ok_and(|version| !UpdateChannel::Stable.includes(&version))
 }

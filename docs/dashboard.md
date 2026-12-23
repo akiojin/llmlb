@@ -66,8 +66,13 @@ Both dialogs are opened from the user menu in the header.
 - An approval covers only the version that was shown. If another version is
   found before the update starts, nothing is installed and the new version
   must be approved. `POST /api/system/update/apply`, `/apply/force` and
-  `/schedule` take it as `version`. Without it, only a stable release is
-  accepted.
+  `/schedule` take it as `version`. Without it, the approval covers the
+  stable release available at that time; a release candidate is refused. If
+  `/apply` finds the first update only after the request, it installs that
+  stable release.
+- A schedule stays listed until its update starts. Until then it can be
+  cancelled, and a schedule for a release candidate blocks the switch to
+  stable releases.
 
 ## Dashboard APIs used by UI
 

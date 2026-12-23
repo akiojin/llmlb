@@ -96,6 +96,8 @@ pub(super) struct ApplyRequest {
     pub(super) selection: Selection,
     /// 示されていなければ、正式版だけを承認したものとする
     pub(super) version: Option<String>,
+    /// 予約による適用なら、その予約。取り消されたら適用しない
+    pub(super) schedule: Option<schedule::UpdateSchedule>,
 }
 
 /// 見つかっている版が、承認された版かを確かめる。まだ見つかっていなければ、見つけた後に確かめる
@@ -334,8 +336,8 @@ impl UpdateManager {
         scheduled_by: String,
         version: Option<&str>,
     ) -> Result<schedule::UpdateSchedule> {
-        // チャンネルの切替は予約の有無を見て決まるため、予約を保存するまで割り込ませない
-        let state = self.inner.state.read().await;
+        // 予約の作成と取消しは、チャンネルの切替、適用の確定と同時に行わない
+        let state = self.inner.state.write().await;
         let UpdateState::Available { latest, .. } = &*state else {
             return Err(anyhow!("No update is available to schedule"));
         };
@@ -369,13 +371,16 @@ impl UpdateManager {
         self.notify_tray_schedule(Some(sched.clone()));
         // If immediate, trigger apply right away.
         if sched.mode == schedule::ScheduleMode::Immediate {
-            self.request_apply(ApplyRequestMode::Normal, Some(sched.target_version.clone()));
+            self.request_scheduled_apply(sched.clone());
         }
         Ok(sched)
     }
 
     /// Cancel the current schedule. Returns `Err` if no schedule exists.
-    pub fn cancel_schedule(&self) -> Result<()> {
+    ///
+    /// Once this returns, the cancelled schedule can no longer start an update.
+    pub async fn cancel_schedule(&self) -> Result<()> {
+        let _state = self.inner.state.write().await;
         if !self.inner.schedule_store.remove()? {
             return Err(anyhow!("No schedule exists"));
         }
@@ -400,7 +405,7 @@ impl UpdateManager {
                 #[cfg(any(target_os = "windows", target_os = "macos"))]
                 self.notify_tray_schedule(Some(sched.clone()));
                 if sched.mode == schedule::ScheduleMode::Immediate {
-                    self.request_apply(ApplyRequestMode::Normal, Some(sched.target_version));
+                    self.request_scheduled_apply(sched);
                 }
                 // Idle and Scheduled modes are handled by start_schedule_loop.
             }
@@ -457,16 +462,14 @@ impl UpdateManager {
                 };
 
                 if should_trigger {
-                    tracing::info!(
+                    tracing::debug!(
                         "schedule triggered: mode={:?}, target={}",
                         sched.mode,
                         sched.target_version
                     );
-                    // Remove the schedule before triggering to prevent re-trigger.
-                    let _ = mgr.inner.schedule_store.remove();
-                    #[cfg(any(target_os = "windows", target_os = "macos"))]
-                    mgr.notify_tray_schedule(None);
-                    mgr.request_apply(ApplyRequestMode::Normal, Some(sched.target_version));
+                    // The schedule stays until the update starts, so that it can still be
+                    // cancelled and still blocks a channel switch that would exclude it.
+                    mgr.request_scheduled_apply(sched);
                 }
             }
         });
@@ -529,7 +532,7 @@ impl UpdateManager {
     /// - Start rejecting new inference requests and drain in-flight requests
     /// - Spawn an internal helper to apply the update, then request shutdown
     ///
-    /// `version` is the version the user approved; without it only a stable release is applied.
+    /// `version` is the version the user approved.
     ///
     /// A local tray action can approve a prompt on the server desktop.
     pub fn request_apply_interactive(&self, version: Option<String>) {
@@ -544,6 +547,7 @@ impl UpdateManager {
         let queued = self.will_normal_apply_be_queued().await;
         let state = self.inner.state.read().await;
         check_approval(version.as_deref(), &state)?;
+        let version = version.or_else(|| state.offered_version().map(str::to_string));
         self.request_apply(ApplyRequestMode::Normal, version);
         Ok(queued)
     }
@@ -556,6 +560,7 @@ impl UpdateManager {
         let state = self.inner.state.read().await;
         check_approval(version.as_deref(), &state)?;
         let dropped_in_flight = self.validate_force_apply_request(&state)?;
+        let version = version.or_else(|| state.offered_version().map(str::to_string));
         self.request_apply(ApplyRequestMode::Force, version);
         Ok(dropped_in_flight)
     }
@@ -627,7 +632,7 @@ impl UpdateManager {
 
                         if let Err(err) = mgr.apply_flow(&request).await {
                             tracing::warn!("update apply failed: {err}");
-                            mgr.record_apply_failure(request.selection, &err).await;
+                            mgr.record_request_failure(&request, &err).await;
                         }
                     }
                 }
@@ -641,16 +646,31 @@ impl UpdateManager {
             mode,
             selection: self.selection(),
             version,
+            schedule: None,
         }
     }
 
-    /// 適用を要求する。同じ承認が待っていれば優先するほうを、違う承認なら新しいほうを残す
     pub(super) fn request_apply(&self, mode: ApplyRequestMode, version: Option<String>) {
-        let mut request = self.approval(mode, version);
+        self.enqueue(self.approval(mode, version));
+    }
+
+    fn request_scheduled_apply(&self, sched: schedule::UpdateSchedule) {
+        let mut request =
+            self.approval(ApplyRequestMode::Normal, Some(sched.target_version.clone()));
+        request.schedule = Some(sched);
+        self.enqueue(request);
+    }
+
+    /// 適用を要求する。同じ版の承認が待っていれば優先するほうを、違う版なら新しいほうを残す
+    fn enqueue(&self, mut request: ApplyRequest) {
         let mut pending = self.inner.apply_request.lock().unwrap();
         if let Some(waiting) = pending.as_ref() {
             if (waiting.selection, &waiting.version) == (request.selection, &request.version) {
                 request.mode = request.mode.max(waiting.mode);
+                // 直接の承認があれば、予約を取り消しても適用する
+                if waiting.schedule.is_none() {
+                    request.schedule = None;
+                }
             }
         }
         *pending = Some(request);
@@ -658,8 +678,45 @@ impl UpdateManager {
         self.inner.apply_notify.notify_one();
     }
 
+    /// 待っている要求を取り出す。取り消された予約の要求は捨てる
     pub(super) fn take_apply_request(&self) -> Option<ApplyRequest> {
-        self.inner.apply_request.lock().unwrap().take()
+        let request = self.inner.apply_request.lock().unwrap().take();
+        request.filter(|request| self.is_still_scheduled(request))
+    }
+
+    fn is_still_scheduled(&self, request: &ApplyRequest) -> bool {
+        request.schedule.is_none()
+            || matches!(self.get_schedule(), Ok(stored) if stored == request.schedule)
+    }
+
+    /// 要求が今も有効かを、状態のロックの中で確かめる
+    pub(super) fn check_request(&self, request: &ApplyRequest, state: &UpdateState) -> Result<()> {
+        if self.selection() != request.selection {
+            return Err(anyhow!("The update channel was changed"));
+        }
+        if !self.is_still_scheduled(request) {
+            return Err(anyhow!("The scheduled update was cancelled"));
+        }
+        check_approval(request.version.as_deref(), state)
+    }
+
+    /// 適用を始めたか失敗した版の予約を消し、同じ予約で繰り返さないようにする
+    pub(super) fn finish_schedule(&self, version: &str) {
+        let stored = self.get_schedule().ok().flatten();
+        if !stored.is_some_and(|sched| sched.target_version == version) {
+            return;
+        }
+        if let Err(error) = self.inner.schedule_store.remove() {
+            tracing::warn!("Failed to remove the finished update schedule: {error:#}");
+        }
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        self.notify_tray_schedule(None);
+    }
+
+    /// 応答用に、同じ時点のチャンネルと状態を返す
+    pub async fn channel_and_state(&self) -> (UpdateChannel, UpdateState) {
+        let state = self.inner.state.read().await;
+        (self.channel(), state.clone())
     }
 
     pub(super) async fn will_normal_apply_be_queued(&self) -> bool {

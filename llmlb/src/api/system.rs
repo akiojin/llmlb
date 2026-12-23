@@ -146,7 +146,8 @@ pub async fn check_update(
 /// Request body for `POST /api/system/update/apply` and `/apply/force`.
 #[derive(Debug, Default, Deserialize)]
 pub struct ApplyUpdateRequest {
-    /// The version the administrator approved. A release candidate must be named.
+    /// The version the administrator approved. A release candidate must be named; without a
+    /// name, the approval covers the stable release that is available now.
     version: Option<String>,
 }
 
@@ -370,7 +371,7 @@ pub async fn cancel_schedule(
             .into_response();
     }
 
-    match state.lifecycle.update_manager.cancel_schedule() {
+    match state.lifecycle.update_manager.cancel_schedule().await {
         Ok(()) => {
             state
                 .event_bus
@@ -451,7 +452,7 @@ pub async fn set_update_channel(
         {
             manager.check_after_switch().await;
         }
-        Ok::<_, LbError>((manager.channel(), manager.state().await))
+        Ok::<_, LbError>(manager.channel_and_state().await)
     });
     match switch.await {
         Ok(Ok((channel, update))) => {

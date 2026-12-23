@@ -15,14 +15,12 @@ export function useUpdateChannelSettingsViewModel() {
 
   const save = useMutation({
     mutationFn: (channel: UpdateChannel) => systemApi.setUpdateChannel(channel),
-    onMutate: () => queryClient.getQueryData<SystemInfo>(SYSTEM_INFO_QUERY_KEY)?.update,
-    onSuccess: async ({ channel, update }, _, previousUpdate) => {
+    onSuccess: async ({ channel, update }) => {
       // A refresh that started before the save would bring the old channel or candidate back.
       await Promise.all([QUERY_KEY, SYSTEM_INFO_QUERY_KEY].map(queryKey => queryClient.cancelQueries({ queryKey })))
       queryClient.setQueryData(QUERY_KEY, { channel })
-      // Drops the discarded candidate even if the refresh below fails; anything fetched meanwhile is newer.
-      queryClient.setQueryData<SystemInfo>(SYSTEM_INFO_QUERY_KEY,
-        (current) => current && current.update === previousUpdate ? { ...current, update } : current)
+      // Drops the discarded candidate even if the refresh below fails.
+      queryClient.setQueryData<SystemInfo>(SYSTEM_INFO_QUERY_KEY, (current) => current && { ...current, update })
       setDraft(null)
       toast({ title: 'Update channel saved' })
       await queryClient.invalidateQueries({ queryKey: SYSTEM_INFO_QUERY_KEY })

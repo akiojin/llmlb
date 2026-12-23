@@ -8,25 +8,65 @@ use super::dto::*;
 use super::helper::{
     spawn_internal_apply_update, spawn_internal_run_installer, write_restart_args_file,
 };
-use super::manager::{
-    check_approval, ApplyRequest, ApplyRequestMode, UpdateManager, DEFAULT_DRAIN_TIMEOUT_SECS,
-};
+use super::manager::{ApplyRequest, ApplyRequestMode, UpdateManager, DEFAULT_DRAIN_TIMEOUT_SECS};
 use anyhow::{anyhow, Context, Result};
 use chrono::{DateTime, Utc};
 use std::time::Duration;
+use tokio::sync::RwLockWriteGuard;
 
 impl UpdateManager {
     /// Persist failures that happen before a helper can record its own outcome.
     ///
     /// Records nothing if the channel was switched after `selection` was taken.
     pub async fn record_apply_failure(&self, selection: Selection, error: &anyhow::Error) {
+        let state = self.inner.state.write().await;
+        if self.selection() == selection {
+            self.fail(state, error).await;
+        }
+    }
+
+    /// 要求された適用の失敗を記録する
+    ///
+    /// 適用を始める前に要求が無効になっていたら、見つかっている版は試していないため失敗とせず、
+    /// 承認した版が適用されなかったことだけを履歴に残す。
+    pub(super) async fn record_request_failure(
+        &self,
+        request: &ApplyRequest,
+        error: &anyhow::Error,
+    ) {
+        let state = self.inner.state.write().await;
+        if self.selection() != request.selection {
+            return;
+        }
+        if matches!(&*state, UpdateState::Available { .. })
+            && self.check_request(request, &state).is_err()
+        {
+            drop(state);
+            // 予約は、取り消されたか、対象の版を示したまま残っている
+            if request.schedule.is_none() {
+                self.record_history(super::history::HistoryEntry {
+                    kind: super::history::HistoryEventKind::Failed,
+                    version: request
+                        .version
+                        .clone()
+                        .unwrap_or_else(|| env!("CARGO_PKG_VERSION").into()),
+                    message: Some(format!("{error:#}")),
+                    timestamp: Utc::now(),
+                });
+                self.notify_state_changed();
+            }
+            return;
+        }
+        if let Some(schedule) = &request.schedule {
+            self.finish_schedule(&schedule.target_version);
+        }
+        self.fail(state, error).await;
+    }
+
+    async fn fail(&self, mut state: RwLockWriteGuard<'_, UpdateState>, error: &anyhow::Error) {
         let message =
             format!("{error:#}. Check the server logs and retry, or install the release manually.");
         let version = {
-            let mut state = self.inner.state.write().await;
-            if self.selection() != selection {
-                return;
-            }
             self.inner.gate.stop_rejecting();
             let (latest, release_url) = match &*state {
                 UpdateState::Available {
@@ -55,6 +95,7 @@ impl UpdateManager {
             };
             #[cfg(any(target_os = "windows", target_os = "macos"))]
             super::tray::notify_tray_failed(&self.inner.tray_proxy, error.to_string()).await;
+            drop(state);
             version
         };
         self.record_history(super::history::HistoryEntry {
@@ -137,9 +178,8 @@ impl UpdateManager {
     /// Apply the update that `request` approved.
     pub(super) async fn apply_flow(&self, request: &ApplyRequest) -> Result<()> {
         let mode = request.mode;
-        let approved = request.version.as_deref();
         // 承認されていない版は、取得もしない
-        check_approval(approved, &*self.inner.state.read().await)?;
+        self.check_request(request, &*self.inner.state.read().await)?;
         let payload = match mode {
             ApplyRequestMode::Normal | ApplyRequestMode::InteractiveNormal => {
                 self.ensure_payload_ready().await?
@@ -161,10 +201,7 @@ impl UpdateManager {
         // neither a duplicate apply, a channel switch nor a newer version can slip in between.
         let latest = {
             let mut st = self.inner.state.write().await;
-            if self.selection() != request.selection {
-                return Err(anyhow!("The update channel was changed"));
-            }
-            check_approval(approved, &st)?;
+            self.check_request(request, &st)?;
             let latest = match &*st {
                 UpdateState::Available {
                     latest,
@@ -181,6 +218,7 @@ impl UpdateManager {
                 started_at: applying_started_at,
                 timeout_at: None,
             };
+            self.finish_schedule(&latest);
             latest
         };
 

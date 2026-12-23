@@ -1,7 +1,9 @@
 import { screen, waitFor } from '@testing-library/react'
+import { useQuery } from '@tanstack/react-query'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import { ApiError, systemApi } from '@/lib/api'
+import { ApiError, systemApi, type SystemInfo } from '@/lib/api'
+import { queryKeys } from '@/lib/queryKeys'
 import { renderWithProviders } from '@/test/render'
 import { UpdateChannelSettings } from './UpdateChannelSettings'
 
@@ -29,6 +31,32 @@ describe('UpdateChannelSettings', () => {
     await waitFor(() => expect(set).toHaveBeenCalledExactlyOnceWith('release_candidates'))
     await waitFor(() => expect(save).toBeDisabled())
     expect(screen.getByRole('radio', { name: candidates })).toBeChecked()
+  })
+
+  it('replaces the previous candidate even if the refresh after saving fails', async () => {
+    vi.spyOn(systemApi, 'getUpdateChannel').mockResolvedValue({ channel: 'release_candidates' })
+    vi.spyOn(systemApi, 'setUpdateChannel').mockResolvedValue({
+      channel: 'stable', update: { state: 'up_to_date', checked_at: null },
+    })
+    const system: SystemInfo = {
+      version: '6.8.0', pid: 1, in_flight: 0,
+      update: { state: 'failed', latest: '6.9.0-rc.1', message: 'old', failed_at: '2026-12-24T00:00:00Z' },
+    }
+    const getSystem = vi.spyOn(systemApi, 'getSystem').mockResolvedValueOnce(system)
+      .mockRejectedValue(new Error('offline'))
+    function State() {
+      const { data } = useQuery({ queryKey: queryKeys.systemInfo(), queryFn: systemApi.getSystem })
+      return <p>state: {data?.update.state}</p>
+    }
+    const user = userEvent.setup()
+    renderWithProviders(<><State /><UpdateChannelSettings /></>)
+    expect(await screen.findByText('state: failed')).toBeInTheDocument()
+
+    await user.click(await screen.findByRole('radio', { name: stable }))
+    await user.click(screen.getByRole('button', { name: 'Save update channel' }))
+    expect(await screen.findByText('state: up_to_date')).toBeInTheDocument()
+    await waitFor(() => expect(getSystem).toHaveBeenCalledTimes(2))
+    expect(screen.getByText('state: up_to_date')).toBeInTheDocument()
   })
 
   it('keeps the choice and shows why the server refused it', async () => {

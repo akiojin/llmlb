@@ -20,6 +20,7 @@ struct Lb {
     app: Router,
     pool: SqlitePool,
     github: MockServer,
+    manager: llmlb::update::UpdateManager,
     _data: tempfile::TempDir,
 }
 
@@ -43,12 +44,55 @@ impl Lb {
                 Some(github.uri()),
             )
             .unwrap();
+        let manager = state.lifecycle.update_manager.clone();
         Self {
             app: llmlb::api::create_app(state),
             pool,
             github,
+            manager,
             _data: data,
         }
+    }
+
+    /// GitHub の一覧を、この版だけにする。配布物の取得は失敗する
+    async fn publish(&self, version: &str) {
+        let assets: Vec<_> = [
+            "linux-x86_64.tar.gz",
+            "linux-arm64.tar.gz",
+            "macos-x86_64.tar.gz",
+            "macos-arm64.tar.gz",
+            "windows-x86_64.zip",
+        ]
+        .map(|name| {
+            json!({
+                "name": format!("llmlb-{name}"),
+                "browser_download_url": format!("{}/download/{version}/{name}", self.github.uri()),
+            })
+        })
+        .to_vec();
+        self.github.reset().await;
+        Mock::given(method("GET"))
+            .and(path("/repos/akiojin/llmlb/releases"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!([{
+                "tag_name": format!("v{version}"),
+                "html_url": "https://example.com/release",
+                "prerelease": true,
+                "assets": assets,
+            }])))
+            .mount(&self.github)
+            .await;
+    }
+
+    /// 全体管理者で RC 版を候補にし、`99.0.0-rc.1` が見つかった状態にする
+    async fn with_candidate() -> (Self, String) {
+        let lb = Self::new().await;
+        lb.publish("99.0.0-rc.1").await;
+        let (_, admin) = lb.token(UserRole::Admin).await;
+        let change = json!({"channel": "release_candidates"});
+        let (status, body) = lb.call("PUT", URI, &admin, change).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["update"]["latest"], "99.0.0-rc.1", "{body}");
+        (lb, admin)
     }
 
     async fn token(&self, role: UserRole) -> (Uuid, String) {
@@ -154,4 +198,75 @@ async fn everyone_else_is_refused() {
     assert_eq!(status, StatusCode::FORBIDDEN);
     let (_, body) = lb.call("GET", URI, &admin, Value::Null).await;
     assert_eq!(body["channel"], "stable");
+}
+
+/// RC版は、版を示して承認しない限り、どの経路からも適用も予約もできない
+#[tokio::test]
+async fn a_candidate_is_applied_only_if_the_approval_names_it() {
+    let (lb, admin) = Lb::with_candidate().await;
+    let apply = "/api/system/update/apply";
+    let schedule = "/api/system/update/schedule";
+    for (uri, body) in [
+        (apply, json!({})),
+        (apply, json!({"version": "99.0.0-rc.2"})),
+        ("/api/system/update/apply/force", json!({})),
+        (schedule, json!({"mode": "idle"})),
+        (schedule, json!({"mode": "idle", "version": "98.0.0"})),
+    ] {
+        let (status, answer) = lb.call("POST", uri, &admin, body.clone()).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{uri} {body} {answer}");
+        assert!(
+            answer.to_string().contains("99.0.0-rc.1"),
+            "{uri} {body} {answer}"
+        );
+    }
+    let (_, body) = lb.call("GET", schedule, &admin, Value::Null).await;
+    assert!(body["schedule"].is_null(), "{body}");
+
+    let named = json!({"mode": "idle", "version": "99.0.0-rc.1"});
+    let (status, body) = lb.call("POST", schedule, &admin, named.clone()).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["schedule"]["target_version"], "99.0.0-rc.1");
+    let (status, body) = lb.call("POST", apply, &admin, named).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+}
+
+/// 適用の直前の確認で別の版が見つかったら、前の承認では適用しない
+#[tokio::test]
+async fn a_version_found_after_the_approval_needs_another_one() {
+    let (lb, admin) = Lb::with_candidate().await;
+    lb.manager.start_background_tasks();
+    lb.publish("99.0.0-rc.2").await;
+    let (status, body) = lb
+        .call(
+            "POST",
+            "/api/system/update/apply",
+            &admin,
+            json!({"version": "99.0.0-rc.1"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+
+    let update = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        loop {
+            let (_, body) = lb.call("GET", "/api/system", &admin, Value::Null).await;
+            if body["update"]["state"] == "failed" {
+                break body["update"].clone();
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the apply must stop and say why");
+    assert_eq!(update["latest"], "99.0.0-rc.2");
+    let message = update["message"].as_str().unwrap();
+    assert!(message.contains("99.0.0-rc.2"), "{message}");
+    assert!(message.contains("approve"), "{message}");
+    let requests = lb.github.received_requests().await.unwrap();
+    assert!(
+        !requests
+            .iter()
+            .any(|r| r.url.path().starts_with("/download/99.0.0-rc.2/")),
+        "an unapproved version must not be downloaded for the apply"
+    );
 }

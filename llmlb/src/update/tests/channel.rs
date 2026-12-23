@@ -563,6 +563,80 @@ async fn a_stable_release_beyond_the_list_is_still_a_candidate() {
     assert_eq!(w.latest().await.as_deref(), Some("98.0.0"));
 }
 
+#[tokio::test]
+async fn candidates_are_offered_even_if_no_stable_release_exists() {
+    let w = World::new().await;
+    let candidates: Vec<_> = (1..=100)
+        .map(|n| w.release_json(&format!("v99.0.0-rc.{n}")))
+        .collect();
+    w.serve(
+        ResponseTemplate::new(404),
+        ok(Value::Array(candidates.clone())),
+    )
+    .await;
+    w.switch(ReleaseCandidates).await.unwrap();
+    w.manager.check_only(true).await.unwrap();
+    assert_eq!(w.latest().await.as_deref(), Some("99.0.0-rc.100"));
+
+    // 正式版の有無が分からないときは、候補なしや古い候補を示さず、失敗とする
+    w.serve(ResponseTemplate::new(500), ok(Value::Array(candidates)))
+        .await;
+    w.switch(Stable).await.unwrap();
+    w.switch(ReleaseCandidates).await.unwrap();
+    assert!(w.manager.check_only(true).await.is_err());
+}
+
+#[tokio::test]
+async fn an_unreadable_stored_version_is_checked_again() {
+    let w = World::new().await;
+    w.serve_both().await;
+    fs::write(
+        &w.manager.inner.cache_path,
+        json!({"last_checked_at": Utc::now(), "latest_version": "not-semver"}).to_string(),
+    )
+    .unwrap();
+    w.manager.check_only(false).await.unwrap();
+    assert_eq!(w.latest().await.as_deref(), Some("98.0.0"));
+}
+
+/// 切戻した旧版は `update-check.json` だけを読み、RC版の確認も尋ねない
+#[tokio::test]
+async fn a_candidate_is_not_left_where_an_older_program_reads_it() {
+    let mut w = World::new().await;
+    w.serve_both().await;
+    w.switch(ReleaseCandidates).await.unwrap();
+    w.manager.check_only(true).await.unwrap();
+    assert!(!w.cache().contains("rc.1"), "{}", w.cache());
+
+    // この版は、再起動後も取り直さずに使う
+    w.serve(ResponseTemplate::new(500), ResponseTemplate::new(500))
+        .await;
+    w.restart().await;
+    w.manager.check_only(false).await.unwrap();
+    assert_eq!(w.latest().await.as_deref(), Some("99.0.0-rc.1"));
+}
+
+#[tokio::test]
+async fn the_channel_stays_if_the_previous_result_cannot_be_removed() {
+    let w = World::new().await;
+    // フォルダーは、ファイルとして削除できない
+    fs::create_dir_all(&w.manager.inner.cache_path).unwrap();
+    assert!(w.switch(ReleaseCandidates).await.is_err());
+    assert_eq!(w.manager.channel(), Stable);
+    assert_eq!(w.stored().await, None);
+}
+
+#[tokio::test]
+async fn an_old_failure_does_not_reopen_the_gate() {
+    let w = World::new().await;
+    let before = w.manager.selection();
+    w.switch(ReleaseCandidates).await.unwrap();
+    w.manager.inner.gate.start_rejecting();
+    let error = anyhow::anyhow!("old");
+    w.manager.record_apply_failure(before, &error).await;
+    assert!(w.manager.inner.gate.is_rejecting());
+}
+
 /// 切替の前に始めた処理は、控えた時点の値を渡す。元のチャンネルへ戻した後も一致しない
 #[tokio::test]
 async fn nothing_started_before_the_switch_touches_the_new_candidate() {

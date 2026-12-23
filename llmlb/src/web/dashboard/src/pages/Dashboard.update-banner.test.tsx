@@ -72,6 +72,10 @@ function available(payload: Extract<UpdateState, { state: 'available' }>['payloa
   }
 }
 
+function candidate(latest: string): UpdateState {
+  return { ...available({ payload: 'ready', kind: 'portable' }), latest } as UpdateState
+}
+
 const draining: UpdateState = {
   state: 'draining',
   latest: '6.3.0',
@@ -255,8 +259,7 @@ describe('Dashboard update banner', () => {
     })
 
     it('names a release candidate wherever its version is shown', async () => {
-      const update = { ...available({ payload: 'ready', kind: 'portable' }), latest: '6.3.0-rc.2' } as UpdateState
-      const { user } = await renderDashboard({ update })
+      const { user } = await renderDashboard({ update: candidate('6.3.0-rc.2') })
       expect(await screen.findByText('Update available: v6.3.0-rc.2')).toBeInTheDocument()
       expect(screen.getByText('Release candidate')).toBeInTheDocument()
 
@@ -476,14 +479,13 @@ describe('Dashboard update banner', () => {
 
       await user.click(await screen.findByRole('button', { name: 'Restart to update' }))
 
-      expect(applyUpdate).toHaveBeenCalledOnce()
+      expect(applyUpdate).toHaveBeenCalledExactlyOnceWith('6.3.0')
       expect(await screen.findByText(toast)).toBeInTheDocument()
     })
 
     it('installs a release candidate only after confirmation', async () => {
       const applyUpdate = vi.spyOn(systemApi, 'applyUpdate').mockResolvedValue({ queued: false, mode: 'normal' })
-      const update = { ...available({ payload: 'ready', kind: 'portable' }), latest: '6.3.0-rc.2' } as UpdateState
-      const { user } = await renderDashboard({ update })
+      const { user } = await renderDashboard({ update: candidate('6.3.0-rc.2') })
 
       await user.click(await screen.findByRole('button', { name: 'Restart to update' }))
       const dialog = await screen.findByRole('alertdialog', { name: 'Install release candidate v6.3.0-rc.2?' })
@@ -494,8 +496,53 @@ describe('Dashboard update banner', () => {
 
       await user.click(button('Restart to update'))
       await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Restart to update' }))
-      await waitFor(() => expect(applyUpdate).toHaveBeenCalledOnce())
+      await waitFor(() => expect(applyUpdate).toHaveBeenCalledExactlyOnceWith('6.3.0-rc.2'))
       await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    })
+
+    it.each([
+      { trigger: 'Restart to update', confirm: 'Restart to update', method: 'applyUpdate' as const },
+      { trigger: 'Force update now', confirm: 'Force update', method: 'applyForceUpdate' as const },
+    ])('$trigger approves the version that was shown, not one found meanwhile', async ({ trigger, confirm, method }) => {
+      const send = vi.spyOn(systemApi, method).mockRejectedValue(new Error('v6.3.0-rc.3 is now available'))
+      const { user, getSystem } = await renderDashboard({ update: candidate('6.3.0-rc.2') })
+      await user.click(await screen.findByRole('button', { name: trigger }))
+      const dialog = await screen.findByRole('alertdialog')
+      expect(dialog).toHaveTextContent('v6.3.0-rc.2')
+
+      getSystem.mockResolvedValue(systemInfo(candidate('6.3.0-rc.3')))
+      act(() => { FakeWebSocket.latest().receive(JSON.stringify({ changed: 'system' })) })
+      expect(await screen.findByText('Update available: v6.3.0-rc.3')).toBeInTheDocument()
+      expect(dialog).toHaveTextContent('v6.3.0-rc.2')
+      await user.click(within(dialog).getByRole('button', { name: confirm }))
+      expect(send).toHaveBeenCalledExactlyOnceWith('6.3.0-rc.2')
+      expect(await screen.findByText('v6.3.0-rc.3 is now available')).toBeInTheDocument()
+    })
+
+    it('schedules a release candidate only after confirmation', async () => {
+      const createSchedule = vi.spyOn(systemApi, 'createSchedule').mockResolvedValue({
+        schedule: { mode: 'idle', scheduled_by: 'admin', target_version: '6.3.0-rc.2', created_at: '2026-10-01T00:00:00Z' },
+      })
+      const { user } = await renderDashboard({ update: candidate('6.3.0-rc.2') })
+      await user.click(await screen.findByRole('button', { name: 'Settings' }))
+      const settings = await screen.findByRole('dialog', { name: 'Settings' })
+      await user.click(within(settings).getByRole('tab', { name: 'Schedule' }))
+      await user.click(within(settings).getByRole('radio', { name: 'When idle (in_flight = 0)' }))
+      await user.click(within(settings).getByRole('button', { name: 'Schedule' }))
+
+      const title = 'Schedule release candidate v6.3.0-rc.2?'
+      const dialog = await screen.findByRole('alertdialog', { name: title })
+      expect(dialog).toHaveTextContent('Rollback restores the program only, not the database.')
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+      expect(createSchedule).not.toHaveBeenCalled()
+
+      await user.click(await screen.findByRole('button', { name: 'Schedule' }))
+      await user.click(within(await screen.findByRole('alertdialog', { name: title })).getByRole('button', { name: 'Schedule' }))
+      expect(createSchedule)
+        .toHaveBeenCalledExactlyOnceWith({ mode: 'idle', scheduled_at: undefined, version: '6.3.0-rc.2' })
+      expect(await screen.findByText('Schedule created')).toBeInTheDocument()
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     })
 
     it('says before a rollback that the database is not restored', async () => {
@@ -529,7 +576,7 @@ describe('Dashboard update banner', () => {
 
       await user.click(within(dialog).getByRole('button', { name: 'Force update' }))
 
-      expect(applyForceUpdate).toHaveBeenCalledOnce()
+      expect(applyForceUpdate).toHaveBeenCalledExactlyOnceWith('6.3.0')
       expect(await screen.findByText('Force update started')).toBeInTheDocument()
       expect(screen.getByText('2 in-flight request(s) were terminated.')).toBeInTheDocument()
       await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
@@ -610,7 +657,7 @@ describe('Dashboard update banner', () => {
       await user.click(within(dialog).getByRole('radio', { name: 'When idle (in_flight = 0)' }))
       await user.click(within(dialog).getByRole('button', { name: 'Schedule' }))
 
-      expect(createSchedule).toHaveBeenCalledExactlyOnceWith({ mode: 'idle', scheduled_at: undefined })
+      expect(createSchedule).toHaveBeenCalledExactlyOnceWith({ mode: 'idle', scheduled_at: undefined, version: '6.3.0' })
       expect(await screen.findByText('Schedule created')).toBeInTheDocument()
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     })

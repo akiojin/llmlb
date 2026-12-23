@@ -288,8 +288,14 @@ async fn test_dashboard_lb_logs_requires_admin_role() {
         (UserRole::Admin, StatusCode::OK),
     ] {
         let state = test_state().await;
-        let token = crate::auth::jwt::create_jwt("user", role, &state.auth.jwt_secret, false, 0)
-            .expect("create jwt");
+        let token = crate::auth::jwt::create_jwt(
+            &account(&state, role).await,
+            role,
+            &state.auth.jwt_secret,
+            false,
+            0,
+        )
+        .expect("create jwt");
         let response = create_app(state)
             .call(
                 Request::builder()

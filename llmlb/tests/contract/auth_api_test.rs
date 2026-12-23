@@ -703,7 +703,7 @@ async fn test_change_password_requires_current_password_field() {
 // POST /api/auth/forgot-password（SPEC #580 AS-014）
 // ---------------------------------------------------------------------------
 
-/// 申請は受け付けたことだけを記録する。新しいパスワードは管理者が設定する
+/// 申請は受け付けたことだけを記録する。メールの設定がなければリンクは発行しない
 #[tokio::test]
 #[serial]
 async fn test_forgot_password_records_only_the_request() {
@@ -724,7 +724,7 @@ async fn test_forgot_password_records_only_the_request() {
     assert_eq!(
         body,
         json!({
-            "message": "If an account exists for this email, the password reset request has been recorded. Ask an administrator to set a new password."
+            "message": "If an account exists for this email, the password reset request has been recorded. Check your email, or ask an administrator to set a new password."
         })
     );
 

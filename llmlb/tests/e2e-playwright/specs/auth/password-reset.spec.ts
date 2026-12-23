@@ -4,8 +4,8 @@ import { LoginPage } from '../../pages/auth.page';
 /**
  * Forgot / Reset Password screens (SPEC #580 US-008, Issue #695)
  *
- * A reset request is only recorded; an administrator sets the new password. The server never
- * returns reset tokens to the browser, so flows that need a *valid* token stub the reset API. Contract tests cover the
+ * The link is mailed, or an administrator sets the new password. The server never returns
+ * reset tokens to the browser, so flows that need a *valid* token stub the reset API. Contract tests cover the
  * token lifecycle itself (issue / expiry / single use).
  */
 
@@ -86,13 +86,12 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
       await expect(page.getByText('Reset requested', { exact: true })).toBeVisible({ timeout: 15000 });
       await expect(
-        page.getByText('Ask your administrator to set a new password for you.', {
+        page.getByText('If nothing arrives, ask your administrator to set a new password for you.', {
           exact: false,
         })
       ).toBeVisible();
       expect(forgotRequests).toBe(1);
 
-      await expect(page.getByRole('link', { name: 'I have a reset link' })).toHaveCount(0);
       await page.getByRole('link', { name: 'Back to sign in' }).click();
       await page.waitForURL(/\/dashboard\/login\.html/, { timeout: 10000 });
     });

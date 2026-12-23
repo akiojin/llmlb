@@ -54,11 +54,17 @@ impl MailTransport for SmtpMailTransport {
             .timeout(Some(SMTP_TIMEOUT))
             .build();
 
-        mailer
-            .send(email)
-            .await
-            .map(|_| ())
-            .map_err(|error| MailError::Delivery(error.to_string()))
+        mailer.send(email).await.map(|_| ()).map_err(|error| {
+            let code = error.status().map(u16::from);
+            if code.is_some() || error.is_response() {
+                MailError::Server {
+                    code,
+                    message: error.to_string(),
+                }
+            } else {
+                MailError::Delivery(error.to_string())
+            }
+        })
     }
 }
 

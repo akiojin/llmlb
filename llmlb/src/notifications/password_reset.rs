@@ -81,14 +81,22 @@ pub async fn send_password_reset(
     let sent = transport
         .send(&render(loaded.settings.language, address, &link))
         .await;
-    // SMTP サーバーの応答が本文を引用しても、リンクを記録に残さない
+    // メールサーバーの応答文は本文（リンク）を引用している場合があるため、応答コードだけを残す
     let last_error = match &sent {
         Ok(()) => String::new(),
-        Err(error) => format!(
-            "{} {}",
-            now.with_timezone(&Local).format("%Y-%m-%d %H:%M"),
-            error.to_string().replace(&token, "[redacted]")
-        ),
+        Err(error) => {
+            let reason = match error {
+                MailError::Server {
+                    code: Some(code), ..
+                } => format!("mail server answered {code}"),
+                MailError::Server { code: None, .. } => {
+                    "mail server gave an unreadable answer".to_string()
+                }
+                other => other.to_string(),
+            };
+            let at = now.with_timezone(&Local).format("%Y-%m-%d %H:%M");
+            format!("{at} {reason}")
+        }
     };
     storage
         .set_setting(KEY_PASSWORD_RESET_LAST_ERROR, &last_error)

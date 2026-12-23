@@ -81,8 +81,6 @@ fixed-wait|llmlb/src/balancer/manager.rs|359200672-55|1
 # (a) #754/#763・#748/#753: 既存の待機/状態poll/モック遅延候補。FR-005に従い挙動・assertを維持、内容変更と追加は再検査。
 fixed-wait|llmlb/src/balancer/manager/tests/request_lifecycle.rs|3845652040-39|1
 # (a) #754/#763・#748/#753: 既存の待機/状態poll/モック遅延候補。FR-005に従い挙動・assertを維持、内容変更と追加は再検査。
-fixed-wait|llmlb/src/db/api_keys.rs|46142634-63|1
-# (a) #754/#763・#748/#753: 既存の待機/状態poll/モック遅延候補。FR-005に従い挙動・assertを維持、内容変更と追加は再検査。
 fixed-wait|llmlb/src/db/endpoints/tests.rs|46142634-63|1
 # (a) #754/#763・#748/#753: 既存の待機/状態poll/モック遅延候補。FR-005に従い挙動・assertを維持、内容変更と追加は再検査。
 fixed-wait|llmlb/src/events/bus.rs|2601439474-52|1
@@ -680,6 +678,8 @@ fixed-wait|llmlb/tests/contract/auth_api_test.rs|182137248-63|1
 
 # (a) #977: 全エンドポイント実行中に選択がキュー待機することを検証する負の観測窓。リースを保持している限り選択は完了し得ず、完了はリース解放で駆動する。固定待機だけで完了を推定しない。
 fixed-wait|llmlb/src/api/proxy.rs|3090434862-64|1
+# (a) #1031: 応答後に完了する記録（最終利用時刻・使用履歴）の状態poll。上限200回で最後の状態を返し、判定は呼び出し側のassertが行う。
+fixed-wait|llmlb/tests/support/api_keys.rs|182137248-63|1
 # (a) #977: 待機者がアイドル待ちを継続することの負の観測窓。リース保持中は待機が終わり得ず、完了はリース解放で駆動し、WaitResult と待機者数で assert する。
 fixed-wait|llmlb/tests/unit/tps_routing_test.rs|2233052310-64|1
 # (c) #977: テスト用 AppState 構築ヘルパー内の UpdateManager::new。DB はテスト用プールで隔離され、更新処理自体は実行しない。保守的検出として現状固定する。

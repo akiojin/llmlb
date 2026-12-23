@@ -1,6 +1,6 @@
 //! Issue #1031, work order unit 6: issue, attribution, listing and expiry.
 
-use crate::support::api_keys::{unattributed, World, KEYS};
+use crate::support::api_keys::{eventually, unattributed, World, KEYS};
 use chrono::{DateTime, Duration, Utc};
 use llmlb::common::auth::ApiKeyPermission;
 use serde_json::{json, Value};
@@ -46,20 +46,19 @@ async fn issue_and_list_agree_on_attribution() {
         assert!(listed["last_used_at"].is_null());
         assert!(w.infers(&key).await);
         // The last use is stored without delaying the request.
-        let mut used = false;
-        for _ in 0..100 {
-            let (_, list) = w.call(&w.root.jwt, "GET", KEYS, Value::Null).await;
-            used = list["api_keys"]
+        let used = |list: &Value| {
+            list["api_keys"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|item| item["id"] == body["id"] && item["last_used_at"].is_string());
-            if used {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        }
-        assert!(used);
+                .any(|item| item["id"] == body["id"] && item["last_used_at"].is_string())
+        };
+        let list = eventually(
+            || async { w.call(&w.root.jwt, "GET", KEYS, Value::Null).await.1 },
+            used,
+        )
+        .await;
+        assert!(used(&list));
     }
 }
 

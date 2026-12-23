@@ -58,6 +58,23 @@ pub async fn unattributed(
     Ok(Unattributed { id, key })
 }
 
+/// Read work that a request leaves running until it is `ready`, or the last state.
+#[allow(dead_code)]
+pub async fn eventually<T, F: std::future::Future<Output = T>>(
+    read: impl Fn() -> F,
+    ready: impl Fn(&T) -> bool,
+) -> T {
+    let mut state = read().await;
+    for _ in 0..200 {
+        if ready(&state) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        state = read().await;
+    }
+    state
+}
+
 /// A valid issue request for a key that `username` uses in the organization "Fixture".
 #[allow(dead_code)]
 pub async fn request_for(pool: &SqlitePool, username: &str, name: &str) -> Value {

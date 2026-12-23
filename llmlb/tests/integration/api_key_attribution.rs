@@ -1,7 +1,7 @@
 //! Issue #1031, work order unit 6: attribution under races, in usage records and
 //! in the unlimited audit record.
 
-use crate::support::api_keys::{World, KEYS};
+use crate::support::api_keys::{eventually, World, KEYS};
 use chrono::{Duration, Utc};
 use llmlb::{
     audit::types::{ActorType, AuditLogEntry, AuditLogFilter},
@@ -53,6 +53,7 @@ async fn usage_stays_with_the_accepted_organization() {
         .into_iter()
         .flat_map(|change| [(change, false), (change, true)])
     {
+        let forwarded = std::sync::Arc::new(tokio::sync::Notify::new());
         let answer = ResponseTemplate::new(200).set_delay(std::time::Duration::from_millis(700));
         let answer = if stream {
             answer.set_body_raw(STREAM, "text/event-stream")
@@ -76,7 +77,13 @@ async fn usage_stays_with_the_accepted_organization() {
             .await;
         Mock::given(method("POST"))
             .and(path("/v1/chat/completions"))
-            .respond_with(answer)
+            .respond_with({
+                let forwarded = forwarded.clone();
+                move |_: &wiremock::Request| {
+                    forwarded.notify_one();
+                    answer.clone()
+                }
+            })
             .mount(&upstream)
             .await;
         let (status, endpoint) = w
@@ -98,14 +105,8 @@ async fn usage_stays_with_the_accepted_organization() {
             json!({"model":"m","stream":stream,"messages":[{"role":"user","content":"hi"}]});
         let accepted = w.call(&a.key, "POST", "/v1/chat/completions", input.clone());
         let meanwhile = async {
-            // Wait until the request has been accepted and forwarded.
-            for _ in 0..100 {
-                let received = upstream.received_requests().await.unwrap();
-                if received.iter().any(|r| r.method.as_str() == "POST") {
-                    break;
-                }
-                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-            }
+            // The request has been accepted and forwarded.
+            forwarded.notified().await;
             let member = |org: &str| format!("/api/organizations/{org}/members/{}", w.y.id);
             let steps = match change {
                 "remove" => vec![("DELETE", member(&w.a), Value::Null, 204)],
@@ -142,20 +143,19 @@ async fn usage_stays_with_the_accepted_organization() {
             );
             expected.push((b.id.clone(), w.b.clone()));
         }
-        let mut rows: Vec<(String, String, String, Option<i64>)> = vec![];
-        for _ in 0..100 {
-            rows = sqlx::query_as(
-                "SELECT api_key_id,organization_id,user_id,total_tokens FROM request_history
-                 WHERE api_key_id IS NOT NULL ORDER BY timestamp",
-            )
-            .fetch_all(&w.pool)
-            .await
-            .unwrap();
-            if rows.len() == expected.len() {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        }
+        let rows: Vec<(String, String, String, Option<i64>)> = eventually(
+            || async {
+                sqlx::query_as(
+                    "SELECT api_key_id,organization_id,user_id,total_tokens FROM request_history
+                     WHERE api_key_id IS NOT NULL ORDER BY timestamp",
+                )
+                .fetch_all(&w.pool)
+                .await
+                .unwrap()
+            },
+            |rows: &Vec<_>| rows.len() == expected.len(),
+        )
+        .await;
         assert_eq!(rows.len(), expected.len(), "{change}");
         for (row, (key, organization)) in rows.iter().zip(&expected) {
             assert_eq!((&row.0, &row.1), (key, organization), "{change}");

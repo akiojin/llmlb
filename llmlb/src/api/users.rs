@@ -305,13 +305,14 @@ pub async fn update_user(
     };
 
     // ユーザーを更新
-    let user = crate::db::users::update_with_email(
+    let user = crate::db::users::update_with_email_by(
         &app_state.db_pool,
         user_id,
         request.username.as_deref(),
         password_hash.as_deref(),
         request.role,
         email.as_ref().map(|email| email.as_deref()),
+        &claims.sub,
     )
     .await
     .map_err(|e| {

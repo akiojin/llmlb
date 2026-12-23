@@ -148,9 +148,12 @@ via `DELETE /api/users/:id`. A `users.manage` key cannot remove organization mem
 HTTP 409 means the account still exists and access has not been revoked. Recheck for
 new memberships and repeat removal. Verify the successful deletion (204), absence
 from the user list and rejection of the old session before marking removal complete.
-Successful deletion cancels outstanding invitations to the login address in every
-organization in the same transaction. Old invitation codes cannot recreate the
-account. The optional notification address is independent of the login address.
+Changing the login username cancels all outstanding invitations to the previous
+address across organizations. Deletion cancels invitations to the current login
+address. Each operation commits the cancellations and their audit events together
+with the account change. A failed change leaves the invitations intact. Updating
+only the notification address does not cancel invitations. Invitations issued
+after the change are separate and must be managed independently.
 
 ### Organization schema upgrade
 
@@ -163,13 +166,34 @@ Do not remove migration records or bypass version checks.
    the associated audit stores. Record the binary version, migration versions and counts.
    Rehearse startup on an isolated copy without outbound delivery. Keep the original
    untouched. Verify the old binary starts on a separate restored copy.
-2. With migration approval, start the new binary on a separate working copy while
-   intake stays closed. Verify migration completion, accounts, memberships, invitations,
-   request attribution and audit continuity before reopening.
-3. If checks fail **before intake resumes**, stop the new process, isolate its DB and
+2. With migration approval, start the new binary on a separate working copy. Keep
+   general traffic closed. Allow only controlled setup and verification access.
+   The migration creates no memberships for existing users. Even a valid key or
+   session will receive HTTP 403 for inference if its non-admin account has no
+   active membership. A successful health check alone is insufficient.
+3. Identify the existing users who must retain inference access, including owners
+   of keys used by clients. Match each login to its intended organization and role.
+   In **Organizations**, a global administrator creates each required organization
+   with an initial administrator, or selects an existing active organization.
+   Invite each remaining user at their current email-format login address. Resolve
+   any login that cannot receive an invitation before proceeding.
+4. Each existing recipient signs in with their existing account, opens
+   **Organizations** and accepts the invitation. They can do this even when email
+   delivery is disabled. Verify the organization and role in the user's memberships
+   and the administrator's member list. A pending invitation does not grant access.
+5. Before reopening, have each affected user verify Playground inference using their
+   actual session and run a controlled request with each client's existing key on
+   its normal OpenAI or Anthropic route. Use a known working model and non-sensitive
+   input. Confirm successful inference, and confirm an unassigned non-admin account
+   still receives 403. Record results without credentials or invitation codes.
+   Verify accounts, request attribution and audit continuity. Keep intake closed
+   if any required client fails or an intended assignment is missing.
+6. If checks fail **before intake resumes**, stop the new process, isolate its DB and
    restart the old binary with the preserved pre-upgrade DB or a verified restore.
-   Confirm the original versions and counts before reopening.
-4. **After intake resumes**, a snapshot restore loses subsequent changes. Stop intake,
+   Confirm the original versions and counts before reopening. The old DB does not
+   contain setup changes on the working copy. Repeat assignment and verification
+   on the next attempt.
+7. **After intake resumes**, a snapshot restore loses subsequent changes. Stop intake,
    preserve both databases and repair the new version. Reconcile accounts, memberships,
    invitations, usage and audit events without replaying requests. Reopen only the
    repaired new version after reconciliation. Keep the old DB and test copies isolated

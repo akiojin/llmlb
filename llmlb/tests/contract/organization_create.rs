@@ -594,26 +594,28 @@ async fn new_user_can_consume_an_invitation_once() {
     );
 }
 
-#[tokio::test]
-async fn deletion_cancels_outstanding_invitations_atomically() {
+// Return only the code for the first address in East. Never log the code or digest.
+async fn seed_invitations(
+    app: &axum::Router,
+    pool: &sqlx::SqlitePool,
+    owner: &str,
+    owner_id: &str,
+    addresses: &[&str],
+) -> String {
     use sha2::{Digest, Sha256};
-    let (app, pool) = crate::support::lb::create_test_lb().await;
-    let (owner_id, owner) = identity(&pool, "owner", UserRole::Admin).await;
-    let email = "former@example.org";
-    let (user, _) = identity(&pool, email, UserRole::Viewer).await;
     let code = llmlb::auth::generate_random_token(32);
     for name in ["East", "West"] {
         let (_, created) = call(
-            &app,
-            &owner,
+            app,
+            owner,
             "POST",
             PATH,
             json!({"name":name,"administrators":[{"user_id":owner_id}]}),
         )
         .await;
         let org = created["organization"]["id"].as_str().unwrap();
-        for address in [email, "other@example.org"] {
-            let secret = if name == "East" && address == email {
+        for &address in addresses {
+            let secret = if name == "East" && address == addresses[0] {
                 code.clone()
             } else {
                 llmlb::auth::generate_random_token(32)
@@ -625,11 +627,28 @@ async fn deletion_cancels_outstanding_invitations_atomically() {
             .bind(org)
             .bind(address)
             .bind(Sha256::digest(secret.as_bytes()).to_vec())
-            .execute(&pool)
+            .execute(pool)
             .await
             .unwrap();
         }
     }
+    code
+}
+
+#[tokio::test]
+async fn deletion_cancels_outstanding_invitations_atomically() {
+    let (app, pool) = crate::support::lb::create_test_lb().await;
+    let (owner_id, owner) = identity(&pool, "owner", UserRole::Admin).await;
+    let email = "former@example.org";
+    let (user, _) = identity(&pool, email, UserRole::Viewer).await;
+    let code = seed_invitations(
+        &app,
+        &pool,
+        &owner,
+        &owner_id,
+        &[email, "other@example.org"],
+    )
+    .await;
     let path = format!("/api/users/{user}");
     sqlx::query("CREATE TRIGGER fail_cancel BEFORE INSERT ON organization_events WHEN NEW.action='cancel' BEGIN SELECT RAISE(ABORT,'audit failed'); END").execute(&pool).await.unwrap();
     assert_eq!(
@@ -678,6 +697,86 @@ async fn deletion_cancels_outstanding_invitations_atomically() {
         .await
         .unwrap(),
         2
+    );
+    let input =
+        json!({"code":code,"password":format!("Aa1{}",llmlb::auth::generate_random_token(24))});
+    assert_eq!(
+        call(&app, "", "POST", "/api/auth/accept-invitation", input)
+            .await
+            .0,
+        400
+    );
+    assert_eq!(counts(&pool).await.2, 1);
+}
+
+#[tokio::test]
+async fn rename_invalidates_old_invitations_before_account_deletion() {
+    let (app, pool) = crate::support::lb::create_test_lb().await;
+    let (actor, admin) = identity(&pool, "owner", UserRole::Admin).await;
+    let old = "previous@example.org";
+    let new = "current@example.org";
+    let (user, _) = identity(&pool, old, UserRole::Viewer).await;
+    let path = format!("/api/users/{user}");
+    let other = "notifications@example.org";
+    let code = seed_invitations(&app, &pool, &admin, &actor, &[old, new, other]).await;
+    assert_eq!(
+        call(
+            &app,
+            &admin,
+            "PUT",
+            &path,
+            json!({"username":old,"email":other})
+        )
+        .await
+        .0,
+        200
+    );
+    sqlx::query("CREATE TRIGGER refuse_cancel BEFORE INSERT ON organization_events WHEN NEW.action='cancel' BEGIN SELECT RAISE(ABORT,'audit unavailable'); END").execute(&pool).await.unwrap();
+    let change = json!({"username":new});
+    assert_eq!(
+        call(&app, &admin, "PUT", &path, change.clone()).await.0,
+        500
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, String>("SELECT username FROM users WHERE id=?")
+            .bind(&user)
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        old
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM organization_invitations")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        6
+    );
+    sqlx::query("DROP TRIGGER refuse_cancel")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(call(&app, &admin, "PUT", &path, change).await.0, 200);
+    let remaining = sqlx::query_scalar::<_, String>(
+        "SELECT email FROM organization_invitations ORDER BY email",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(remaining, [new, new, other, other]);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM organization_events WHERE action='cancel' AND actor_id=?"
+        )
+        .bind(&actor)
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        2
+    );
+    assert_eq!(
+        call(&app, &admin, "DELETE", &path, Value::Null).await.0,
+        204
     );
     let input =
         json!({"code":code,"password":format!("Aa1{}",llmlb::auth::generate_random_token(24))});

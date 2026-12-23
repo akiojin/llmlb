@@ -681,6 +681,11 @@ pub(crate) async fn require_inference_membership(
         }
         key.created_by.to_string()
     } else if let Some(claims) = request.extensions().get::<Claims>() {
+        // The debug login issues a signed administrator JWT without a database row.
+        #[cfg(debug_assertions)]
+        if claims.role == UserRole::Admin && claims.sub == Uuid::nil().to_string() {
+            return Ok(next.run(request).await);
+        }
         claims.sub.clone()
     } else {
         return Err(StatusCode::UNAUTHORIZED.into_response().into());
@@ -715,6 +720,9 @@ pub(crate) async fn require_inference_membership(
     };
     if request.uri().path() == "/v1/messages" {
         return Err(anthropic_error_response(status, kind, message).into());
+    }
+    if request.uri().path().starts_with("/v1/") {
+        return Err(crate::api::openai_util::openai_error_response(message, status).into());
     }
     Err((status, message).into_response().into())
 }

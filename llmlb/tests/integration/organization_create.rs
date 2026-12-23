@@ -33,7 +33,7 @@ async fn rollback_on_invalid_membership_audit_or_revocation() {
     for (trigger,status) in [
  ("BEFORE INSERT ON organization_events BEGIN SELECT RAISE(ABORT,'audit unavailable'); END",500),
  ("AFTER INSERT ON organization_events BEGIN UPDATE users SET role='viewer' WHERE id=NEW.actor_id; END",403)] {
- sqlx::query(&format!("CREATE TRIGGER inject {trigger}")).execute(&pool).await.unwrap();
+ sqlx::query(sqlx::AssertSqlSafe(format!("CREATE TRIGGER inject {trigger}"))).execute(&pool).await.unwrap();
  assert_eq!(call(&app,&token,"POST",PATH,input.clone()).await.0,status);
  assert_eq!(counts(&pool).await,(0,0,2,0));
  sqlx::query("DROP TRIGGER inject").execute(&pool).await.unwrap();

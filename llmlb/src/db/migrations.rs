@@ -517,7 +517,9 @@ mod tests {
             PROBE_VERSION,
             Cow::Borrowed("timestamp numbering probe"),
             sqlx::migrate::MigrationType::Simple,
-            Cow::Borrowed("CREATE TABLE timestamp_numbering_probe (id INTEGER PRIMARY KEY);"),
+            sqlx::SqlStr::from_static(
+                "CREATE TABLE timestamp_numbering_probe (id INTEGER PRIMARY KEY);",
+            ),
             false,
         ));
         let migrator = Migrator {

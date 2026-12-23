@@ -351,7 +351,10 @@ async fn usage_reports_never_read_audit_records() {
     .unwrap();
     assert_eq!(audit.len(), 6, "{audit:?}");
     for table in &audit {
-        sqlx::query(&format!("DROP TABLE {table}"))
+        assert!(table
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'_'));
+        sqlx::query(sqlx::AssertSqlSafe(format!("DROP TABLE {table}")))
             .execute(&w.pool)
             .await
             .unwrap();

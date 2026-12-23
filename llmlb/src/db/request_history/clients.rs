@@ -393,7 +393,9 @@ impl RequestHistoryStorage {
              FROM request_history
              WHERE {where_clause}"
         );
-        let mut summary_query = sqlx::query_as::<_, ClientSummaryRow>(&summary_sql);
+        // Only fixed column names and placeholders enter the IN clause. IPs are bound.
+        let mut summary_query =
+            sqlx::query_as::<_, ClientSummaryRow>(sqlx::AssertSqlSafe(summary_sql));
         for matched_ip in &matched_ips {
             summary_query = summary_query.bind(matched_ip);
         }
@@ -415,7 +417,8 @@ impl RequestHistoryStorage {
              ORDER BY timestamp DESC
              LIMIT ?"
         );
-        let mut recent_query = sqlx::query_as::<_, ClientRecentRequestRow>(&recent_sql);
+        let mut recent_query =
+            sqlx::query_as::<_, ClientRecentRequestRow>(sqlx::AssertSqlSafe(recent_sql));
         for matched_ip in &matched_ips {
             recent_query = recent_query.bind(matched_ip);
         }
@@ -444,7 +447,7 @@ impl RequestHistoryStorage {
              GROUP BY model
              ORDER BY request_count DESC"
         );
-        let mut model_query = sqlx::query_as::<_, ModelDistRow>(&model_sql);
+        let mut model_query = sqlx::query_as::<_, ModelDistRow>(sqlx::AssertSqlSafe(model_sql));
         for matched_ip in &matched_ips {
             model_query = model_query.bind(matched_ip);
         }
@@ -479,7 +482,8 @@ impl RequestHistoryStorage {
              GROUP BY strftime('%H', timestamp)
              ORDER BY hour ASC"
         );
-        let mut hourly_query = sqlx::query_as::<_, HourlyPatternRow>(&hourly_sql);
+        let mut hourly_query =
+            sqlx::query_as::<_, HourlyPatternRow>(sqlx::AssertSqlSafe(hourly_sql));
         for matched_ip in &matched_ips {
             hourly_query = hourly_query.bind(matched_ip);
         }
@@ -523,7 +527,7 @@ impl RequestHistoryStorage {
              GROUP BY rh.api_key_id
              ORDER BY request_count DESC"
         );
-        let mut query = sqlx::query_as::<_, ClientApiKeyRow>(&sql);
+        let mut query = sqlx::query_as::<_, ClientApiKeyRow>(sqlx::AssertSqlSafe(sql));
         for matched_ip in &matched_ips {
             query = query.bind(matched_ip);
         }

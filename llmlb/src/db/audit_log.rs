@@ -190,7 +190,8 @@ impl AuditLogStorage {
             where_clause
         );
 
-        let mut query = sqlx::query_as::<_, AuditLogRow>(&sql);
+        // Only fixed predicates enter the SQL. Filter and search values are bound.
+        let mut query = sqlx::query_as::<_, AuditLogRow>(sqlx::AssertSqlSafe(sql));
         for val in &bind_values {
             query = query.bind(val.as_str());
         }
@@ -214,7 +215,7 @@ impl AuditLogStorage {
             where_clause
         );
 
-        let mut query = sqlx::query_scalar::<_, i64>(&sql);
+        let mut query = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql));
         for val in &bind_values {
             query = query.bind(val.as_str());
         }
@@ -275,7 +276,7 @@ impl AuditLogStorage {
             extra_where
         );
 
-        let mut query = sqlx::query_as::<_, AuditLogRow>(&sql).bind(&sanitized);
+        let mut query = sqlx::query_as::<_, AuditLogRow>(sqlx::AssertSqlSafe(sql)).bind(&sanitized);
         for val in &bind_values {
             query = query.bind(val.as_str());
         }
@@ -312,7 +313,7 @@ impl AuditLogStorage {
             extra_where
         );
 
-        let mut query = sqlx::query_scalar::<_, i64>(&sql).bind(&sanitized);
+        let mut query = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql)).bind(&sanitized);
         for val in &bind_values {
             query = query.bind(val.as_str());
         }

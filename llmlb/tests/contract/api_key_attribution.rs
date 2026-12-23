@@ -183,11 +183,13 @@ async fn update_keeps_attribution_and_limits() {
     assert_eq!(status, 400, "an expiry in the past is not an update");
     for column in ["created_by", "user_id", "organization_id", "kind"] {
         assert!(
-            sqlx::query(&format!("UPDATE api_keys SET {column}=NULL WHERE id=?"))
-                .bind(&key.id)
-                .execute(&w.pool)
-                .await
-                .is_err(),
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "UPDATE api_keys SET {column}=NULL WHERE id=?"
+            )))
+            .bind(&key.id)
+            .execute(&w.pool)
+            .await
+            .is_err(),
             "{column} is fixed in the database"
         );
     }

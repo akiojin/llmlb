@@ -304,10 +304,12 @@ impl World {
     }
 
     pub async fn inject(&self, trigger: &str) {
-        sqlx::query(&format!("CREATE TRIGGER inject {trigger}"))
-            .execute(&self.pool)
-            .await
-            .unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "CREATE TRIGGER inject {trigger}"
+        )))
+        .execute(&self.pool)
+        .await
+        .unwrap();
     }
 
     pub async fn clear_injection(&self) {
@@ -317,7 +319,7 @@ impl World {
             .unwrap();
     }
 
-    pub async fn count(&self, sql: &str) -> i64 {
+    pub async fn count(&self, sql: &'static str) -> i64 {
         sqlx::query_scalar(sql).fetch_one(&self.pool).await.unwrap()
     }
 }

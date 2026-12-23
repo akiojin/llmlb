@@ -332,11 +332,14 @@ async fn triggered_schedule() -> (UpdateManager, ApplyRequest, tempfile::TempDir
 async fn a_schedule_is_used_up_when_the_update_starts() {
     let (manager, request, _tmp) = triggered_schedule().await;
     let _guard = manager.inner.gate.begin_for_test();
+    let events = crate::events::create_shared_event_bus();
+    let mut changes = events.subscribe();
+    manager.set_event_bus(events);
     let applying = manager.clone();
     let apply = tokio::spawn(async move { applying.apply_flow(&request).await });
     tokio::time::timeout(Duration::from_secs(30), async {
         while !manager.state().await.is_in_progress() {
-            tokio::time::sleep(Duration::from_millis(10)).await;
+            changes.recv().await.unwrap();
         }
     })
     .await

@@ -702,12 +702,12 @@ APIキーの発行・変更・失効は全体管理者だけがJWTで行いま�
 - `/api/auth/login` は無認証で、JWTをHttpOnly Cookieに設定します（Authorizationヘッダーも利用可）。
 - ユーザー名はメールIDです（`POST /api/users` / `PUT /api/users/:id` はそれ以外の形式を 400 で拒否）。
 - `PUT /api/auth/change-password` は `current_password` と `new_password` が必須です（JWT必須）。
-- `POST /api/auth/forgot-password`（無認証）はメールIDに対してリセットトークンを発行し、
-  アカウントの有無に関わらず常に 202 を返します。メール送信機能はないため、リセットリンク
-  （`/dashboard/reset-password.html#token=...`）はサーバーログに出力され、運用者が本人に伝えます。
+- `POST /api/auth/forgot-password`（無認証）はパスワード再設定の申請を記録し、
+  アカウントの有無に関わらず常に 202 を返します。管理者がダッシュボードの Users で
+  対象ユーザーを編集して新しいパスワードを設定し、本人に伝えます。本人はサインイン後に変更してください。
+  パスワードを設定すると、そのユーザーの既存セッションは無効化されます。
 - `POST /api/auth/reset-password`（無認証）はトークンと新パスワードでパスワードを更新します。
-  トークンは30分で失効し、1回限り有効で、再発行すると古いトークンは無効になります。
-  リセット後は既存セッションが無効化されます。
+  トークンは期限付きで、1回限り有効です。
 - Cookie認証で変更系操作を行う場合は、`llmlb_csrf` Cookieの値を `X-CSRF-Token` ヘッダーで送信します。
 - Cookie認証の変更系操作では Origin/Referer が同一オリジンである必要があります。
 - API認証は常に必須です。無認証（匿名）モードはなく、未認証リクエストは 401 を返します。
@@ -809,7 +809,7 @@ GET /v1/models?supported_api=embeddings&owned_by=example&q=embed
 - GET `/api/dashboard/stats/tokens`
 - GET `/api/dashboard/stats/tokens/daily`
 - GET `/api/dashboard/stats/tokens/monthly`
-- GET `/api/dashboard/logs/lb`
+- GET `/api/dashboard/logs/lb`（管理者のみ）
 - GET / PUT `/api/dashboard/notifications`（運用通知の設定・状態・宛先、JWT: admin のみ）
 - GET `/api/metrics/cloud`（JWT: admin / APIキー: `metrics.read`）
 - GET `/api/metrics/cloud/export`（JWT: admin / APIキー: `metrics.read`）

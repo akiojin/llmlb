@@ -647,17 +647,6 @@ async fn reset_token_count(db_pool: &SqlitePool, user_id: uuid::Uuid) -> i64 {
         .unwrap()
 }
 
-/// forgot-password はトークンを応答後に非同期発行するため、件数が期待値になるまで待つ
-async fn wait_for_reset_token_count(db_pool: &SqlitePool, user_id: uuid::Uuid, expected: i64) {
-    for _ in 0..100 {
-        if reset_token_count(db_pool, user_id).await == expected {
-            return;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-    }
-    assert_eq!(reset_token_count(db_pool, user_id).await, expected);
-}
-
 async fn create_email_user(db_pool: &SqlitePool, email: &str, password: &str) -> uuid::Uuid {
     let hash = llmlb::auth::password::hash_password(password).unwrap();
     llmlb::db::users::create(db_pool, email, &hash, UserRole::Viewer, false)
@@ -714,12 +703,13 @@ async fn test_change_password_requires_current_password_field() {
 // POST /api/auth/forgot-password（SPEC #580 AS-014）
 // ---------------------------------------------------------------------------
 
-/// 存在するユーザーのメールIDでリセットトークンが発行される（202）
+/// 申請は受け付けたことだけを記録する。新しいパスワードは管理者が設定する
 #[tokio::test]
 #[serial]
-async fn test_forgot_password_issues_reset_token() {
+async fn test_forgot_password_records_only_the_request() {
     let (app, db_pool) = build_app().await;
     let user_id = create_email_user(&db_pool, "alice@example.com", "Password123").await;
+    let logs = crate::support::logs::capture_logs();
 
     let (status, body) = send_json(
         &app,
@@ -731,29 +721,65 @@ async fn test_forgot_password_issues_reset_token() {
     .await;
 
     assert_eq!(status, StatusCode::ACCEPTED);
-    assert!(body["message"].is_string());
-    assert!(
-        body.get("token").is_none(),
-        "token must never be returned to an unauthenticated caller"
+    assert_eq!(
+        body,
+        json!({
+            "message": "If an account exists for this email, the password reset request has been recorded. Ask an administrator to set a new password."
+        })
     );
-    wait_for_reset_token_count(&db_pool, user_id, 1).await;
 
-    // 平文トークンはDBに保存しない（ハッシュのみ）
-    let stored: String =
-        sqlx::query_scalar("SELECT token_hash FROM password_reset_tokens WHERE user_id = ?")
-            .bind(user_id.to_string())
-            .fetch_one(&db_pool)
-            .await
-            .unwrap();
-    assert_eq!(stored.len(), 64, "SHA-256 hex digest expected");
+    let logs = logs.contents();
+    let records: Vec<_> = logs
+        .lines()
+        .filter(|line| line.contains("Password reset requested"))
+        .collect();
+    assert_eq!(records.len(), 1, "one record per request: {logs}");
+    assert!(records[0].contains(&user_id.to_string()), "{logs}");
+    assert!(records[0].contains("alice@example.com"), "{logs}");
+    assert!(!logs.contains("token"), "{logs}");
+    assert!(!logs.contains("/dashboard/"), "{logs}");
+    assert_eq!(reset_token_count(&db_pool, user_id).await, 0);
 }
 
-/// 存在しないメールIDでも同じ202応答を返し（アカウント列挙防止）、トークンは作られない
+/// 申請の後、管理者がユーザー編集で設定したパスワードでサインインできる
+#[tokio::test]
+#[serial]
+async fn test_admin_sets_new_password_after_reset_request() {
+    let (app, db_pool) = build_app().await;
+    let user_id = create_email_user(&db_pool, "alice@example.com", "Password123").await;
+    let jwt = login_admin(&app).await;
+    let (status, _) = send_json(
+        &app,
+        "POST",
+        "/api/auth/forgot-password",
+        None,
+        json!({ "email": "alice@example.com" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+
+    let (status, _) = send_json(
+        &app,
+        "PUT",
+        &format!("/api/users/{user_id}"),
+        Some(&jwt),
+        json!({ "password": "Resetpass123" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, _) = login(&app, "alice@example.com", "Resetpass123").await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = login(&app, "alice@example.com", "Password123").await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+/// 存在しないメールIDでも同じ202応答を返し（アカウント列挙防止）
 #[tokio::test]
 #[serial]
 async fn test_forgot_password_unknown_email_is_indistinguishable() {
     let (app, db_pool) = build_app().await;
-    let user_id = create_email_user(&db_pool, "alice@example.com", "Password123").await;
+    create_email_user(&db_pool, "alice@example.com", "Password123").await;
 
     let (known_status, known_body) = send_json(
         &app,
@@ -775,12 +801,6 @@ async fn test_forgot_password_unknown_email_is_indistinguishable() {
     assert_eq!(known_status, StatusCode::ACCEPTED);
     assert_eq!(unknown_status, StatusCode::ACCEPTED);
     assert_eq!(known_body, unknown_body);
-    wait_for_reset_token_count(&db_pool, user_id, 1).await;
-    let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM password_reset_tokens")
-        .fetch_one(&db_pool)
-        .await
-        .unwrap();
-    assert_eq!(total, 1);
 }
 
 /// 再発行すると同ユーザーの以前のトークンは失効する

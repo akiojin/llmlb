@@ -37,7 +37,7 @@ export default function ForgotPasswordPage() {
         <CardHeader className="space-y-1">
           <CardTitle className="text-2xl font-semibold">Forgot Password</CardTitle>
           <CardDescription>
-            Enter the email address you sign in with to request a reset link.
+            Enter the email address you sign in with to request a password reset.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -48,14 +48,11 @@ export default function ForgotPasswordPage() {
                 <div className="space-y-1 text-sm">
                   <p className="font-medium">Reset requested</p>
                   <p className="text-muted-foreground">
-                    If an account exists for this email, a password reset link has been issued.
-                    It is valid for 30 minutes. Ask your administrator for the link.
+                    If an account exists for this email, your request has been recorded.
+                    Ask your administrator to set a new password for you.
                   </p>
                 </div>
               </div>
-              <Button variant="outline" className="w-full" asChild>
-                <a href="/dashboard/reset-password.html">I have a reset link</a>
-              </Button>
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
@@ -83,7 +80,7 @@ export default function ForgotPasswordPage() {
                 className="w-full"
                 disabled={isLoading || !email}
               >
-                {isLoading ? <PendingLabel>Requesting...</PendingLabel> : 'Request reset link'}
+                {isLoading ? <PendingLabel>Requesting...</PendingLabel> : 'Request password reset'}
               </Button>
             </form>
           )}

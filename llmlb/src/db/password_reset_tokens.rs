@@ -1,6 +1,6 @@
 //! パスワードリセットトークン（SPEC #580 US-008）
 //!
-//! forgot-password で発行し、reset-password で一度だけ消費する。
+//! reset-password で一度だけ消費する。
 //! DB には平文を保存せず SHA-256 ハッシュのみを保持する。
 
 use crate::common::error::LbError;

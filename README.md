@@ -1034,9 +1034,10 @@ to `.migrated`.
 
 Usernames are email IDs (`POST /api/users` / `PUT /api/users/:id` reject other formats with
 `400`). `forgot-password` records the request and responds identically whether or not the
-account exists. An administrator then sets a new password in Dashboard > Users (edit the user)
-and hands it to the user, who should change it after signing in. Setting a password signs out
-the user's existing sessions.
+account exists. When operational mail and the public URL are set up, a reset link is mailed to the
+sign-in address. Otherwise an administrator sets a new password in Dashboard > Users (edit the
+user) and hands it to the user, who should change it after signing in. Setting a password signs
+out the user's existing sessions. See [docs/authentication.md](docs/authentication.md).
 
 Note: When using the JWT cookie for mutating dashboard requests, include the CSRF token via
 `X-CSRF-Token` header (token is provided in `llmlb_csrf` cookie). Origin/Referer must match the
@@ -1185,6 +1186,8 @@ mail does not prevent registration. The former registration codes removed in 6.4
 | GET | `/api/dashboard/logs/lb` | Load balancer logs | JWT (admin) |
 | GET | `/api/dashboard/notifications` | Operational notification settings, status and recipients | JWT+Admin |
 | PUT | `/api/dashboard/notifications` | Update operational notification settings | JWT+Admin |
+| GET | `/api/dashboard/public-url` | Public URL used in mailed links, and whether reset links can be mailed | JWT+Admin |
+| PUT | `/api/dashboard/public-url` | Update the public URL | JWT+Admin |
 
 #### Log & Metrics Endpoints
 

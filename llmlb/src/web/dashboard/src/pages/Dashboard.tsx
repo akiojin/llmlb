@@ -31,6 +31,7 @@ import {
 } from '@/components/ui/dialog'
 import { Navigation } from '@/components/dashboard/Navigation'
 import { NotificationSettings } from '@/components/notifications/NotificationSettings'
+import { PublicUrlSettings } from '@/components/notifications/PublicUrlSettings'
 import { ApiKeyModal } from '@/components/api-keys/ApiKeyModal'
 import { OrganizationKeys } from '@/components/api-keys/OrganizationKeys'
 import { UserModal } from '@/components/users/UserModal'
@@ -577,6 +578,7 @@ export default function Dashboard() {
                 <Button variant="outline" asChild><a href="/dashboard/change-password.html">Change password</a></Button>
               </section>
               {isAdmin && <NotificationSettings />}
+              {isAdmin && <PublicUrlSettings />}
               {isAdmin && updateBanner}
               {isAdmin && (
                 <section className="rounded-lg border bg-card p-5">

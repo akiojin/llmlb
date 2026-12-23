@@ -216,6 +216,8 @@ multipart をフィールド単位で読み取り、新しいフォームを組�
 | `notifications.language` | `ja` | メール本文の言語（`ja` / `en`） |
 | `notifications.daily_digest_last_sent_date` | （未設定） | 最終送信日。スケジューラが更新する |
 | `notifications.daily_digest_last_error` | （未設定） | 直近の送信失敗（日時と理由）。スケジューラが更新し、成功すると空に戻る |
+| `notifications.password_reset_last_error` | （未設定） | パスワード再設定メールの直近の送信失敗。成功すると空に戻る |
+| `public_url` | （未設定） | メールのリンクに使う公開URL。`GET` / `PUT /api/dashboard/public-url`（admin のみ）で扱う |
 
 `users.email` は通知先であり、ログイン識別子ではない。`POST /api/users` と `PUT /api/users/:id` の
 `email` で設定し（`PUT` の空文字で解除）、ユーザー一覧のレスポンスに含まれる。

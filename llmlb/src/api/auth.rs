@@ -529,8 +529,9 @@ pub async fn change_password(
 
 /// POST /api/auth/forgot-password - パスワード再設定の申請（SPEC #580 US-008）
 ///
-/// 申請を受け付けたことを記録する（認証不要）。新しいパスワードは、管理者がユーザー編集で設定する。
-/// アカウント列挙を防ぐため、ユーザーの有無に関わらず同じ 202 応答を返す。
+/// 申請を受け付けたことを記録する（認証不要）。メールと公開URLの設定がそろっていれば、
+/// 再設定のリンクを本人へ送る（Issue #1047）。それ以外は、管理者がユーザー編集で新しいパスワードを設定する。
+/// アカウント列挙を防ぐため、ユーザーの有無・設定・送信の成否に関わらず、送信を待たずに同じ 202 応答を返す。
 ///
 /// # Returns
 /// * `202 Accepted` - 受付（ユーザーの有無は明かさない）
@@ -547,18 +548,24 @@ pub async fn forgot_password(
         })?;
 
     match user {
-        Some(user) if user.can_sign_in() => tracing::info!(
-            user_id = %user.id,
-            username = %user.username,
-            "Password reset requested"
-        ),
+        Some(user) if user.can_sign_in() => {
+            tracing::info!(
+                user_id = %user.id,
+                username = %user.username,
+                "Password reset requested"
+            );
+            crate::notifications::password_reset::start_password_reset(
+                app_state.db_pool.clone(),
+                user,
+            );
+        }
         _ => tracing::info!("Password reset requested for an unknown account"),
     }
 
     Ok((
         StatusCode::ACCEPTED,
         Json(serde_json::json!({
-            "message": "If an account exists for this email, the password reset request has been recorded. Ask an administrator to set a new password."
+            "message": "If an account exists for this email, the password reset request has been recorded. Check your email, or ask an administrator to set a new password."
         })),
     ))
 }

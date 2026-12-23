@@ -103,6 +103,8 @@ export type {
   NotificationSettingsResponse,
 } from './notifications'
 
+export { publicUrlApi, type PublicUrlResponse } from './public-url'
+
 export { auditLogApi } from './audit-log'
 export type {
   AuditLogEntry,

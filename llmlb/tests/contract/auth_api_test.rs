@@ -647,6 +647,25 @@ async fn reset_token_count(db_pool: &SqlitePool, user_id: uuid::Uuid) -> i64 {
         .unwrap()
 }
 
+async fn issue_reset_token(
+    db_pool: &SqlitePool,
+    user_id: uuid::Uuid,
+    ago: chrono::Duration,
+) -> String {
+    use llmlb::db::password_reset_tokens::{issue, Issued};
+    match issue(
+        db_pool,
+        user_id,
+        "alice@example.com",
+        chrono::Utc::now() - ago,
+    )
+    .await
+    {
+        Ok(Issued::Token(token)) => token,
+        other => panic!("{other:?}"),
+    }
+}
+
 async fn create_email_user(db_pool: &SqlitePool, email: &str, password: &str) -> uuid::Uuid {
     let hash = llmlb::auth::password::hash_password(password).unwrap();
     llmlb::db::users::create(db_pool, email, &hash, UserRole::Viewer, false)
@@ -703,7 +722,7 @@ async fn test_change_password_requires_current_password_field() {
 // POST /api/auth/forgot-password（SPEC #580 AS-014）
 // ---------------------------------------------------------------------------
 
-/// 申請は受け付けたことだけを記録する。新しいパスワードは管理者が設定する
+/// 申請は受け付けたことだけを記録する。メールの設定がなければリンクは発行しない
 #[tokio::test]
 #[serial]
 async fn test_forgot_password_records_only_the_request() {
@@ -724,7 +743,7 @@ async fn test_forgot_password_records_only_the_request() {
     assert_eq!(
         body,
         json!({
-            "message": "If an account exists for this email, the password reset request has been recorded. Ask an administrator to set a new password."
+            "message": "If an account exists for this email, the password reset request has been recorded. Check your email, or ask an administrator to set a new password."
         })
     );
 
@@ -810,14 +829,8 @@ async fn test_forgot_password_reissue_invalidates_previous_token() {
     let (app, db_pool) = build_app().await;
     let user_id = create_email_user(&db_pool, "alice@example.com", "Password123").await;
 
-    let first =
-        llmlb::db::password_reset_tokens::issue(&db_pool, user_id, chrono::Duration::minutes(30))
-            .await
-            .unwrap();
-    let second =
-        llmlb::db::password_reset_tokens::issue(&db_pool, user_id, chrono::Duration::minutes(30))
-            .await
-            .unwrap();
+    let first = issue_reset_token(&db_pool, user_id, chrono::Duration::minutes(6)).await;
+    let second = issue_reset_token(&db_pool, user_id, chrono::Duration::zero()).await;
     assert_ne!(first, second);
 
     let (status, _) = send_json(
@@ -855,10 +868,7 @@ async fn test_forgot_password_reissue_invalidates_previous_token() {
 async fn test_reset_password_with_valid_token() {
     let (app, db_pool) = build_app().await;
     let user_id = create_email_user(&db_pool, "alice@example.com", "Password123").await;
-    let token =
-        llmlb::db::password_reset_tokens::issue(&db_pool, user_id, chrono::Duration::minutes(30))
-            .await
-            .unwrap();
+    let token = issue_reset_token(&db_pool, user_id, chrono::Duration::zero()).await;
 
     let (status, _) = send_json(
         &app,
@@ -900,10 +910,7 @@ async fn test_reset_password_revokes_existing_sessions() {
     assert_eq!(status, StatusCode::OK);
     let old_jwt = body["token"].as_str().unwrap().to_string();
 
-    let token =
-        llmlb::db::password_reset_tokens::issue(&db_pool, user_id, chrono::Duration::minutes(30))
-            .await
-            .unwrap();
+    let token = issue_reset_token(&db_pool, user_id, chrono::Duration::zero()).await;
     let (status, _) = send_json(
         &app,
         "POST",
@@ -934,10 +941,7 @@ async fn test_reset_password_revokes_existing_sessions() {
 async fn test_reset_password_with_expired_token() {
     let (app, db_pool) = build_app().await;
     let user_id = create_email_user(&db_pool, "alice@example.com", "Password123").await;
-    let token =
-        llmlb::db::password_reset_tokens::issue(&db_pool, user_id, chrono::Duration::seconds(-1))
-            .await
-            .unwrap();
+    let token = issue_reset_token(&db_pool, user_id, chrono::Duration::minutes(31)).await;
 
     let (status, _) = send_json(
         &app,
@@ -976,10 +980,7 @@ async fn test_reset_password_with_unknown_token() {
 async fn test_reset_password_weak_password_keeps_token_usable() {
     let (app, db_pool) = build_app().await;
     let user_id = create_email_user(&db_pool, "alice@example.com", "Password123").await;
-    let token =
-        llmlb::db::password_reset_tokens::issue(&db_pool, user_id, chrono::Duration::minutes(30))
-            .await
-            .unwrap();
+    let token = issue_reset_token(&db_pool, user_id, chrono::Duration::zero()).await;
 
     let (status, _) = send_json(
         &app,

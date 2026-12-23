@@ -703,7 +703,8 @@ APIキーの発行・変更・失効は全体管理者だけがJWTで行いま�
 - ユーザー名はメールIDです（`POST /api/users` / `PUT /api/users/:id` はそれ以外の形式を 400 で拒否）。
 - `PUT /api/auth/change-password` は `current_password` と `new_password` が必須です（JWT必須）。
 - `POST /api/auth/forgot-password`（無認証）はパスワード再設定の申請を記録し、
-  アカウントの有無に関わらず常に 202 を返します。管理者がダッシュボードの Users で
+  アカウントの有無に関わらず常に 202 を返します。運用通知のメールと公開URLを設定していれば、
+  ログイン名のメールアドレスへ再設定のリンクを送ります。それ以外は、管理者がダッシュボードの Users で
   対象ユーザーを編集して新しいパスワードを設定し、本人に伝えます。本人はサインイン後に変更してください。
   パスワードを設定すると、そのユーザーの既存セッションは無効化されます。
 - `POST /api/auth/reset-password`（無認証）はトークンと新パスワードでパスワードを更新します。
@@ -811,6 +812,7 @@ GET /v1/models?supported_api=embeddings&owned_by=example&q=embed
 - GET `/api/dashboard/stats/tokens/monthly`
 - GET `/api/dashboard/logs/lb`（管理者のみ）
 - GET / PUT `/api/dashboard/notifications`（運用通知の設定・状態・宛先、JWT: admin のみ）
+- GET / PUT `/api/dashboard/public-url`（メールのリンクに使う公開URLと、再設定メールの状態、JWT: admin のみ）
 - GET `/api/metrics/cloud`（JWT: admin / APIキー: `metrics.read`）
 - GET `/api/metrics/cloud/export`（JWT: admin / APIキー: `metrics.read`）
 - GET `/api/endpoints/:id/logs`（JWT: admin / APIキー: `logs.read`）

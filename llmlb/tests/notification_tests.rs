@@ -26,3 +26,6 @@ mod startup_alert_test;
 
 #[path = "notifications/registration_test.rs"]
 mod registration_test;
+
+#[path = "notifications/password_reset_test.rs"]
+mod password_reset_test;

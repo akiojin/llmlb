@@ -1,4 +1,4 @@
-//! Append-only audit record of changes to API keys and accounts (AUD-001 FR-012).
+//! Append-only audit record of changes to API keys, accounts and settings (AUD-001 FR-012).
 //!
 //! Written in the transaction of the change it describes. There is no reader
 //! here: usage history and reports must never consult this table.
@@ -13,6 +13,7 @@ pub(crate) enum Target<'a> {
         organization_id: Option<&'a str>,
     },
     User(&'a str),
+    Setting(&'a str),
 }
 
 /// Record a change. The values must not contain a credential or its hash.
@@ -30,6 +31,7 @@ pub(crate) async fn record(
             organization_id,
         } => ("api_key", id, organization_id),
         Target::User(id) => ("user", id, None),
+        Target::Setting(key) => ("setting", key, None),
     };
     sqlx::query(
         "INSERT INTO management_events

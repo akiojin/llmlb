@@ -541,6 +541,8 @@ const ROUTE_CONTRACTS: &[RouteContract] = &[
     protected("POST", "/api/dashboard/audit-logs/verify"),
     protected("GET", "/api/dashboard/notifications"),
     protected("PUT", "/api/dashboard/notifications"),
+    protected("GET", "/api/dashboard/public-url"),
+    protected("PUT", "/api/dashboard/public-url"),
     // router/dashboard.rs（ui_routes）
     open("GET", "/dashboard", StatusCode::OK),
     // upgrade ヘッダーの無い要求は、JWT の検査より先に WebSocketUpgrade extractor が拒否する。

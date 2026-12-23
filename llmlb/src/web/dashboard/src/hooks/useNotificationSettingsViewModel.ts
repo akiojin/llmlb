@@ -60,6 +60,8 @@ export function useNotificationSettingsViewModel({
       // A refresh that started before the save would bring the old settings back.
       await queryClient.cancelQueries({ queryKey: QUERY_KEY })
       queryClient.setQueryData(QUERY_KEY, saved)
+      // Whether reset links can be mailed depends on these settings.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.publicUrl() })
       setDraft({})
       // The status panel can be scrolled out of view next to Save, so repeat
       // the reason when the saved settings still cannot send.

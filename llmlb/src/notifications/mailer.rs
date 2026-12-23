@@ -31,6 +31,16 @@ pub enum MailError {
     /// メッセージを組み立てられない
     #[error("failed to build mail message: {0}")]
     Message(String),
+    /// メールサーバーが拒否したか、解釈できない応答を返した
+    ///
+    /// `message` はサーバーの応答文で、送った本文を引用している場合がある。
+    #[error("mail delivery failed: {message}")]
+    Server {
+        /// SMTP の応答コード（読み取れた場合）
+        code: Option<u16>,
+        /// サーバーの応答文を含む説明
+        message: String,
+    },
     /// 配送に失敗した
     #[error("mail delivery failed: {0}")]
     Delivery(String),

@@ -341,7 +341,8 @@ impl AuditLogStorage {
             placeholders.join(", ")
         );
 
-        let mut query = sqlx::query(&sql).bind(batch_id);
+        // Only placeholders are interpolated. Entry IDs are bound.
+        let mut query = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(batch_id);
         for id in entry_ids {
             query = query.bind(id);
         }
@@ -400,7 +401,7 @@ impl AuditLogStorage {
                 placeholders.join(", ")
             );
 
-            let mut query = sqlx::query(&sql).bind(batch_id);
+            let mut query = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(batch_id);
             for id in entry_ids {
                 query = query.bind(id);
             }

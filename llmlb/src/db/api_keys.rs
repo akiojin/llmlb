@@ -78,6 +78,7 @@ pub(crate) struct KeySnapshot {
     member: bool,
 }
 
+// Snapshot queries append only fixed predicates and bind all values.
 const SNAPSHOT: &str = "SELECT k.id,k.name,k.key_prefix,k.kind,k.created_by,k.user_id,
  k.organization_id,k.created_at,k.expires_at,k.revoked_at,k.last_used_at,k.permissions,
  i.username AS issuer_name,
@@ -178,11 +179,13 @@ pub(crate) async fn find_by_plaintext(
     pool: &SqlitePool,
     key: &str,
 ) -> Result<Option<KeySnapshot>, LbError> {
-    sqlx::query_as(&format!("{SNAPSHOT} WHERE k.key_hash=?"))
-        .bind(hash(key))
-        .fetch_optional(pool)
-        .await
-        .map_err(read_error)
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{SNAPSHOT} WHERE k.key_hash=?"
+    )))
+    .bind(hash(key))
+    .fetch_optional(pool)
+    .await
+    .map_err(read_error)
 }
 
 /// Find a key by its ID.
@@ -190,7 +193,7 @@ pub(crate) async fn find(
     db: impl SqliteExecutor<'_>,
     id: &str,
 ) -> Result<Option<KeySnapshot>, LbError> {
-    sqlx::query_as(&format!("{SNAPSHOT} WHERE k.id=?"))
+    sqlx::query_as(sqlx::AssertSqlSafe(format!("{SNAPSHOT} WHERE k.id=?")))
         .bind(id)
         .fetch_optional(db)
         .await
@@ -202,9 +205,9 @@ pub(crate) async fn list(
     db: impl SqliteExecutor<'_>,
     organization: Option<&str>,
 ) -> Result<Vec<KeySnapshot>, LbError> {
-    sqlx::query_as(&format!(
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{SNAPSHOT} WHERE ?1 IS NULL OR k.organization_id=?1 ORDER BY k.created_at DESC,k.id"
-    ))
+    )))
     .bind(organization)
     .fetch_all(db)
     .await
@@ -336,6 +339,7 @@ pub(crate) async fn revoke(
     action: &str,
     scope: Scope<'_>,
 ) -> Result<usize, LbError> {
+    // Scope selects a fixed predicate. IDs are always bound.
     let (condition, first, second) = match scope {
         Scope::Key(id) => ("k.id=?1 AND ?2 IS NULL", id, None),
         Scope::Membership { organization, user } => (
@@ -350,9 +354,9 @@ pub(crate) async fn revoke(
             None,
         ),
     };
-    let keys: Vec<KeySnapshot> = sqlx::query_as(&format!(
+    let keys: Vec<KeySnapshot> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{SNAPSHOT} WHERE k.revoked_at IS NULL AND {condition} ORDER BY k.id"
-    ))
+    )))
     .bind(first)
     .bind(second)
     .fetch_all(&mut *db)

@@ -302,10 +302,12 @@ async fn inference_needs_every_condition() {
         let w = World::new().await;
         let key = w.issue("personal", &w.a).await;
         assert!(w.infers(&key.key).await);
-        sqlx::query(&format!("ALTER TABLE {table} RENAME TO unreadable"))
-            .execute(&w.pool)
-            .await
-            .unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "ALTER TABLE {table} RENAME TO unreadable"
+        )))
+        .execute(&w.pool)
+        .await
+        .unwrap();
         // Rename the views of the table held by triggers and constraints too.
         let (status, body) = w.inference(&key.key).await;
         assert_eq!(status, 503, "{table}");
@@ -368,7 +370,8 @@ async fn archive_revokes_every_key_atomically() {
         +(SELECT count(*) FROM management_events)+(SELECT count(*) FROM organization_events)";
     let before = w.count(snapshot).await;
     let archive = format!("/api/organizations/{}/archive", w.a);
-    let shared = &k.a[1].id;
+    // SQLite trigger definitions cannot bind parameters. Interpolate only a typed UUID.
+    let shared = uuid::Uuid::parse_str(&k.a[1].id).unwrap();
     for trigger in [
         format!("BEFORE UPDATE OF revoked_at ON api_keys WHEN NEW.id='{shared}' BEGIN SELECT RAISE(ABORT,'interrupted'); END"),
         "BEFORE INSERT ON management_events BEGIN SELECT RAISE(ABORT,'audit unavailable'); END".into(),
@@ -391,19 +394,24 @@ async fn archive_revokes_every_key_atomically() {
     root(&w, "POST", &archive, json!({"name":"East"})).await;
     assert_eq!(verdict(&w, &k.a).await, NONE);
     assert_eq!(verdict(&w, &k.b).await, ALL);
-    let revoked = format!(
-        "SELECT count(*) FROM management_events WHERE action='revoke' AND organization_id='{}'",
-        w.a
-    );
-    assert_eq!(w.count(&revoked).await, 2);
+    let revoked: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM management_events WHERE action='revoke' AND organization_id=?",
+    )
+    .bind(&w.a)
+    .fetch_one(&w.pool)
+    .await
+    .unwrap();
+    assert_eq!(revoked, 2);
     let restore = format!("/api/organizations/{}/restore", w.a);
     root(&w, "POST", &restore, json!({"user_id":w.owner.id})).await;
     assert_eq!(verdict(&w, &k.a).await, NONE);
-    let left = format!(
-        "SELECT count(*) FROM organization_memberships WHERE organization_id='{}'",
-        w.a
-    );
-    assert_eq!(w.count(&left).await, 1);
+    let left: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM organization_memberships WHERE organization_id=?")
+            .bind(&w.a)
+            .fetch_one(&w.pool)
+            .await
+            .unwrap();
+    assert_eq!(left, 1);
     assert_eq!(
         w.count("SELECT count(*) FROM organization_invitations")
             .await,

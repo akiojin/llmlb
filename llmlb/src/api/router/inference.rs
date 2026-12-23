@@ -30,6 +30,10 @@ pub(super) fn routes(state: &AppState) -> Router<AppState> {
         .layer(DefaultBodyLimit::max(OPENAI_BODY_LIMIT_BYTES));
     let inference_routes = inference_routes
         .layer(middleware::from_fn_with_state(
+            state.db_pool.clone(),
+            crate::auth::middleware::require_inference_membership,
+        ))
+        .layer(middleware::from_fn_with_state(
             ApiKeyPermission::OpenaiInference,
             crate::auth::middleware::require_api_key_permission_middleware,
         ))
@@ -45,6 +49,10 @@ pub(super) fn routes(state: &AppState) -> Router<AppState> {
 
     let anthropic_inference_routes = Router::new()
         .route("/v1/messages", post(anthropic::messages))
+        .layer(middleware::from_fn_with_state(
+            state.db_pool.clone(),
+            crate::auth::middleware::require_inference_membership,
+        ))
         .layer(DefaultBodyLimit::max(OPENAI_BODY_LIMIT_BYTES))
         .layer(middleware::from_fn_with_state(
             ApiKeyPermission::OpenaiInference,

@@ -30,7 +30,11 @@ pub async fn call(
         .method(method)
         .uri(path)
         .header(header::CONTENT_TYPE, "application/json");
-    if !token.is_empty() {
+    if path == "/v1/messages" {
+        req = req
+            .header("anthropic-version", "2023-06-01")
+            .header("x-api-key", token);
+    } else if !token.is_empty() {
         req = req.header(header::AUTHORIZATION, format!("Bearer {token}"));
     }
     let response = app

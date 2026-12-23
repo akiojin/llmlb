@@ -130,6 +130,10 @@ pub(super) fn api_routes(state: &AppState) -> Router<AppState> {
             "/dashboard/playground/images/generations",
             post(openai::dashboard_playground_image_generations),
         )
+        .layer(middleware::from_fn_with_state(
+            state.db_pool.clone(),
+            crate::auth::middleware::require_inference_membership,
+        ))
         .layer(DefaultBodyLimit::max(OPENAI_BODY_LIMIT_BYTES))
         .layer(middleware::from_fn(
             crate::auth::middleware::require_password_changed_middleware,

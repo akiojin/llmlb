@@ -126,6 +126,19 @@ regular viewer with the invited membership and withdraws any pending request for
 same address. Existing users sign in to accept. Instance-wide request history, detail,
 export and client reports require a global administrator, even for organization admins.
 
+### Inference and membership
+
+For ordinary accounts, each Playground request (including direct endpoint chat and
+image generation) and each OpenAI or Anthropic inference request requires at least
+one active organization membership. An invitation alone does not count. The server
+checks current membership even for an existing session or a previously issued key.
+Removing the last active membership blocks the next request. A database lookup
+failure does not grant access. Global administrators do not need a membership.
+
+This check uses the account that created a self-issued key. It does not bind the key
+to a specific organization. If a second active membership remains, the account
+can still use shared inference.
+
 ### Removing a user
 
 The global administrator coordinating removal should pause new invitations to the user,
@@ -135,6 +148,9 @@ via `DELETE /api/users/:id`. A `users.manage` key cannot remove organization mem
 HTTP 409 means the account still exists and access has not been revoked. Recheck for
 new memberships and repeat removal. Verify the successful deletion (204), absence
 from the user list and rejection of the old session before marking removal complete.
+Successful deletion cancels outstanding invitations to the login address in every
+organization in the same transaction. Old invitation codes cannot recreate the
+account. The optional notification address is independent of the login address.
 
 ### Organization schema upgrade
 

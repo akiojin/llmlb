@@ -495,6 +495,16 @@ async fn new_user_can_consume_an_invitation_once() {
         409
     );
     let org_id = org["organization"]["id"].as_str().unwrap();
+    let (status, issued) = call(
+        &app,
+        &viewer,
+        "POST",
+        "/api/me/api-keys",
+        json!({"name":"membership"}),
+    )
+    .await;
+    assert_eq!(status, 201);
+    let key = issued["key"].as_str().unwrap();
     for removed in [false, true] {
         if removed {
             assert_eq!(
@@ -509,6 +519,42 @@ async fn new_user_can_consume_an_invitation_once() {
                 .0,
                 204
             );
+        }
+        if removed {
+            for (credential, path) in [
+                (
+                    viewer.as_str(),
+                    "/api/dashboard/playground/chat/completions",
+                ),
+                (
+                    viewer.as_str(),
+                    "/api/dashboard/playground/images/generations",
+                ),
+                (
+                    viewer.as_str(),
+                    "/api/endpoints/00000000-0000-0000-0000-000000000000/chat/completions",
+                ),
+                (
+                    viewer.as_str(),
+                    "/api/endpoints/00000000-0000-0000-0000-000000000000/images/generations",
+                ),
+                (key, "/v1/chat/completions"),
+                (key, "/v1/completions"),
+                (key, "/v1/embeddings"),
+                (key, "/v1/responses"),
+                (key, "/v1/messages"),
+                (key, "/v1/audio/transcriptions"),
+                (key, "/v1/audio/speech"),
+                (key, "/v1/images/generations"),
+                (key, "/v1/images/edits"),
+                (key, "/v1/images/variations"),
+            ] {
+                let (status, body) = call(&app, credential, "POST", path, json!({})).await;
+                assert_eq!(status, 403, "{path}");
+                if path == "/v1/messages" {
+                    assert_eq!(body["error"]["type"], "permission_error");
+                }
+            }
         }
         for resource in [
             "request-history",
@@ -546,4 +592,100 @@ async fn new_user_can_consume_an_invitation_once() {
         .0,
         204
     );
+}
+
+#[tokio::test]
+async fn deletion_cancels_outstanding_invitations_atomically() {
+    use sha2::{Digest, Sha256};
+    let (app, pool) = crate::support::lb::create_test_lb().await;
+    let (owner_id, owner) = identity(&pool, "owner", UserRole::Admin).await;
+    let email = "former@example.org";
+    let (user, _) = identity(&pool, email, UserRole::Viewer).await;
+    let code = llmlb::auth::generate_random_token(32);
+    for name in ["East", "West"] {
+        let (_, created) = call(
+            &app,
+            &owner,
+            "POST",
+            PATH,
+            json!({"name":name,"administrators":[{"user_id":owner_id}]}),
+        )
+        .await;
+        let org = created["organization"]["id"].as_str().unwrap();
+        for address in [email, "other@example.org"] {
+            let secret = if name == "East" && address == email {
+                code.clone()
+            } else {
+                llmlb::auth::generate_random_token(32)
+            };
+            sqlx::query(
+                "INSERT INTO organization_invitations VALUES(?,?,?,'member',unixepoch()+300,?)",
+            )
+            .bind(uuid::Uuid::new_v4().to_string())
+            .bind(org)
+            .bind(address)
+            .bind(Sha256::digest(secret.as_bytes()).to_vec())
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+    }
+    let path = format!("/api/users/{user}");
+    sqlx::query("CREATE TRIGGER fail_cancel BEFORE INSERT ON organization_events WHEN NEW.action='cancel' BEGIN SELECT RAISE(ABORT,'audit failed'); END").execute(&pool).await.unwrap();
+    assert_eq!(
+        call(&app, &owner, "DELETE", &path, Value::Null).await.0,
+        500
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM organization_invitations")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        4
+    );
+    assert_eq!(counts(&pool).await.2, 2);
+    sqlx::query("DROP TRIGGER fail_cancel")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        call(&app, &owner, "DELETE", &path, Value::Null).await.0,
+        204
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM organization_invitations WHERE email=?")
+            .bind(email)
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM organization_invitations WHERE email='other@example.org'"
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        2
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM organization_events WHERE action='cancel' AND actor_id=?"
+        )
+        .bind(owner_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        2
+    );
+    let input =
+        json!({"code":code,"password":format!("Aa1{}",llmlb::auth::generate_random_token(24))});
+    assert_eq!(
+        call(&app, "", "POST", "/api/auth/accept-invitation", input)
+            .await
+            .0,
+        400
+    );
+    assert_eq!(counts(&pool).await.2, 1);
 }

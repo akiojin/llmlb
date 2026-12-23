@@ -375,7 +375,7 @@ pub async fn delete_user(
     }
 
     // ユーザーを削除
-    crate::db::users::delete(&app_state.db_pool, user_id)
+    crate::db::users::delete_by(&app_state.db_pool, user_id, &claims.sub)
         .await
         .map_err(|e| {
             tracing::error!("Failed to delete user: {}", e);

@@ -666,6 +666,59 @@ pub async fn require_api_key_permission_middleware(
     Ok(next.run(request).await)
 }
 
+/// Recheck the authenticated account on every inference request. Until keys carry
+/// an organization and a separate principal, self-issued keys use their creator.
+pub(crate) async fn require_inference_membership(
+    State(pool): State<sqlx::SqlitePool>,
+    request: Request,
+    next: Next,
+) -> Result<Response, HandlerError> {
+    let account = if let Some(key) = request.extensions().get::<ApiKeyAuthContext>() {
+        // The built-in development key has no database principal.
+        #[cfg(debug_assertions)]
+        if key.id.is_nil() && key.created_by.is_nil() {
+            return Ok(next.run(request).await);
+        }
+        key.created_by.to_string()
+    } else if let Some(claims) = request.extensions().get::<Claims>() {
+        claims.sub.clone()
+    } else {
+        return Err(StatusCode::UNAUTHORIZED.into_response().into());
+    };
+
+    // TEN-002 AC-029: global administrators are not unaffiliated accounts.
+    let allowed = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (
+            SELECT 1 FROM users u WHERE u.id=? AND u.must_change_password=0
+            AND (u.role='admin' OR EXISTS (
+                SELECT 1 FROM organization_memberships m
+                JOIN organizations o ON o.id=m.organization_id
+                WHERE m.user_id=u.id AND o.state='active'
+            ))
+        )",
+    )
+    .bind(account)
+    .fetch_one(&pool)
+    .await;
+    let (status, kind, message) = match allowed {
+        Ok(true) => return Ok(next.run(request).await),
+        Ok(false) => (
+            StatusCode::FORBIDDEN,
+            "permission_error",
+            "Inference requires active membership",
+        ),
+        Err(_) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "api_error",
+            "Inference authorization unavailable",
+        ),
+    };
+    if request.uri().path() == "/v1/messages" {
+        return Err(anthropic_error_response(status, kind, message).into());
+    }
+    Err((status, message).into_response().into())
+}
+
 /// Require an API-key permission for Anthropic-native `/v1/messages` requests.
 pub async fn require_anthropic_api_key_permission_middleware(
     State(required_permission): State<ApiKeyPermission>,

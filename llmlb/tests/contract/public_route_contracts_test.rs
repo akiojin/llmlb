@@ -55,6 +55,7 @@ struct LbWithEndpoint {
     client: Client,
     admin_jwt: String,
     viewer_jwt: String,
+    db_pool: SqlitePool,
     endpoint_id: String,
 }
 
@@ -135,6 +136,7 @@ impl LbWithEndpoint {
             client,
             admin_jwt,
             viewer_jwt,
+            db_pool,
             endpoint_id,
         }
     }
@@ -294,7 +296,70 @@ async fn playground_and_endpoint_proxy_routes_forward_chat_completions() {
         );
     }
 
-    // Chat は viewer も使えるが、Load Test は admin ロール限定。
+    // Use the same credentials across membership changes, with real forwarding to the mock.
+    let viewer = llmlb::db::users::find_by_username(&lb.db_pool, "route-contract-viewer")
+        .await
+        .unwrap()
+        .unwrap();
+    let key = llmlb::db::api_keys::create(
+        &lb.db_pool,
+        "viewer",
+        viewer.id,
+        None,
+        vec![llmlb::common::auth::ApiKeyPermission::OpenaiInference],
+    )
+    .await
+    .unwrap();
+    let proxy = format!("/api/endpoints/{}/chat/completions", lb.endpoint_id);
+    for id in ["a", "b"] {
+        sqlx::query("INSERT INTO organizations VALUES(?,?,?,'active')")
+            .bind(id)
+            .bind(id)
+            .bind(id)
+            .execute(&lb.db_pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO organization_memberships SELECT ?,id,'admin' FROM users WHERE username='route-contract-admin'",
+        )
+        .bind(id)
+        .execute(&lb.db_pool)
+        .await
+        .unwrap();
+    }
+    let routes = [
+        (PLAYGROUND_CHAT, &lb.viewer_jwt),
+        (proxy.as_str(), &lb.viewer_jwt),
+        ("/v1/chat/completions", &key.key),
+    ];
+    for (path, credential) in routes {
+        assert_eq!(
+            lb.chat(path, credential).await.status(),
+            StatusCode::FORBIDDEN
+        );
+    }
+    let add_a = "INSERT INTO organization_memberships SELECT 'a',id,'member' FROM users WHERE username='route-contract-viewer'";
+    let add_b = "INSERT INTO organization_memberships SELECT 'b',id,'member' FROM users WHERE username='route-contract-viewer'";
+    let remove_a =
+        "DELETE FROM organization_memberships WHERE organization_id='a' AND role='member'";
+    let archive_b = "UPDATE organizations SET state='archived' WHERE id='b'";
+    for (change, expected) in [
+        (add_a, StatusCode::OK),
+        (add_b, StatusCode::OK),
+        (remove_a, StatusCode::OK),
+        (archive_b, StatusCode::FORBIDDEN),
+        (add_a, StatusCode::OK),
+    ] {
+        sqlx::query(change).execute(&lb.db_pool).await.unwrap();
+        for (path, credential) in routes {
+            assert_eq!(
+                lb.chat(path, credential).await.status(),
+                expected,
+                "{change}: {path}"
+            );
+        }
+    }
+    // Load tests remain admin-only even for an active member.
     let response = lb.chat(PLAYGROUND_CHAT, &lb.viewer_jwt).await;
     assert_eq!(response.status(), StatusCode::OK);
     let response = lb.chat(PLAYGROUND_LOAD_TEST_CHAT, &lb.viewer_jwt).await;
@@ -305,6 +370,18 @@ async fn playground_and_endpoint_proxy_routes_forward_chat_completions() {
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
     let body: Value = response.json().await.expect("unknown endpoint error json");
     assert!(body["error"].is_string());
+
+    // This isolated fixture now has a broken membership lookup. No cached grant may survive it.
+    sqlx::query("ALTER TABLE organization_memberships RENAME TO unavailable_memberships")
+        .execute(&lb.db_pool)
+        .await
+        .unwrap();
+    for (path, credential) in routes {
+        assert_eq!(
+            lb.chat(path, credential).await.status(),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+    }
 }
 
 #[tokio::test]

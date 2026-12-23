@@ -121,6 +121,10 @@ pub(super) fn routes(state: &AppState) -> Router<AppState> {
             post(endpoints::proxy_image_generations),
         );
     let playground_proxy_routes = playground_proxy_routes
+        .layer(middleware::from_fn_with_state(
+            state.db_pool.clone(),
+            crate::auth::middleware::require_inference_membership,
+        ))
         .layer(middleware::from_fn(
             crate::auth::middleware::require_password_changed_middleware,
         ))

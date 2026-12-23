@@ -342,6 +342,11 @@ pub async fn update_last_login(pool: &SqlitePool, id: Uuid) -> Result<(), LbErro
 /// * `Ok(())` - 削除成功
 /// * `Err(LbError)` - 削除失敗
 pub async fn delete(pool: &SqlitePool, id: Uuid) -> Result<(), LbError> {
+    delete_by(pool, id, "system").await
+}
+
+/// Cancel all invites for the login address in the same write transaction as deletion.
+pub(crate) async fn delete_by(pool: &SqlitePool, id: Uuid, actor: &str) -> Result<(), LbError> {
     // Serialize the membership check and deletion with invitation acceptance.
     let mut tx = pool
         .begin_with("BEGIN IMMEDIATE")
@@ -355,6 +360,29 @@ pub async fn delete(pool: &SqlitePool, id: Uuid) -> Result<(), LbError> {
             .map_err(super::registration_requests::map_write_error)?;
     if member {
         return Err(LbError::Conflict("Remove all organization memberships before deleting this account. Assign a replacement for any last organization administrator first.".into()));
+    }
+    // The username is the identity checked by invitation acceptance. The
+    // notification email is independent and can be shared by several users.
+    let cancelled = sqlx::query_as::<_, (String, String, String, bool)>(
+        "DELETE FROM organization_invitations
+         WHERE email=(SELECT username FROM users WHERE id=?)
+         RETURNING id,organization_id,role,expires_at<=unixepoch()",
+    )
+    .bind(id.to_string())
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(super::registration_requests::map_write_error)?;
+    for (invitation, organization, role, expired) in cancelled {
+        sqlx::query(
+            "INSERT INTO organization_events(occurred_at,actor_id,organization_id,action,before_json,after_json)
+             VALUES(?,?,?,?,?,'null')",
+        )
+        .bind(Utc::now().to_rfc3339())
+        .bind(if expired { "system" } else { actor })
+        .bind(organization)
+        .bind(if expired { "expired" } else { "cancel" })
+        .bind(serde_json::json!({"id": invitation, "role": role, "user_id": id}).to_string())
+        .execute(&mut *tx).await.map_err(super::registration_requests::map_write_error)?;
     }
     sqlx::query("DELETE FROM users WHERE id = ?")
         .bind(id.to_string())

@@ -673,9 +673,6 @@ shared-resource|llmlb/tests/support/lb.rs|531089987-55|3
 # (c) #754/#759・#761/#766: 既存の共有root/固定port/暗黙data dir候補。隔離済みのhelperも保守的検出、FR-005で現状固定。
 shared-resource|llmlb/tests/support/lb.rs|531089987-55|4
 
-# (a) #695: forgot-passwordは応答後にトークンを発行。DB件数を毎回確認し期待値で即終了する状態pollの間隔。最大100回後も件数assertを維持し、固定待機だけで完了を推定しない。
-fixed-wait|llmlb/tests/contract/auth_api_test.rs|182137248-63|1
-
 # (a) #977: 全エンドポイント実行中に選択がキュー待機することを検証する負の観測窓。リースを保持している限り選択は完了し得ず、完了はリース解放で駆動する。固定待機だけで完了を推定しない。
 fixed-wait|llmlb/src/api/proxy.rs|3090434862-64|1
 # (a) #1031: 応答後に完了する記録（最終利用時刻・使用履歴）の状態poll。上限200回で最後の状態を返し、判定は呼び出し側のassertが行う。

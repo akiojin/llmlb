@@ -136,6 +136,12 @@ mod users_create_viewer_test;
 mod auth_api_test;
 
 // ユーザー管理API契約テスト
+#[path = "contract/api_key_attribution.rs"]
+mod api_key_attribution;
+
+#[path = "contract/api_key_revocation.rs"]
+mod api_key_revocation;
+
 #[path = "contract/organization_create.rs"]
 mod organization_create;
 

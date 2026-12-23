@@ -5,9 +5,10 @@ export type Org = { id: string; name: string; state: 'active' | 'archived'; role
 export type Invite = { id: string; role: Role; expires_at: number }
 export type Personal = { memberships: Org[]; invitations: (Invite & { name: string })[] }
 export type Roster = {
-  members: { user_id: string; username: string; role: Role }[]
+  members: { user_id: string; username: string; role: Role; service: boolean; disabled: boolean }[]
   invitations: (Invite & { email: string })[]
   losing_last_membership?: number
+  active_api_keys?: number
 }
 export const root = '/api/organizations'
 

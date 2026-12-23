@@ -43,7 +43,7 @@ it('shows an administrator the pending count next to Manage Users', async () => 
   vi.mocked(registrationRequestsApi.list).mockResolvedValue([
     { id: 'request-one', username: 'one@example.com', created_at: '2026-10-01T00:00:00Z' },
   ])
-  renderWithProviders(<Navigation admin active="overview" version={null} />)
+  renderWithProviders(<Navigation admin keys active="overview" version={null} />)
   expect(await screen.findByTestId('pending-registration-count')).toHaveTextContent('1')
   expect(screen.queryByRole('menuitem', { name: 'Invitation Codes' })).not.toBeInTheDocument()
 })

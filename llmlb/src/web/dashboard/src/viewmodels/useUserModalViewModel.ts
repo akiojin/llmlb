@@ -1,6 +1,7 @@
 import { useCredentialCopy } from './useCredentialCopy'
 import { useAuth } from '@/hooks/useAuth'
 import { useRegistrationRequestsViewModel, type RegistrationRequestsViewModel } from './useRegistrationRequestsViewModel'
+import { useServiceAccountViewModel, type ServiceAccountViewModel } from './useServiceAccountViewModel'
 import { queryKeys } from '@/lib/queryKeys'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -25,6 +26,7 @@ export interface UserRow extends User {
 
 export interface UserModalViewModel {
   registrations: RegistrationRequestsViewModel
+  service: ServiceAccountViewModel
   canDemoteEditUser: boolean
   isAdmin: boolean
   createOpen: boolean
@@ -93,6 +95,8 @@ export function useUserModalViewModel({ open, onOpenChange }: UserModalOptions):
     queryClient.invalidateQueries({ queryKey: queryKeys.users() })
     queryClient.invalidateQueries({ queryKey: queryKeys.notificationSettings() })
   }
+
+  const service = useServiceAccountViewModel(open && isAdmin, invalidateUsers)
 
   // Create user mutation
   const createMutation = useMutation({
@@ -265,11 +269,11 @@ export function useUserModalViewModel({ open, onOpenChange }: UserModalOptions):
     cleanupManualCopyBuffer()
   }
 
-  const adminCount = users?.filter((user) => user.role === 'admin').length ?? 0
+  const adminCount = users?.filter((user) => user.role === 'admin' && !user.disabled).length ?? 0
   const canDemoteEditUser = editUser?.role !== 'admin' || adminCount > 1
 
   return {
-    registrations, canDemoteEditUser, isAdmin,
+    registrations, service, canDemoteEditUser, isAdmin,
     createOpen, editUser, deleteUser, setDeleteUser, generatedPassword, copied,
     formUsername, setFormUsername, formPassword, setFormPassword,
     formRole, setFormRole, formEmail, setFormEmail, isLoading,

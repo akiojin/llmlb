@@ -141,6 +141,8 @@ struct Member {
     user_id: String,
     username: String,
     role: String,
+    service: bool,
+    disabled: bool,
     only_membership: bool,
 }
 #[derive(Serialize, sqlx::FromRow)]
@@ -167,7 +169,7 @@ struct PersonalInvite {
 
 async fn roster(db: &mut SqliteConnection, id: &str) -> Result<(Vec<Member>, Vec<Invitation>)> {
     let people=sqlx::query_as::<_,Member>(
- "SELECT m.user_id,u.username,m.role,NOT EXISTS(
+ "SELECT m.user_id,u.username,m.role,u.service,u.disabled_at IS NOT NULL AS disabled,NOT EXISTS(
  SELECT 1 FROM organization_memberships other WHERE other.user_id=m.user_id AND other.organization_id<>m.organization_id
  ) AS only_membership FROM organization_memberships m JOIN users u ON u.id=m.user_id
  WHERE m.organization_id=? ORDER BY u.username")
@@ -204,7 +206,10 @@ pub(crate) async fn members(
     }
     response["members"] = json!(people
         .iter()
-        .map(|p| json!({"user_id":p.user_id,"username":p.username,"role":p.role}))
+        .map(
+            |p| json!({"user_id":p.user_id,"username":p.username,"role":p.role,
+            "service":p.service,"disabled":p.disabled})
+        )
         .collect::<Vec<_>>());
     Ok(Json(response))
 }

@@ -108,7 +108,7 @@ test.describe('API Permission Matrix @api', () => {
     await mock.close()
   })
 
-  test('self-issued key allows OpenAI-compatible endpoints', async ({ request }) => {
+  test('issued key allows OpenAI-compatible endpoints', async ({ request }) => {
     const keyData: CreatedApiKey = await createApiKeyWithPermissions(
       request,
       `e2e-pm-allow-${Date.now()}`,
@@ -127,7 +127,7 @@ test.describe('API Permission Matrix @api', () => {
     }
   })
 
-  test('self-issued key cannot access internal/admin APIs', async ({ request }) => {
+  test('issued key cannot access internal/admin APIs', async ({ request }) => {
     const keyData: CreatedApiKey = await createApiKeyWithPermissions(
       request,
       `e2e-pm-deny-${Date.now()}`,

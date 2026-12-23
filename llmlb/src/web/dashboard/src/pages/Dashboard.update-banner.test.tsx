@@ -344,6 +344,7 @@ describe('Dashboard update banner', () => {
     })
 
     it('hides the banner and skips the system query for viewers', async () => {
+      vi.spyOn(organizationsApi, 'mine').mockResolvedValue({ memberships: [], invitations: [] })
       const { getSystem, getUpdateHistory } = await renderDashboard({
         update: available({ payload: 'not_ready' }),
         user: viewerUser,

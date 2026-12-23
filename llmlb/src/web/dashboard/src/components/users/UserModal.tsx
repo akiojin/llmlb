@@ -89,7 +89,7 @@ interface UserModalProps {
 
 export function UserModal({ open, onOpenChange, inline }: UserModalProps) {
   const {
-    registrations, canDemoteEditUser, isAdmin,
+    registrations, service, canDemoteEditUser, isAdmin,
     createOpen, editUser, deleteUser, setDeleteUser, generatedPassword, copied,
     formUsername, setFormUsername, formPassword, setFormPassword,
     formRole, setFormRole, formEmail, setFormEmail, users, isLoading,
@@ -101,7 +101,8 @@ export function UserModal({ open, onOpenChange, inline }: UserModalProps) {
 
   if (!isAdmin || (inline && !open)) return null
 
-  const getRoleBadge = (role: string) => {
+  const getRoleBadge = (role: string, isService: boolean) => {
+    if (isService) return <Badge variant="secondary">Service account</Badge>
     if (role === 'admin') {
       return (
         <Badge variant="default" className="gap-1">
@@ -127,10 +128,16 @@ export function UserModal({ open, onOpenChange, inline }: UserModalProps) {
           <div className="min-h-0 min-w-0 max-h-[60vh] space-y-4 overflow-y-auto py-4">
             {/* Actions */}
             <div className="flex justify-between">
-              <Button onClick={handleOpenCreateDialog}>
-                <Plus className="mr-2 h-4 w-4" />
-                Add User
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button onClick={handleOpenCreateDialog}>
+                  <Plus className="mr-2 h-4 w-4" />
+                  Add User
+                </Button>
+                <Button variant="outline" onClick={() => service.setOpen(true)}>
+                  <Plus className="mr-2 h-4 w-4" />
+                  Add Service Account
+                </Button>
+              </div>
               <Button variant="outline" size="icon" onClick={handleRefresh} aria-label="Refresh users and registrations">
                 <RefreshCw className="h-4 w-4" />
               </Button>
@@ -207,8 +214,9 @@ export function UserModal({ open, onOpenChange, inline }: UserModalProps) {
                       <TableRow key={user.id}>
                         <TableCell className="break-all font-medium">
                           {user.username}
+                          {user.disabled && <Badge variant="destructive" className="ml-2">Disabled</Badge>}
                         </TableCell>
-                        <TableCell>{getRoleBadge(user.role)}</TableCell>
+                        <TableCell>{getRoleBadge(user.role, user.service)}</TableCell>
                         <TableCell className="break-all text-sm">
                           {user.email ?? (
                             <span className="text-muted-foreground">Not set</span>
@@ -224,6 +232,7 @@ export function UserModal({ open, onOpenChange, inline }: UserModalProps) {
                               size="icon"
                               className="h-8 w-8"
                               aria-label={`Edit ${user.username}`}
+                              disabled={user.service}
                               onClick={() => handleOpenEditDialog(user)}
                             >
                               <Edit className="h-4 w-4" />
@@ -308,6 +317,43 @@ export function UserModal({ open, onOpenChange, inline }: UserModalProps) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <Dialog open={service.open} onOpenChange={service.setOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Create Service Account</DialogTitle>
+            <DialogDescription>
+              A service account only uses API keys. It has no password and cannot sign in.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            <div className="space-y-2">
+              <Label htmlFor="service-name">Name</Label>
+              <Input id="service-name" autoComplete="off" value={service.name} onChange={(e) => service.setName(e.target.value)} />
+            </div>
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-medium">Organizations</legend>
+              <p className="text-xs text-muted-foreground">Its keys can belong to these organizations.</p>
+              {service.organizationsFailed && <p role="alert" className="text-sm text-destructive">Could not load organizations.</p>}
+              <div className="max-h-48 space-y-2 overflow-y-auto">
+                {service.organizations.map(o => (
+                  <label key={o.id} className="flex items-center gap-2 break-all text-sm">
+                    <input type="checkbox" checked={service.selected.includes(o.id)} onChange={(e) => service.toggle(o.id, e.target.checked)} />
+                    {o.name}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => service.setOpen(false)}>Cancel</Button>
+            <Button onClick={service.handleCreate} disabled={!service.canCreate}>
+              {service.isCreating && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Create
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Create User Dialog */}
       <Dialog open={createOpen} onOpenChange={handleCreateOpenChange}>

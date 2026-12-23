@@ -23,11 +23,12 @@ const groups = [
 interface NavigationProps {
   active: string
   admin: boolean
+  keys: boolean
   username?: string
   version: string | null
 }
 
-export function Navigation({ active, admin, username, version }: NavigationProps) {
+export function Navigation({ active, admin, keys, username, version }: NavigationProps) {
   const { pendingCount } = usePendingRegistrationCountViewModel(admin)
   const [open, setOpen] = useState(false)
   return (
@@ -50,7 +51,7 @@ export function Navigation({ active, admin, username, version }: NavigationProps
         {groups.map(group => (
           <div key={group.title} className="mt-6">
             <h2 className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">{group.title}</h2>
-            {group.items.filter(item => admin || ['overview', 'models', 'orgs', 'keys', 'settings'].includes(item.id))
+            {group.items.filter(item => item.id === 'keys' ? keys : admin || ['overview', 'models', 'orgs', 'settings'].includes(item.id))
               .map(({ id, icon: Icon, label }) => (
                 <a key={id} id={id === 'keys' ? 'api-keys-button' : id === 'audit' ? 'audit-log-button' : undefined}
                   aria-label={label} href={'#' + id} onClick={() => setOpen(false)}

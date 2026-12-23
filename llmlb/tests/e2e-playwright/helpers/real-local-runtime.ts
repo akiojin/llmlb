@@ -7,6 +7,7 @@ import {
   listApiKeys,
   listEndpoints,
   type EndpointInfo,
+  fillApiKeyForm,
 } from './api-helpers'
 
 export const API_BASE = process.env.BASE_URL || 'http://127.0.0.1:32768'
@@ -732,7 +733,7 @@ export async function createApiKeyViaUi(
   const createDialog = page.getByRole('dialog').filter({ hasText: 'Create API Key' })
   await expect(createDialog).toBeVisible({ timeout: 10000 })
 
-  await createDialog.locator('#api-key-name').fill(keyName)
+  await fillApiKeyForm(page.request, createDialog, keyName)
 
   const createApiKeyResponse = page.waitForResponse(
     (response) =>

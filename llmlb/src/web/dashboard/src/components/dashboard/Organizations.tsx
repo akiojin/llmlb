@@ -37,7 +37,7 @@ function Accounts({ users }: { users: User[] }) {
   return <label className="min-w-48 flex-1 text-sm">Administrator account
     <select className={field} name="account" required defaultValue="">
       <option value="" disabled>Select account</option>
-      {users.map(u => <option key={u.id} value={u.id}>{u.username}</option>)}
+      {users.filter(u => !u.service && !u.disabled).map(u => <option key={u.id} value={u.id}>{u.username}</option>)}
     </select>
   </label>
 }
@@ -124,7 +124,7 @@ export function Organizations({ admin, account, active = true }: { admin: boolea
           <section className={panel}>
             <h2 className="flex items-center gap-2 font-semibold"><Users size={17} /> Members ({data.members.length})</h2>
             {data.members.map(m => <div key={m.user_id + m.role} className={row + ' border-t pt-3'}>
-              <span className="min-w-36 flex-1 break-all py-2">{m.username}</span>
+              <span className="min-w-36 flex-1 break-all py-2">{m.username}{m.service && ' (service account)'}{m.disabled && ' (disabled)'}</span>
               <form className="flex gap-2" onSubmit={submit(d => void run(base + '/members/' + m.user_id, 'PUT', { role: value(d, 'role') }, 'Role updated.'))}>
                 <RoleSelect role={m.role} label={'Role for ' + m.username} /><Button variant="outline">Save</Button>
               </form>
@@ -147,7 +147,7 @@ export function Organizations({ admin, account, active = true }: { admin: boolea
           </section>
           {admin && <details className={panel}>
             <summary className="cursor-pointer font-semibold text-destructive">Archive organization</summary>
-            <p>Ends {data.members.length} memberships, leaving {data.losing_last_membership} without an organization. Cancels {data.invitations.length} invitations. Usage history and audit records remain. Organization key revocation is not available yet.</p>
+            <p>Ends {data.members.length} memberships, leaving {data.losing_last_membership} without an organization. Cancels {data.invitations.length} invitations. Revokes {data.active_api_keys} active API keys. Usage history and audit records remain.</p>
             <form className={row} onSubmit={submit(d => void run(base + '/archive', 'POST', { name: value(d, 'name') }, 'Organization archived.'))}>
               <NameInput label={'Enter ' + org.name + ' to confirm'} />
               <Button variant="destructive">Archive</Button>

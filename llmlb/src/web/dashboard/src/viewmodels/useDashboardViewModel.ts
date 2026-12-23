@@ -7,12 +7,15 @@ import { queryKeys } from '@/lib/queryKeys'
 import { useAuth } from '@/hooks/useAuth'
 import { useDashboardWebSocket } from '@/hooks/useWebSocket'
 import { useDashboardDataViewModel, type DashboardDataViewModel } from './useDashboardDataViewModel'
+import { useManagedOrganizationsViewModel } from './useOrganizationKeysViewModel'
 import { useSystemUpdateViewModel, type SystemUpdateViewModel } from './useSystemUpdateViewModel'
 
 export interface DashboardViewModel extends Omit<DashboardDataViewModel, 'systemInfo' | 'requestResponsesData'> {
   user: ReturnType<typeof useAuth>['user']
   isViewer: boolean
   isAdmin: boolean
+  /** Global administrators and administrators of an organization have a key list. */
+  hasKeys: boolean
   systemVersion: string | null
   viewerModels: RegisteredModelView[]
   isLoadingViewerModels: boolean
@@ -45,6 +48,8 @@ export function useDashboardViewModel(): DashboardViewModel {
   const { user } = useAuth()
   const isViewer = user?.role !== 'admin'
   const isAdmin = user?.role === 'admin'
+  const managed = useManagedOrganizationsViewModel(user?.id ?? '', !!user && isViewer)
+  const hasKeys = isAdmin || managed.organizations.length > 0
   const { isConnected: wsConnected } = useDashboardWebSocket({ enabled: !isViewer })
   const requestedPage = useSyncExternalStore(subscribeNavigation, readPage)
   const page = requestedPage === 'audit-log' ? 'audit' : requestedPage
@@ -108,7 +113,7 @@ export function useDashboardViewModel(): DashboardViewModel {
 
   const updateBanner = useSystemUpdateViewModel(systemInfo, isAdmin, activeTab)
   return {
-    ...dashboard, user, isViewer, isAdmin, systemVersion,
+    ...dashboard, user, isViewer, isAdmin, hasKeys, systemVersion,
     viewerModels: viewerModels ?? [], isLoadingViewerModels,
     refetchViewerModels: () => { void refetchViewerModels() },
     modelsView, setModelsView, historyItems, activeTab, updateBanner,

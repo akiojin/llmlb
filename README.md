@@ -1072,10 +1072,8 @@ interactive prompt). Debug builds accept `sk_debug`, `sk_debug_runtime`, `sk_deb
 `sk_debug_admin` (see `docs/authentication.md`).
 
 Note: when authentication is required, `/api/dashboard/*` is JWT-only (API keys are rejected).
-`POST /api/me/api-keys` permission rules by role:
-- `admin`: must provide a non-empty `permissions` array.
-- `viewer`: must not provide `permissions`; server assigns fixed OpenAI permissions
-  (`openai.inference`, `openai.models.read`).
+Only global administrators issue API keys. Each key belongs to one account and one organization and
+expires after 1 to 365 days. See [API keys](docs/authentication.md#attribution-and-management).
 
 #### User Management Endpoints
 
@@ -1085,15 +1083,19 @@ Note: when authentication is required, `/api/dashboard/*` is JWT-only (API keys 
 | POST | `/api/users` | Create user | JWT+Admin or API key (`users.manage`) |
 | PUT | `/api/users/:id` | Update user (`email` is the notification address, not a login identifier) | JWT+Admin or API key (`users.manage`) |
 | DELETE | `/api/users/:id` | Delete user | JWT+Admin or API key (`users.manage`) |
+| POST | `/api/users/:id/disable` | Disable an account; its keys and sessions stop | JWT+Admin |
+| POST | `/api/service-accounts` | Create an account without sign-in for services | JWT+Admin |
 
-#### API Key Management Endpoints (Self-service)
+#### API Key Management Endpoints
 
 | Method | Path | Description | Auth |
 |--------|------|-------------|------|
-| GET | `/api/me/api-keys` | List own API keys | JWT |
-| POST | `/api/me/api-keys` | Create own API key (admin: explicit permissions, viewer: fixed OpenAI permissions) | JWT |
-| PUT | `/api/me/api-keys/:id` | Update own API key | JWT |
-| DELETE | `/api/me/api-keys/:id` | Delete own API key | JWT |
+| GET | `/api/me/api-keys` | List all API keys | JWT+Admin |
+| POST | `/api/me/api-keys` | Issue an API key for an account of an organization | JWT+Admin |
+| PUT | `/api/me/api-keys/:id` | Change the name or the expiry | JWT+Admin |
+| DELETE | `/api/me/api-keys/:id` | Revoke an API key (the record stays) | JWT+Admin |
+| GET | `/api/organizations/:id/api-keys` | List the keys of an organization | JWT (organization administrator) |
+| POST | `/api/organizations/:id/api-keys/:key_id/stop` | Stop an active shared key | JWT (organization administrator) |
 
 #### Registration Requests
 

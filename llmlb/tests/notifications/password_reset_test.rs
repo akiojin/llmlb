@@ -9,7 +9,7 @@ use axum::Router;
 use chrono::{DateTime, Duration, Utc};
 use llmlb::common::auth::{User, UserRole};
 use llmlb::notifications::password_reset::{send_password_reset, ResetMail};
-use llmlb::notifications::{Language, SmtpCredentials};
+use llmlb::notifications::{Language, MailError, MailMessage, MailTransport, SmtpCredentials};
 use serde_json::{json, Value};
 use sqlx::SqlitePool;
 
@@ -555,5 +555,40 @@ async fn migration_keeps_audit_records_and_their_protection() {
             sqlx::query(change).execute(&pool).await.is_err(),
             "{change}"
         );
+    }
+}
+
+/// 拒否の応答に、送った本文をエンコードして引用するメールサーバー
+struct QuotingServer;
+
+#[async_trait::async_trait]
+impl MailTransport for QuotingServer {
+    async fn send(&self, message: &MailMessage) -> Result<(), MailError> {
+        let quoted: String = message.body.bytes().map(|b| format!("{b:02x}")).collect();
+        Err(MailError::Server {
+            code: Some(554),
+            message: format!("permanent error (554): rejected: {quoted}"),
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_quoted_mail_body_is_not_recorded() {
+    let w = World::ready().await;
+    let user = w.user("alice@example.com").await;
+    let error = send_password_reset(
+        &w.pool,
+        &QuotingServer,
+        &smtp_credentials(),
+        &user,
+        Utc::now(),
+    )
+    .await
+    .unwrap_err()
+    .to_string();
+    let shown = w.settings().await["last_error"].to_string();
+    for text in [error, shown] {
+        assert!(text.contains("554"), "{text}");
+        assert!(!text.contains("rejected"), "{text}");
     }
 }

@@ -170,9 +170,13 @@ async fn model_catalog_database_failure_keeps_management_exit() {
 #[tokio::test]
 #[serial]
 async fn dashboard_chat_validation_keeps_flat_error() {
-    let (server, _) = spawn_test_lb_with_db().await;
+    let (server, pool) = spawn_test_lb_with_db().await;
+    let admin =
+        llmlb::db::users::create(&pool, "validation-admin", "unused", UserRole::Admin, false)
+            .await
+            .expect("create a current administrator");
     let jwt = llmlb::auth::jwt::create_jwt(
-        &Uuid::nil().to_string(),
+        &admin.id.to_string(),
         UserRole::Admin,
         &test_jwt_secret(),
         false,

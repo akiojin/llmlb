@@ -77,12 +77,11 @@ pub async fn list(pool: &SqlitePool) -> Result<Vec<RegistrationRequest>, LbError
 }
 
 /// 申請を消費し、指定ロールのユーザーを同一トランザクションで作成する。
-pub async fn approve(pool: &SqlitePool, id: Uuid, role: UserRole) -> Result<User, LbError> {
-    // 先に書き込み権を取得し、並行承認による read -> write のロック昇格を避ける。
-    let mut transaction = pool
-        .begin_with("BEGIN IMMEDIATE")
-        .await
-        .map_err(map_write_error)?;
+pub(crate) async fn approve_in(
+    transaction: &mut sqlx::SqliteConnection,
+    id: Uuid,
+    role: UserRole,
+) -> Result<User, LbError> {
     let (username, password_hash): (String, String) = sqlx::query_as(
         "DELETE FROM registration_requests WHERE id = ? RETURNING username, password_hash",
     )
@@ -106,7 +105,6 @@ pub async fn approve(pool: &SqlitePool, id: Uuid, role: UserRole) -> Result<User
         .bind(user.id.to_string()).bind(&user.username).bind(&user.password_hash)
         .bind(match role { UserRole::Admin => "admin", UserRole::Viewer => "viewer" })
         .bind(user.created_at.to_rfc3339()).execute(&mut *transaction).await.map_err(map_write_error)?;
-    transaction.commit().await.map_err(map_write_error)?;
     Ok(user)
 }
 

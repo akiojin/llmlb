@@ -12,6 +12,14 @@ use axum::body::{to_bytes, Body};
 use axum::http::{Request, StatusCode};
 use tower::Service;
 
+async fn account(state: &AppState, role: UserRole) -> String {
+    crate::db::users::create(&state.db_pool, "route@example.org", "unused", role, false)
+        .await
+        .unwrap()
+        .id
+        .to_string()
+}
+
 async fn test_state() -> AppState {
     TestAppStateBuilder::new().await.build().await
 }
@@ -21,9 +29,14 @@ async fn test_state() -> AppState {
 async fn dashboard_activity_allows_admin_and_viewer_with_sixty_second_buckets() {
     for role in [UserRole::Admin, UserRole::Viewer] {
         let state = test_state().await;
-        let token =
-            crate::auth::jwt::create_jwt("activity-user", role, &state.auth.jwt_secret, false, 0)
-                .unwrap();
+        let token = crate::auth::jwt::create_jwt(
+            &account(&state, role).await,
+            role,
+            &state.auth.jwt_secret,
+            false,
+            0,
+        )
+        .unwrap();
         let mut app = create_app(state);
         let response = app
             .call(
@@ -90,7 +103,7 @@ async fn dashboard_activity_observes_in_flight_requests_without_heartbeat() {
         .await
         .unwrap();
     let token = crate::auth::jwt::create_jwt(
-        "activity-user",
+        &account(&state, UserRole::Admin).await,
         UserRole::Admin,
         &state.auth.jwt_secret,
         false,
@@ -163,7 +176,7 @@ async fn dashboard_activity_observes_in_flight_requests_without_heartbeat() {
 async fn dashboard_get_status(uri: &str) -> StatusCode {
     let state = test_state().await;
     let admin_token = crate::auth::jwt::create_jwt(
-        "admin-user",
+        &account(&state, UserRole::Admin).await,
         UserRole::Admin,
         &state.auth.jwt_secret,
         false,
@@ -244,7 +257,7 @@ async fn test_dashboard_metrics_endpoint_returns_history() {
 async fn test_dashboard_audit_logs_requires_admin_role() {
     let state = test_state().await;
     let viewer_token = crate::auth::jwt::create_jwt(
-        "viewer-user",
+        &account(&state, UserRole::Viewer).await,
         UserRole::Viewer,
         &state.auth.jwt_secret,
         false,
@@ -337,7 +350,7 @@ fn test_normalize_dashboard_path_single_file() {
 async fn test_dashboard_audit_logs_allows_admin_role() {
     let state = test_state().await;
     let admin_token = crate::auth::jwt::create_jwt(
-        "admin-user",
+        &account(&state, UserRole::Admin).await,
         UserRole::Admin,
         &state.auth.jwt_secret,
         false,

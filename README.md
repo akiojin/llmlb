@@ -1060,7 +1060,7 @@ dashboard origin.
 | `openai.models.read` | Model discovery (`GET /v1/models*`) |
 | `endpoints.read` | Read-only endpoint APIs (`GET /api/endpoints*`) |
 | `endpoints.manage` | Endpoint mutations (`POST/PUT/DELETE /api/endpoints*`, `POST /api/endpoints/:id/test`, `POST /api/endpoints/:id/sync`, `POST /api/endpoints/:id/download`) |
-| `users.manage` | User and registration request management (`/api/users*`, `/api/registration-requests*`) |
+| `users.manage` | User management and listing pending registrations (`/api/users*`, `GET /api/registration-requests`) |
 | `models.manage` | Model register/delete (`POST /api/models/register`, `DELETE /api/models/*`) |
 | `registry.read` | Model registry and lists (`GET /api/models/registry/*`, `GET /api/models`, `GET /api/models/hub`) |
 | `logs.read` | Endpoint log proxy (`GET /api/endpoints/:id/logs`) |
@@ -1105,14 +1105,17 @@ limited to 100. Existing and pending usernames must be unique.
 | Method | Path | Description | Auth |
 |--------|------|-------------|------|
 | GET | `/api/registration-requests` | List pending requests | JWT+Admin or API key (`users.manage`) |
-| POST | `/api/registration-requests/:id/approve` | Approve with required `role` (`admin` or `viewer`) | JWT+Admin or API key (`users.manage`) |
-| DELETE | `/api/registration-requests/:id` | Reject; allows reapplication | JWT+Admin or API key (`users.manage`) |
+| POST | `/api/registration-requests/:id/approve` | Approve with `role`, `organization_id` and `organization_role` | JWT+Admin |
+| DELETE | `/api/registration-requests/:id` | Reject; allows reapplication | JWT+Admin |
+
+Choose one active organization and a local role (`member` or `admin`) in Manage Users.
+Create or restore an organization first if none is active. Missing assignment returns
+400 and leaves the request pending. See [approval and upgrade recovery](docs/authentication.md#registration-approval).
 
 The dashboard defaults the approval role to `viewer`. Roles can be changed later in
 Manage Users, but the last administrator cannot be demoted or deleted. New requests
 notify administrators through the configured notification email service; unconfigured
-mail does not prevent registration. Invitation endpoints and unused codes are removed
-in 6.4.0.
+mail does not prevent registration. The former registration codes removed in 6.4.0 are separate from organization invitations.
 
 #### Endpoint Management Endpoints
 

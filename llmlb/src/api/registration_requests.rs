@@ -17,6 +17,10 @@ use uuid::Uuid;
 pub struct ApproveRequest {
     /// 承認者が明示的に選ぶロール。
     pub role: UserRole,
+    /// Initial organization and its local role are assigned together.
+    pub organization_id: Option<Uuid>,
+    /// Organization administrator or member, independent of system role.
+    pub organization_role: Option<String>,
 }
 
 /// GET /api/registration-requests - 未処理の申請一覧。
@@ -34,11 +38,41 @@ pub async fn list(
 pub async fn approve(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
+    axum::Extension(actor): axum::Extension<crate::common::auth::Claims>,
     Json(request): Json<ApproveRequest>,
 ) -> Result<(StatusCode, Json<UserResponse>), HandlerError> {
-    let user = registration_requests::approve(&state.db_pool, id, request.role)
+    use super::organizations;
+    use axum::response::IntoResponse;
+    let db_error = |_| StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    let mut tx = state
+        .db_pool
+        .begin_with("BEGIN IMMEDIATE")
+        .await
+        .map_err(db_error)?;
+    organizations::authorize(&mut tx, &actor)
+        .await
+        .map_err(IntoResponse::into_response)?;
+    let (Some(org), Some(role)) = (request.organization_id, request.organization_role) else {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Choose an active organization and organization role",
+        )
+            .into_response()
+            .into());
+    };
+    let user = registration_requests::approve_in(&mut tx, id, request.role)
         .await
         .map_err(AppError)?;
+    organizations::add_member(
+        &mut tx,
+        &org.to_string(),
+        &user.id.to_string(),
+        &role,
+        &actor.sub,
+    )
+    .await
+    .map_err(IntoResponse::into_response)?;
+    tx.commit().await.map_err(db_error)?;
     Ok((StatusCode::CREATED, Json(UserResponse::from(user))))
 }
 

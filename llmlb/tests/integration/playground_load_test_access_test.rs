@@ -5,7 +5,7 @@
 //! 過負荷を掛けられてしまう。そのため Load Test 専用エンドポイント
 //! `/api/dashboard/playground/load-test/chat/completions` は admin ロールのみ許可する。
 //! 一方、通常の Chat プレイグラウンド（`/api/dashboard/playground/chat/completions`）は
-//! 全認証ユーザーが利用可能のまま（リグレッション防止）。
+//! 有効な所属を持つ viewer も利用できる。
 
 use reqwest::Client;
 use serde_json::{json, Value};
@@ -104,9 +104,9 @@ async fn test_admin_can_reach_load_test_route() {
     );
 }
 
-/// 通常の Chat プレイグラウンドは viewer でも利用可能（403/404 にならない＝リグレッション防止）。
+/// 未所属の viewer は通常の Chat でも拒否する。所属ありの転送は public_route_contracts_test で検証する。
 #[tokio::test]
-async fn test_viewer_can_still_use_chat_playground() {
+async fn test_unaffiliated_viewer_cannot_use_chat_playground() {
     let (server, db_pool) = spawn_test_lb_with_db().await;
     let client = Client::new();
     create_user(&db_pool, "lt_viewer", llmlb::common::auth::UserRole::Viewer).await;
@@ -120,10 +120,5 @@ async fn test_viewer_can_still_use_chat_playground() {
         .await
         .unwrap();
 
-    // Chat は viewer でも role gate で弾かれない（下流は model not found 等になり得る）。
-    assert_ne!(
-        resp.status().as_u16(),
-        403,
-        "chat playground must remain available to viewers"
-    );
+    assert_eq!(resp.status().as_u16(), 403);
 }

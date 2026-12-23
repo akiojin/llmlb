@@ -175,3 +175,45 @@ async fn test_dashboard_ws_rejects_viewer() {
         "viewer must be forbidden from the dashboard WebSocket"
     );
 }
+
+#[tokio::test]
+async fn test_dashboard_ws_preserves_session_check_errors() {
+    let (server, db_pool) = spawn_test_lb_with_db().await;
+    let client = Client::builder()
+        .timeout(Duration::from_secs(10))
+        .build()
+        .unwrap();
+
+    // admin ユーザー作成（password_changed_at=0）→ ログインでトークン取得
+    let password_hash = llmlb::auth::password::hash_password("password123").unwrap();
+    let admin = llmlb::db::users::create(
+        &db_pool,
+        "ws_admin",
+        &password_hash,
+        llmlb::common::auth::UserRole::Admin,
+        false,
+    )
+    .await
+    .expect("create ws_admin");
+    let token = login(&client, server.addr(), "ws_admin").await;
+
+    // Require a password change without revoking the session timestamp.
+    sqlx::query("UPDATE users SET must_change_password = 1 WHERE id = ?")
+        .bind(admin.id.to_string())
+        .execute(&db_pool)
+        .await
+        .expect("require password change");
+    let restricted = ws_request(&client, server.addr(), Some(&token))
+        .send()
+        .await
+        .expect("ws with restricted session");
+    assert_eq!(restricted.status(), reqwest::StatusCode::FORBIDDEN);
+
+    db_pool.close().await;
+    let response = ws_request(&client, server.addr(), Some(&token))
+        .send()
+        .await
+        .expect("ws with unavailable session store");
+    assert_eq!(response.status(), reqwest::StatusCode::SERVICE_UNAVAILABLE);
+    assert!(!response.text().await.unwrap().contains("Session revoked"));
+}

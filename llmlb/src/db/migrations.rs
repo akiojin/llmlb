@@ -469,6 +469,42 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn organization_upgrade_requires_a_pre_upgrade_database_for_the_previous_binary() {
+        let before = Migrator {
+            migrations: Cow::Owned(
+                sqlx::migrate!("./migrations")
+                    .iter()
+                    .filter(|m| m.version < 20261222000001)
+                    .cloned()
+                    .collect(),
+            ),
+            ..Migrator::DEFAULT
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let original = dir.path().join("original.db");
+        let staged = dir.path().join("staged.db");
+        let open = |path: &std::path::Path| {
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(path)
+                .create_if_missing(true)
+        };
+        let pool = SqlitePool::connect_with(open(&original)).await.unwrap();
+        before.run(&pool).await.unwrap();
+        pool.close().await;
+        std::fs::copy(&original, &staged).unwrap();
+        let upgraded = SqlitePool::connect_with(open(&staged)).await.unwrap();
+        run_migrations(&upgraded).await.unwrap();
+        assert!(matches!(
+            before.run(&upgraded).await,
+            Err(sqlx::migrate::MigrateError::VersionMissing(_))
+        ));
+        upgraded.close().await;
+        let preserved = SqlitePool::connect_with(open(&original)).await.unwrap();
+        before.run(&preserved).await.unwrap();
+        preserved.close().await;
+    }
+
+    #[tokio::test]
     async fn test_timestamp_migration_applies_on_legacy_sequential_database() {
         let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
         run_migrations(&pool).await.unwrap();

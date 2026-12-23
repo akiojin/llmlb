@@ -84,6 +84,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
         users = users.map((user) => user.id === 'modal-user' ? { ...user, ...payload, email: payload.email || null } : user)
         return route.fulfill({ json: users.find((user) => user.id === 'modal-user') })
       })
+      await page.route('**/api/organizations', route => route.fulfill({ json: {
+        organizations: [{ id: 'east', name: 'East', state: 'active' }],
+      } }))
       await page.route('**/api/registration-requests', (route) => {
         expect(route.request().method()).toBe('GET')
         gets.registrations++
@@ -286,11 +289,12 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(approval.getByRole('combobox', { name: 'Approval role', exact: true })).toHaveText('Viewer')
       await approval.getByRole('combobox', { name: 'Approval role', exact: true }).click()
       await page.getByRole('option', { name: 'Admin', exact: true }).click()
+      await approval.getByLabel('Initial organization').selectOption('east')
       await approval.getByRole('button', { name: 'Approve', exact: true }).click()
       await hidden(approval)
       await hidden(pendingApproval)
       await visible(userModal.getByRole('cell', { name: 'approved@example.com', exact: true }))
-      expect(approvalPayloads).toEqual([{ role: 'admin' }])
+      expect(approvalPayloads).toEqual([{ role: 'admin', organization_id: 'east', organization_role: 'member' }])
       await screenshot('registration-approved')
       const pendingRejection = pendingSection.getByTestId('registration-request-pending-reject')
       await pendingRejection.getByRole('button', { name: 'Reject rejected@example.com', exact: true }).click()

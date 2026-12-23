@@ -366,36 +366,28 @@ fn extract_bearer_or_cookie_token(headers: &HeaderMap) -> Result<String, Handler
 ///
 /// token の `password_changed_at` が DB の現在値より小さい場合は 401 を返す
 /// （= パスワードが変更/リセットされた後に発行前のトークンが使われている）。
-/// dev 固定ログイン（nil UUID）や DB 未登録ユーザーはスキップする。
-///
-/// DB 参照に失敗した場合は **fail-open**（セッションを有効として扱う）。
-/// 無効化は「DB の pca がトークンより新しい」と積極的に確認できた場合のみ行う。
-/// DB 障害時に全認証ユーザーをロックアウトすると、ダッシュボードの
-/// グレースフルデグレード（キャッシュ応答）を壊し自己 DoS となるため。
-/// JWT 自体は 24h で失効するので、障害中の無効化遅延は限定的。
+/// 現在のアカウントが存在し、発行時の権限と一致する場合だけセッションを許可する。
 pub(crate) async fn enforce_session_not_revoked(
     pool: &sqlx::SqlitePool,
     claims: &Claims,
 ) -> Result<(), HandlerError> {
-    let Ok(user_id) = uuid::Uuid::parse_str(&claims.sub) else {
-        return Ok(());
-    };
+    let user_id =
+        uuid::Uuid::parse_str(&claims.sub).map_err(|_| StatusCode::UNAUTHORIZED.into_response())?;
+    #[cfg(debug_assertions)]
     if user_id.is_nil() {
         return Ok(());
     }
     match crate::db::users::find_by_id(pool, user_id).await {
-        Ok(Some(user)) if claims.password_changed_at < user.password_changed_at => Err((
-            StatusCode::UNAUTHORIZED,
-            "Session revoked: please sign in again".to_string(),
-        )
-            .into_response()
-            .into()),
-        Ok(_) => Ok(()),
-        Err(e) => {
-            // fail-open: DB 障害時はセッションを有効扱いにして可用性を優先する。
-            tracing::warn!("Session revocation check skipped (DB error): {}", e);
+        Ok(Some(user)) if claims.password_changed_at >= user.password_changed_at => {
+            if claims.role != user.role
+                || (user.must_change_password && !claims.must_change_password)
+            {
+                return Err(StatusCode::FORBIDDEN.into_response().into());
+            }
             Ok(())
         }
+        Ok(_) => Err(StatusCode::UNAUTHORIZED.into_response().into()),
+        Err(_) => Err(StatusCode::SERVICE_UNAVAILABLE.into_response().into()),
     }
 }
 
@@ -672,6 +664,67 @@ pub async fn require_api_key_permission_middleware(
     }
 
     Ok(next.run(request).await)
+}
+
+/// Recheck the authenticated account on every inference request. Until keys carry
+/// an organization and a separate principal, self-issued keys use their creator.
+pub(crate) async fn require_inference_membership(
+    State(pool): State<sqlx::SqlitePool>,
+    request: Request,
+    next: Next,
+) -> Result<Response, HandlerError> {
+    let account = if let Some(key) = request.extensions().get::<ApiKeyAuthContext>() {
+        // The built-in development key has no database principal.
+        #[cfg(debug_assertions)]
+        if key.id.is_nil() && key.created_by.is_nil() {
+            return Ok(next.run(request).await);
+        }
+        key.created_by.to_string()
+    } else if let Some(claims) = request.extensions().get::<Claims>() {
+        // The debug login issues a signed administrator JWT without a database row.
+        #[cfg(debug_assertions)]
+        if claims.role == UserRole::Admin && claims.sub == Uuid::nil().to_string() {
+            return Ok(next.run(request).await);
+        }
+        claims.sub.clone()
+    } else {
+        return Err(StatusCode::UNAUTHORIZED.into_response().into());
+    };
+
+    // TEN-002 AC-029: global administrators are not unaffiliated accounts.
+    let allowed = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (
+            SELECT 1 FROM users u WHERE u.id=? AND u.must_change_password=0
+            AND (u.role='admin' OR EXISTS (
+                SELECT 1 FROM organization_memberships m
+                JOIN organizations o ON o.id=m.organization_id
+                WHERE m.user_id=u.id AND o.state='active'
+            ))
+        )",
+    )
+    .bind(account)
+    .fetch_one(&pool)
+    .await;
+    let (status, kind, message) = match allowed {
+        Ok(true) => return Ok(next.run(request).await),
+        Ok(false) => (
+            StatusCode::FORBIDDEN,
+            "permission_error",
+            "Inference requires active membership",
+        ),
+        Err(_) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "api_error",
+            "Inference authorization unavailable",
+        ),
+    };
+    if request.uri().path() == "/v1/messages" {
+        return Err(anthropic_error_response(status, kind, message).into());
+    }
+    if request.uri().path().starts_with("/v1/") {
+        return Err(crate::api::openai_util::openai_error_response(message, status).into());
+    }
+    Err((status, message).into_response().into())
 }
 
 /// Require an API-key permission for Anthropic-native `/v1/messages` requests.

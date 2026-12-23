@@ -5,6 +5,7 @@
 //!
 //! Authentication is required via Bearer token (`Authorization`) or JWT cookie.
 
+use crate::api::error::HandlerError;
 use crate::common::auth::UserRole;
 use axum::extract::ws::{Message, WebSocket};
 use axum::{
@@ -56,7 +57,7 @@ pub async fn dashboard_ws_handler(
     ws: WebSocketUpgrade,
     State(state): State<AppState>,
     headers: HeaderMap,
-) -> Result<impl IntoResponse, (StatusCode, String)> {
+) -> Result<impl IntoResponse, HandlerError> {
     let token = if let Some(auth_header) = headers
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
@@ -66,35 +67,45 @@ pub async fn dashboard_ws_handler(
             .ok_or_else(|| {
                 (
                     StatusCode::UNAUTHORIZED,
-                    "Invalid Authorization header format".to_string(),
+                    "Invalid Authorization header format",
                 )
+                    .into_response()
             })?
             .to_string()
     } else {
         crate::auth::middleware::extract_jwt_cookie(&headers)
-            .ok_or_else(|| (StatusCode::UNAUTHORIZED, "Missing JWT cookie".to_string()))?
+            .ok_or_else(|| (StatusCode::UNAUTHORIZED, "Missing JWT cookie").into_response())?
     };
 
     let claims = crate::auth::jwt::verify_jwt(&token, &state.auth.jwt_secret).map_err(|e| {
         warn!("WebSocket JWT verification failed: {}", e);
-        (StatusCode::UNAUTHORIZED, format!("Invalid token: {}", e))
+        (StatusCode::UNAUTHORIZED, format!("Invalid token: {}", e)).into_response()
     })?;
 
     // Only admin users can access the dashboard WebSocket
     if claims.role != UserRole::Admin {
-        return Err((StatusCode::FORBIDDEN, "Admin access required".to_string()));
+        return Err((StatusCode::FORBIDDEN, "Admin access required")
+            .into_response()
+            .into());
     }
 
     // HTTP ダッシュボードAPIと同様に、パスワード変更/リセット後の旧トークンを無効化する。
     // WebSocket は HTTP の require_jwt_auth ミドルウェアを通らないため、ここで明示的に検査する。
-    crate::auth::middleware::enforce_session_not_revoked(&state.db_pool, &claims)
-        .await
-        .map_err(|_| {
-            (
+    if let Err(error) =
+        crate::auth::middleware::enforce_session_not_revoked(&state.db_pool, &claims).await
+    {
+        let response = error.into_response();
+        // Preserve the existing sign-in hint only for revoked sessions.
+        if response.status() == StatusCode::UNAUTHORIZED {
+            return Err((
                 StatusCode::UNAUTHORIZED,
-                "Session revoked: please sign in again".to_string(),
+                "Session revoked: please sign in again",
             )
-        })?;
+                .into_response()
+                .into());
+        }
+        return Err(response.into());
+    }
 
     debug!("WebSocket authenticated for user: {}", claims.sub);
 

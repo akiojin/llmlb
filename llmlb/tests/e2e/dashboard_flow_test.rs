@@ -313,7 +313,7 @@ async fn test_dashboard_stats_uses_persisted_endpoint_counters() {
 }
 
 #[tokio::test]
-async fn test_dashboard_stats_keeps_last_known_persisted_totals_when_db_unavailable() {
+async fn test_dashboard_stats_keeps_last_known_totals_when_statistics_unavailable() {
     let (app, db_pool, jwt) = build_app().await;
 
     let endpoint = Endpoint::new(
@@ -388,10 +388,15 @@ async fn test_dashboard_stats_keeps_last_known_persisted_totals_when_db_unavaila
     assert_eq!(first_stats["total_output_tokens"].as_u64(), Some(60));
     assert_eq!(first_stats["total_tokens"].as_u64(), Some(100));
 
-    // Simulate DB outage and verify stats still return the last persisted values.
-    db_pool.close().await;
-
+    // Keep authentication available while the statistics source fails.
+    for table in ["endpoints", "request_history", "audit_log_entries"] {
+        sqlx::query(&format!("ALTER TABLE {table} RENAME TO offline_{table}"))
+            .execute(&db_pool)
+            .await
+            .unwrap();
+    }
     let second_response = app
+        .clone()
         .oneshot(
             Request::builder()
                 .method("GET")
@@ -415,6 +420,19 @@ async fn test_dashboard_stats_keeps_last_known_persisted_totals_when_db_unavaila
     assert_eq!(second_stats["total_input_tokens"].as_u64(), Some(40));
     assert_eq!(second_stats["total_output_tokens"].as_u64(), Some(60));
     assert_eq!(second_stats["total_tokens"].as_u64(), Some(100));
+
+    // If account authorization itself cannot run, cached data must not be served.
+    db_pool.close().await;
+    let denied = app
+        .oneshot(
+            Request::get("/api/dashboard/stats")
+                .header("authorization", format!("Bearer {jwt}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(denied.status(), StatusCode::SERVICE_UNAVAILABLE);
 }
 
 #[tokio::test]

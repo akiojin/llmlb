@@ -1,6 +1,6 @@
 //! 認証・アカウント管理（ログイン/ユーザー/APIキー/登録申請）のルート
 
-use crate::api::{api_keys, auth, registration_requests, users};
+use crate::api::{api_keys, auth, organizations as org, registration_requests, users};
 use crate::common::auth::{ApiKeyPermission, UserRole};
 use crate::AppState;
 use axum::{
@@ -24,6 +24,62 @@ pub(super) fn routes(state: &AppState) -> Router<AppState> {
             crate::auth::middleware::require_jwt_auth_middleware,
         ));
 
+    // Organization administration never accepts API keys.
+    let membership = Router::new()
+        .route("/me/organizations", get(org::mine))
+        .route("/me/invitations/{id}/accept", post(org::accept))
+        .route("/organizations/{id}/members", get(org::members))
+        .route(
+            "/organizations/{id}/members/{user_id}",
+            put(org::change_role).delete(org::remove_member),
+        )
+        .route("/organizations/{id}/invitations", post(org::invite))
+        .route(
+            "/organizations/{id}/invitations/{invite_id}",
+            delete(org::cancel),
+        )
+        .layer(middleware::from_fn(
+            crate::auth::middleware::require_password_changed_middleware,
+        ))
+        .layer(middleware::from_fn(
+            crate::auth::middleware::csrf_protect_middleware,
+        ))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            crate::auth::middleware::require_jwt_auth_middleware,
+        ));
+
+    let organizations = Router::new()
+        // Registration decisions require an authenticated global admin, never delegated keys.
+        .route(
+            "/registration-requests/{id}/approve",
+            post(registration_requests::approve),
+        )
+        .route(
+            "/registration-requests/{id}",
+            delete(registration_requests::reject),
+        )
+        .route("/organizations/{id}/archive", post(org::archive))
+        .route("/organizations/{id}/restore", post(org::restore))
+        .route(
+            "/organizations",
+            get(crate::api::organizations::list).post(crate::api::organizations::create),
+        )
+        .route("/organizations/{id}", get(org::detail).put(org::rename))
+        .layer(middleware::from_fn(
+            crate::auth::middleware::require_admin_role_middleware,
+        ))
+        .layer(middleware::from_fn(
+            crate::auth::middleware::require_password_changed_middleware,
+        ))
+        .layer(middleware::from_fn(
+            crate::auth::middleware::csrf_protect_middleware,
+        ))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            crate::auth::middleware::require_jwt_auth_middleware,
+        ));
+
     // 管理系API（運用/自動化向け）
     //
     // 許可される認証:
@@ -34,14 +90,6 @@ pub(super) fn routes(state: &AppState) -> Router<AppState> {
     let users_routes = Router::new()
         .route("/users", get(users::list_users).post(users::create_user))
         .route("/registration-requests", get(registration_requests::list))
-        .route(
-            "/registration-requests/{id}/approve",
-            post(registration_requests::approve),
-        )
-        .route(
-            "/registration-requests/{id}",
-            delete(registration_requests::reject),
-        )
         .route(
             "/users/{id}",
             put(users::update_user).delete(users::delete_user),
@@ -90,6 +138,9 @@ pub(super) fn routes(state: &AppState) -> Router<AppState> {
         .route("/auth/forgot-password", post(auth::forgot_password))
         .route("/auth/reset-password", post(auth::reset_password))
         .merge(auth_routes)
+        .merge(organizations)
+        .merge(membership)
+        .route("/auth/accept-invitation", post(org::join))
         .merge(users_routes)
         .merge(my_api_keys_routes)
 }

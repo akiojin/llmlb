@@ -63,7 +63,27 @@ export class RegistrationApi {
     expect(await response.json()).not.toHaveProperty('token')
   }
 
+  organizationId?: string
+
+  async createOrganization(): Promise<string> {
+    const admin = (await this.users()).find(u => u.username === 'admin')!
+    const response = await this.request.post('/api/organizations', {
+      headers: this.headers,
+      data: { name: this.prefix, administrators: [{ user_id: admin.id }] },
+    })
+    expect(response.status()).toBe(201)
+    const id: string = (await response.json()).organization.id
+    this.organizationId = id
+    return id
+  }
+
   async cleanup(): Promise<void> {
+    if (this.organizationId) {
+      const response = await this.request.post(`/api/organizations/${this.organizationId}/archive`, {
+        headers: this.headers, data: { name: this.prefix },
+      })
+      expect(response.status()).toBe(204)
+    }
     for (const item of (await this.pending()).filter((item) => item.username.startsWith(this.prefix))) {
       const response = await this.request.delete(`/api/registration-requests/${item.id}`, { headers: this.headers })
       expect(response.status()).toBe(204)

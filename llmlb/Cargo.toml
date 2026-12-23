@@ -8,6 +8,9 @@ repository.workspace = true
 build = "build.rs"
 
 [dependencies]
+icu_normalizer = "2.2"
+icu_casemap = "=2.2.0"
+icu_properties = "2.2"
 # 非同期ランタイム
 tokio = { workspace = true }
 

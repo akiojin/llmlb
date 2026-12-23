@@ -44,6 +44,15 @@ function setup(isViewer = false) {
 }
 
 describe('dashboard request activity (Issue #937)', () => {
+  it('keeps instance token totals and request records out of viewer sessions', async () => {
+    vi.spyOn(dashboardApi, 'getActivity').mockResolvedValue(activity)
+    const { result } = setup(true)
+    await act(() => vi.advanceTimersByTimeAsync(5001))
+    expect(dashboardApi.getDailyTokenStats).not.toHaveBeenCalled()
+    expect(dashboardApi.getRequestResponses).not.toHaveBeenCalled()
+    expect(result.current.todayRequests).toBeUndefined()
+  })
+
   it('reads today requests from the UTC daily count rather than lifetime totals and refreshes every five seconds', async () => {
     vi.setSystemTime(new Date('2026-10-23T03:00:00Z'))
     vi.spyOn(dashboardApi, 'getActivity').mockResolvedValue(activity)
@@ -51,7 +60,7 @@ describe('dashboard request activity (Issue #937)', () => {
       { date: '2026-10-22', request_count: 999, total_input_tokens: 0, total_output_tokens: 0, total_tokens: 0 },
       { date: '2026-10-23', request_count: 27, total_input_tokens: 0, total_output_tokens: 0, total_tokens: 0 },
     ])
-    const { result } = setup(true)
+    const { result } = setup(false)
     await act(() => vi.advanceTimersByTimeAsync(1))
     expect(getDaily).toHaveBeenCalledWith(1)
     expect(result.current.todayRequests).toBe(27)

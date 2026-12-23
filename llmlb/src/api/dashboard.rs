@@ -306,7 +306,10 @@ pub async fn get_request_history(State(state): State<AppState>) -> Json<Vec<Requ
 }
 
 /// GET /api/dashboard/overview
-pub async fn get_overview(State(state): State<AppState>) -> Json<DashboardOverview> {
+pub async fn get_overview(
+    State(state): State<AppState>,
+    axum::Extension(claims): axum::Extension<crate::common::auth::Claims>,
+) -> Json<DashboardOverview> {
     let started = Instant::now();
     let endpoints = collect_endpoints(&state).await;
     let stats = collect_stats(&state).await;
@@ -315,7 +318,12 @@ pub async fn get_overview(State(state): State<AppState>) -> Json<DashboardOvervi
     let operations = collect_operations(&stats, &endpoints, operation_token_totals, &endpoint_tps);
     let capacity = collect_capacity(&state, &endpoints).await;
     let action_items = collect_action_items(&operations);
-    let history = collect_history(&state).await;
+    // Do not expose the admin-only history via this composite endpoint.
+    let history = if claims.role == crate::common::auth::UserRole::Admin {
+        collect_history(&state).await
+    } else {
+        Vec::new()
+    };
     let generation_time_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
     let generated_at = Utc::now();
     Json(DashboardOverview {

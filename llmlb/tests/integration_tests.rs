@@ -4,6 +4,9 @@
 #[path = "support/mod.rs"]
 mod support;
 
+#[path = "integration/organization_create.rs"]
+mod organization_create;
+
 #[path = "integration/model_info_test.rs"]
 mod model_info_test;
 

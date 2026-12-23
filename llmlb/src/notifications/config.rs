@@ -191,6 +191,16 @@ pub struct LoadedSettings {
     pub invalid: Vec<InvalidSetting>,
 }
 
+/// Invitations use the supplied recipient, independent of digest recipients and scheduling.
+pub(crate) fn invitation_delivery_enabled(
+    loaded: &LoadedSettings,
+    credentials: &SmtpCredentials,
+) -> bool {
+    loaded.settings.enabled
+        && !loaded.invalid.iter().any(|item| item.key == KEY_ENABLED)
+        && smtp_config(loaded, credentials).is_ok()
+}
+
 /// `settings` テーブルから通知設定を読む
 ///
 /// 保存されていないキーは既定値になる。汎用の設定 API や DB の直接編集で
@@ -742,6 +752,18 @@ mod tests {
         assert_eq!(config.from, "llmlb@example.com");
         assert_eq!(config.username, "mailer");
         assert_eq!(config.password, "s3cret");
+    }
+
+    #[test]
+    fn invitation_delivery_does_not_require_an_admin_mailbox() {
+        let mut settings = loaded(complete_settings());
+        assert!(resolve_delivery(&settings, &credentials(), &[]).is_err());
+        assert!(invitation_delivery_enabled(&settings, &credentials()));
+        settings.settings.enabled = false;
+        assert!(!invitation_delivery_enabled(&settings, &credentials()));
+        settings.settings.enabled = true;
+        settings.settings.smtp_host.clear();
+        assert!(!invitation_delivery_enabled(&settings, &credentials()));
     }
 
     #[test]

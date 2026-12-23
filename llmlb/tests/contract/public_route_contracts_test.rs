@@ -55,6 +55,7 @@ struct LbWithEndpoint {
     client: Client,
     admin_jwt: String,
     viewer_jwt: String,
+    db_pool: SqlitePool,
     endpoint_id: String,
 }
 
@@ -135,6 +136,7 @@ impl LbWithEndpoint {
             client,
             admin_jwt,
             viewer_jwt,
+            db_pool,
             endpoint_id,
         }
     }
@@ -294,7 +296,71 @@ async fn playground_and_endpoint_proxy_routes_forward_chat_completions() {
         );
     }
 
-    // Chat は viewer も使えるが、Load Test は admin ロール限定。
+    // Use the same credentials across membership changes, with real forwarding to the mock.
+    let viewer = llmlb::db::users::find_by_username(&lb.db_pool, "route-contract-viewer")
+        .await
+        .unwrap()
+        .unwrap();
+    let key = llmlb::db::api_keys::create(
+        &lb.db_pool,
+        "viewer",
+        viewer.id,
+        None,
+        vec![llmlb::common::auth::ApiKeyPermission::OpenaiInference],
+    )
+    .await
+    .unwrap();
+    let proxy = format!("/api/endpoints/{}/chat/completions", lb.endpoint_id);
+    for id in ["a", "b"] {
+        sqlx::query("INSERT INTO organizations VALUES(?,?,?,'active')")
+            .bind(id)
+            .bind(id)
+            .bind(id)
+            .execute(&lb.db_pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO organization_memberships SELECT ?,id,'admin' FROM users WHERE username='route-contract-admin'",
+        )
+        .bind(id)
+        .execute(&lb.db_pool)
+        .await
+        .unwrap();
+    }
+    let routes = [
+        (PLAYGROUND_CHAT, &lb.viewer_jwt),
+        (proxy.as_str(), &lb.viewer_jwt),
+        ("/v1/chat/completions", &key.key),
+    ];
+    for (path, credential) in routes {
+        let response = lb.chat(path, credential).await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        if path.starts_with("/v1/") {
+            assert_openai_membership_error(response, StatusCode::FORBIDDEN).await;
+        }
+    }
+    let add_a = "INSERT INTO organization_memberships SELECT 'a',id,'member' FROM users WHERE username='route-contract-viewer'";
+    let add_b = "INSERT INTO organization_memberships SELECT 'b',id,'member' FROM users WHERE username='route-contract-viewer'";
+    let remove_a =
+        "DELETE FROM organization_memberships WHERE organization_id='a' AND role='member'";
+    let archive_b = "UPDATE organizations SET state='archived' WHERE id='b'";
+    for (change, expected) in [
+        (add_a, StatusCode::OK),
+        (add_b, StatusCode::OK),
+        (remove_a, StatusCode::OK),
+        (archive_b, StatusCode::FORBIDDEN),
+        (add_a, StatusCode::OK),
+    ] {
+        sqlx::query(change).execute(&lb.db_pool).await.unwrap();
+        for (path, credential) in routes {
+            assert_eq!(
+                lb.chat(path, credential).await.status(),
+                expected,
+                "{change}: {path}"
+            );
+        }
+    }
+    // Load tests remain admin-only even for an active member.
     let response = lb.chat(PLAYGROUND_CHAT, &lb.viewer_jwt).await;
     assert_eq!(response.status(), StatusCode::OK);
     let response = lb.chat(PLAYGROUND_LOAD_TEST_CHAT, &lb.viewer_jwt).await;
@@ -305,6 +371,32 @@ async fn playground_and_endpoint_proxy_routes_forward_chat_completions() {
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
     let body: Value = response.json().await.expect("unknown endpoint error json");
     assert!(body["error"].is_string());
+
+    // This isolated fixture now has a broken membership lookup. No cached grant may survive it.
+    sqlx::query("ALTER TABLE organization_memberships RENAME TO unavailable_memberships")
+        .execute(&lb.db_pool)
+        .await
+        .unwrap();
+    for (path, credential) in routes {
+        let response = lb.chat(path, credential).await;
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        if path.starts_with("/v1/") {
+            assert_openai_membership_error(response, StatusCode::SERVICE_UNAVAILABLE).await;
+        }
+    }
+    let response = lb
+        .client
+        .post(lb.url("/v1/messages"))
+        .header("anthropic-version", "2023-06-01")
+        .header("x-api-key", &key.key)
+        .json(&json!({}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let body: Value = response.json().await.unwrap();
+    assert_eq!(body["type"], "error");
+    assert_eq!(body["error"]["type"], "api_error");
 }
 
 #[tokio::test]
@@ -542,4 +634,157 @@ async fn model_lookup_route_returns_the_model_or_an_openai_error() {
     assert_eq!(body["error"]["code"], "model_not_found");
     assert_eq!(body["error"]["type"], "invalid_request_error");
     assert!(body["error"]["message"].is_string());
+}
+
+async fn assert_openai_membership_error(response: reqwest::Response, status: StatusCode) {
+    assert_eq!(response.headers()["content-type"], "application/json");
+    let body: Value = response.json().await.unwrap();
+    assert_eq!(body["error"]["code"], status.as_u16());
+    assert_eq!(body["error"]["type"], "invalid_request_error");
+    assert!(body["error"]["message"]
+        .as_str()
+        .is_some_and(|s| !s.is_empty()));
+}
+
+#[tokio::test]
+#[serial]
+async fn upgrade_rehearsal_existing_credentials_require_accepted_membership() {
+    let lb = LbWithEndpoint::spawn().await;
+    let email = "existing@example.org";
+    let session = create_user_jwt(&lb.db_pool, email, UserRole::Viewer).await;
+    let viewer = llmlb::db::users::find_by_username(&lb.db_pool, email)
+        .await
+        .unwrap()
+        .unwrap();
+    let key = llmlb::db::api_keys::create(
+        &lb.db_pool,
+        "existing",
+        viewer.id,
+        None,
+        vec![llmlb::common::auth::ApiKeyPermission::OpenaiInference],
+    )
+    .await
+    .unwrap();
+    let admin = llmlb::db::users::find_by_username(&lb.db_pool, "route-contract-admin")
+        .await
+        .unwrap()
+        .unwrap();
+    let created = lb
+        .client
+        .post(lb.url("/api/organizations"))
+        .bearer_auth(&lb.admin_jwt)
+        .json(&json!({"name":"Existing users","administrators":[{"user_id":admin.id}]}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let org = created.json::<Value>().await.unwrap()["organization"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let invite = lb
+        .client
+        .post(lb.url(&format!("/api/organizations/{org}/invitations")))
+        .bearer_auth(&lb.admin_jwt)
+        .json(&json!({"email":email,"role":"member"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(invite.status(), StatusCode::CREATED);
+    let credentials = [
+        (PLAYGROUND_CHAT, &session),
+        ("/v1/chat/completions", &key.key),
+    ];
+    for (path, token) in credentials {
+        assert_eq!(lb.chat(path, token).await.status(), StatusCode::FORBIDDEN);
+    }
+    let mine = lb
+        .client
+        .get(lb.url("/api/me/organizations"))
+        .bearer_auth(&session);
+    let pending = mine
+        .try_clone()
+        .unwrap()
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    assert_eq!(pending["memberships"], json!([]));
+    let id = pending["invitations"][0]["id"].as_str().unwrap();
+    let accepted = lb
+        .client
+        .post(lb.url(&format!("/api/me/invitations/{id}/accept")))
+        .bearer_auth(&session)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(accepted.status(), StatusCode::NO_CONTENT);
+    let active = mine.send().await.unwrap().json::<Value>().await.unwrap();
+    assert_eq!(active["memberships"][0]["id"], org);
+    assert_eq!(active["memberships"][0]["role"], "member");
+    for (path, token) in credentials {
+        assert_eq!(lb.chat(path, token).await.status(), StatusCode::OK);
+    }
+}
+
+#[cfg(debug_assertions)]
+#[tokio::test]
+#[serial]
+async fn debug_login_works_for_both_playgrounds_without_a_database_admin_for_the_token() {
+    let lb = LbWithEndpoint::spawn().await;
+    let login = lb
+        .client
+        .post(lb.url("/api/auth/login"))
+        .json(&json!({"username":"admin","password":"test"}))
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    assert_eq!(login["user"]["id"], Uuid::nil().to_string());
+    let jwt = login["token"].as_str().unwrap();
+    let direct = format!("/api/endpoints/{}/chat/completions", lb.endpoint_id);
+    for path in [PLAYGROUND_CHAT, direct.as_str()] {
+        assert_eq!(lb.chat(path, jwt).await.status(), StatusCode::OK);
+    }
+}
+
+#[tokio::test]
+#[serial]
+async fn nil_viewer_jwt_cannot_bypass_membership() {
+    let lb = LbWithEndpoint::spawn().await;
+    let jwt = llmlb::auth::jwt::create_jwt(
+        &Uuid::nil().to_string(),
+        UserRole::Viewer,
+        &crate::support::lb::test_jwt_secret(),
+        false,
+        0,
+    )
+    .unwrap();
+    assert!(matches!(
+        lb.chat(PLAYGROUND_CHAT, &jwt).await.status(),
+        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN
+    ));
+}
+
+#[cfg(not(debug_assertions))]
+#[tokio::test]
+#[serial]
+async fn nil_admin_jwt_is_rejected_outside_debug_builds() {
+    let lb = LbWithEndpoint::spawn().await;
+    let jwt = llmlb::auth::jwt::create_jwt(
+        &Uuid::nil().to_string(),
+        UserRole::Admin,
+        &crate::support::lb::test_jwt_secret(),
+        false,
+        0,
+    )
+    .unwrap();
+    assert_eq!(
+        lb.chat(PLAYGROUND_CHAT, &jwt).await.status(),
+        StatusCode::UNAUTHORIZED
+    );
 }

@@ -63,6 +63,23 @@ async fn request(
     )
 }
 
+async fn approval(pool: &SqlitePool, role: &str) -> Value {
+    let org = Uuid::new_v4();
+    sqlx::query("INSERT INTO organizations VALUES(?, 'East', 'east', 'active')")
+        .bind(org.to_string())
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO organization_memberships SELECT ?,id,'admin' FROM users WHERE role='admin'",
+    )
+    .bind(org.to_string())
+    .execute(pool)
+    .await
+    .unwrap();
+    json!({"role":role,"organization_id":org,"organization_role":"member"})
+}
+
 async fn submit(app: &Router, username: &str) -> (StatusCode, Value) {
     request(
         app,
@@ -166,7 +183,41 @@ async fn registration_requests_approve_each_explicit_role_and_login() {
                 .0,
             StatusCode::UNPROCESSABLE_ENTITY
         );
-        let (status, user) = request(&app, "POST", &uri, Some(&admin), json!({"role":role})).await;
+        assert_eq!(
+            request(&app, "POST", &uri, Some(&admin), json!({"role":role}))
+                .await
+                .0,
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(pending_id(&app, &admin).await, id);
+        let assignment = approval(&pool, role).await;
+        let issuer = llmlb::db::users::find_by_username(&pool, "admin@example.com")
+            .await
+            .unwrap()
+            .unwrap();
+        let key = llmlb::db::api_keys::create(
+            &pool,
+            "users",
+            issuer.id,
+            None,
+            vec![ApiKeyPermission::UsersManage],
+        )
+        .await
+        .unwrap();
+        for (method, path) in [
+            ("POST", uri.clone()),
+            ("DELETE", format!("/api/registration-requests/{id}")),
+        ] {
+            let status = request(&app, method, &path, Some(&key.key), assignment.clone())
+                .await
+                .0;
+            assert!(matches!(
+                status,
+                StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN
+            ));
+        }
+        assert_eq!(pending_id(&app, &admin).await, id);
+        let (status, user) = request(&app, "POST", &uri, Some(&admin), assignment.clone()).await;
         assert_eq!(status, StatusCode::CREATED);
         assert_eq!(user["role"], role);
         assert_eq!(user["username"], "approved@example.com");
@@ -177,7 +228,7 @@ async fn registration_requests_approve_each_explicit_role_and_login() {
             .unwrap();
         assert_eq!(count, 0);
         assert_eq!(
-            request(&app, "POST", &uri, Some(&admin), json!({"role":role}))
+            request(&app, "POST", &uri, Some(&admin), assignment)
                 .await
                 .0,
             StatusCode::NOT_FOUND
@@ -424,7 +475,7 @@ async fn registration_requests_approval_rolls_back_when_user_insert_fails() {
             "POST",
             &format!("/api/registration-requests/{id}/approve"),
             Some(&admin),
-            json!({"role":"viewer"})
+            approval(&pool, "viewer").await
         )
         .await
         .0,
@@ -570,7 +621,7 @@ async fn registration_requests_leave_existing_v1_api_key_contract_unchanged() {
                         "POST",
                         &format!("/api/registration-requests/{id}/approve"),
                         Some(&admin),
-                        json!({"role":"viewer"})
+                        approval(&pool, "viewer").await
                     )
                     .await
                     .0,

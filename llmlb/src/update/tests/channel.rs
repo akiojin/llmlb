@@ -630,11 +630,11 @@ async fn the_channel_stays_if_the_previous_result_cannot_be_removed() {
 #[tokio::test]
 async fn an_old_failure_does_not_reopen_the_gate() {
     let w = World::new().await;
-    let before = w.manager.selection();
+    let before = w.manager.approval(ApplyRequestMode::Normal, None);
     w.switch(ReleaseCandidates).await.unwrap();
     w.manager.inner.gate.start_rejecting();
     let error = anyhow::anyhow!("old");
-    w.manager.record_apply_failure(before, &error).await;
+    w.manager.record_request_failure(&before, &error).await;
     assert!(w.manager.inner.gate.is_rejecting());
 }
 
@@ -663,11 +663,10 @@ async fn nothing_started_before_the_switch_touches_the_new_candidate() {
             version: Some("4.5.1".into()),
             schedule: None,
         };
-        assert!(w.manager.apply_flow(&request).await.is_err());
+        let error = w.manager.apply_flow(&request).await.unwrap_err();
+        w.manager.record_request_failure(&request, &error).await;
     }
     assert!(!w.manager.inner.gate.is_rejecting());
-    let error = anyhow::anyhow!("old");
-    w.manager.record_apply_failure(before, &error).await;
     w.manager
         .set_payload_error(before, "4.5.1", "old".into())
         .await;

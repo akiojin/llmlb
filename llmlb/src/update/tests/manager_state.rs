@@ -912,7 +912,7 @@ async fn apply_failure_persists_reason_and_keeps_server_available() {
     manager.inner.gate.start_rejecting();
     let error = anyhow::anyhow!("access denied").context("Failed to stage Windows update helper");
     manager
-        .record_apply_failure(manager.selection(), &error)
+        .record_request_failure(&manager.approval(ApplyRequestMode::Normal, None), &error)
         .await;
     assert!(!manager.inner.gate.is_rejecting());
     assert!(!manager.inner.shutdown.is_shutdown_requested());
@@ -938,7 +938,10 @@ async fn apply_failure_preserves_version_already_recorded_by_drain_timeout() {
         failed_at: Utc::now(),
     };
     manager
-        .record_apply_failure(manager.selection(), &anyhow::anyhow!("Drain timed out"))
+        .record_request_failure(
+            &manager.approval(ApplyRequestMode::Normal, None),
+            &anyhow::anyhow!("Drain timed out"),
+        )
         .await;
     assert_eq!(manager.get_history()[0].version, "6.3.9");
     assert!(

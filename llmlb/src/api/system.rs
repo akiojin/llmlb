@@ -164,20 +164,6 @@ pub async fn apply_update(
             .into_response();
     }
 
-    let selection = state.lifecycle.update_manager.selection();
-    if let Err(error) = state
-        .lifecycle
-        .update_manager
-        .validate_apply_environment()
-        .await
-    {
-        state
-            .lifecycle
-            .update_manager
-            .record_apply_failure(selection, &error)
-            .await;
-        return AppError(LbError::Conflict(format!("{error:#}"))).into_response();
-    }
     let version = body.unwrap_or_default().0.version;
     match state
         .lifecycle
@@ -193,7 +179,7 @@ pub async fn apply_update(
             }),
         )
             .into_response(),
-        Err(err) => AppError(LbError::Conflict(err.to_string())).into_response(),
+        Err(err) => AppError(LbError::Conflict(format!("{err:#}"))).into_response(),
     }
 }
 
@@ -210,20 +196,6 @@ pub async fn apply_force_update(
             .into_response();
     }
 
-    let selection = state.lifecycle.update_manager.selection();
-    if let Err(error) = state
-        .lifecycle
-        .update_manager
-        .validate_apply_environment()
-        .await
-    {
-        state
-            .lifecycle
-            .update_manager
-            .record_apply_failure(selection, &error)
-            .await;
-        return AppError(LbError::Conflict(format!("{error:#}"))).into_response();
-    }
     let version = body.unwrap_or_default().0.version;
     match state
         .lifecycle
@@ -240,7 +212,7 @@ pub async fn apply_force_update(
             }),
         )
             .into_response(),
-        Err(err) => AppError(LbError::Conflict(err.to_string())).into_response(),
+        Err(err) => AppError(LbError::Conflict(format!("{err:#}"))).into_response(),
     }
 }
 

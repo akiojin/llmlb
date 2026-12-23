@@ -3,7 +3,6 @@
 //! ペイロード準備完了を確認し、ドレイン待機を経て内部適用/インストーラ実行へ
 //! 遷移させる。状態遷移とタイムアウト処理を担う。
 
-use super::channel::Selection;
 use super::dto::*;
 use super::helper::{
     spawn_internal_apply_update, spawn_internal_run_installer, write_restart_args_file,
@@ -15,17 +14,7 @@ use std::time::Duration;
 use tokio::sync::RwLockWriteGuard;
 
 impl UpdateManager {
-    /// Persist failures that happen before a helper can record its own outcome.
-    ///
-    /// Records nothing if the channel was switched after `selection` was taken.
-    pub async fn record_apply_failure(&self, selection: Selection, error: &anyhow::Error) {
-        let state = self.inner.state.write().await;
-        if self.selection() == selection {
-            self.fail(state, error).await;
-        }
-    }
-
-    /// 要求された適用の失敗を記録する
+    /// 要求された適用の失敗を、ヘルパーが自分の結果を残せるようになる前に記録する
     ///
     /// 適用を始める前に要求が無効になっていたら、見つかっている版は試していないため失敗とせず、
     /// 承認した版が適用されなかったことだけを履歴に残す。
@@ -38,9 +27,11 @@ impl UpdateManager {
         if self.selection() != request.selection {
             return;
         }
-        if matches!(&*state, UpdateState::Available { .. })
-            && self.check_request(request, &state).is_err()
-        {
+        let not_started = matches!(
+            &*state,
+            UpdateState::Available { .. } | UpdateState::UpToDate { .. }
+        );
+        if not_started && self.check_request(request, &state).is_err() {
             drop(state);
             // 予約は、取り消されたか、対象の版を示したまま残っている
             if request.schedule.is_none() {
@@ -57,9 +48,7 @@ impl UpdateManager {
             }
             return;
         }
-        if let Some(schedule) = &request.schedule {
-            self.finish_schedule(&schedule.target_version);
-        }
+        self.finish_schedule(|stored| Some(stored) == request.schedule.as_ref());
         self.fail(state, error).await;
     }
 
@@ -117,7 +106,7 @@ impl UpdateManager {
     }
 
     /// Fail before draining/shutdown when a remote browser cannot approve UAC.
-    pub async fn validate_apply_environment(&self) -> Result<()> {
+    pub(super) async fn validate_apply_environment(&self) -> Result<()> {
         #[cfg(windows)]
         {
             let payload = {
@@ -218,7 +207,7 @@ impl UpdateManager {
                 started_at: applying_started_at,
                 timeout_at: None,
             };
-            self.finish_schedule(&latest);
+            self.finish_schedule(|stored| stored.target_version == latest);
             latest
         };
 

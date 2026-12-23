@@ -385,7 +385,7 @@ impl UpdateManager {
             return Err(anyhow!("No schedule exists"));
         }
         #[cfg(any(target_os = "windows", target_os = "macos"))]
-        self.notify_tray_schedule(None);
+        self.notify_tray_schedule(self.get_schedule()?);
         Ok(())
     }
 
@@ -544,9 +544,12 @@ impl UpdateManager {
     /// Returns `true` when the request is expected to be queued (e.g. payload not ready,
     /// in-flight requests exist, or apply cannot start immediately).
     pub async fn request_apply_normal(&self, version: Option<String>) -> Result<bool> {
+        let approval = self.approval(ApplyRequestMode::Normal, version);
+        self.validate_approved_environment(&approval).await?;
         let queued = self.will_normal_apply_be_queued().await;
         let state = self.inner.state.read().await;
-        check_approval(version.as_deref(), &state)?;
+        self.check_request(&approval, &state)?;
+        let version = approval.version;
         let version = version.or_else(|| state.offered_version().map(str::to_string));
         self.request_apply(ApplyRequestMode::Normal, version);
         Ok(queued)
@@ -557,12 +560,25 @@ impl UpdateManager {
     /// Force apply requires an update payload that is already prepared (`available` + `payload=ready`).
     /// Returns the number of currently in-flight inference requests that may be dropped.
     pub async fn request_apply_force(&self, version: Option<String>) -> Result<usize> {
+        let approval = self.approval(ApplyRequestMode::Force, version);
+        self.validate_approved_environment(&approval).await?;
         let state = self.inner.state.read().await;
-        check_approval(version.as_deref(), &state)?;
+        self.check_request(&approval, &state)?;
+        let version = approval.version;
         let dropped_in_flight = self.validate_force_apply_request(&state)?;
         let version = version.or_else(|| state.offered_version().map(str::to_string));
         self.request_apply(ApplyRequestMode::Force, version);
         Ok(dropped_in_flight)
+    }
+
+    /// 承認された版だけを対象に、この環境で適用できるかを確かめ、できなければ失敗を記録する
+    async fn validate_approved_environment(&self, approval: &ApplyRequest) -> Result<()> {
+        self.check_request(approval, &*self.inner.state.read().await)?;
+        let checked = self.validate_apply_environment().await;
+        if let Err(error) = &checked {
+            self.record_request_failure(approval, error).await;
+        }
+        checked
     }
 
     /// Start background update check loop, apply loop, and schedule loop (idempotent).
@@ -700,17 +716,16 @@ impl UpdateManager {
         check_approval(request.version.as_deref(), state)
     }
 
-    /// 適用を始めたか失敗した版の予約を消し、同じ予約で繰り返さないようにする
-    pub(super) fn finish_schedule(&self, version: &str) {
-        let stored = self.get_schedule().ok().flatten();
-        if !stored.is_some_and(|sched| sched.target_version == version) {
+    /// 適用を始めたか失敗した予約なら消し、同じ予約で繰り返さないようにする
+    pub(super) fn finish_schedule(&self, finished: impl FnOnce(&schedule::UpdateSchedule) -> bool) {
+        if !matches!(self.get_schedule(), Ok(Some(stored)) if finished(&stored)) {
             return;
         }
         if let Err(error) = self.inner.schedule_store.remove() {
             tracing::warn!("Failed to remove the finished update schedule: {error:#}");
         }
         #[cfg(any(target_os = "windows", target_os = "macos"))]
-        self.notify_tray_schedule(None);
+        self.notify_tray_schedule(self.get_schedule().ok().flatten());
     }
 
     /// 応答用に、同じ時点のチャンネルと状態を返す

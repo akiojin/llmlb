@@ -92,17 +92,22 @@ impl ScheduleStore {
         Ok(())
     }
 
-    /// Remove the current schedule.
+    /// Remove the schedule that [`ScheduleStore::load`] returns.
+    ///
+    /// 旧版へ戻している間に作られた正式版の予約があれば、RC版の予約を消した後に現れる。
     pub fn remove(&self) -> Result<bool> {
-        let mut removed = false;
         for path in [&self.candidate, &self.stable] {
-            if path.exists() {
-                fs::remove_file(path)
-                    .with_context(|| format!("Failed to remove {}", path.display()))?;
-                removed = true;
+            // 空のファイルは予約とみなさない（`load` と同じ）
+            let Ok(size) = fs::metadata(path).map(|metadata| metadata.len()) else {
+                continue;
+            };
+            fs::remove_file(path)
+                .with_context(|| format!("Failed to remove {}", path.display()))?;
+            if size > 0 {
+                return Ok(true);
             }
         }
-        Ok(removed)
+        Ok(false)
     }
 }
 

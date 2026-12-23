@@ -26,16 +26,29 @@ fn hash_token(token: &str) -> String {
         .collect()
 }
 
-/// ユーザーのリセットトークンを発行し、平文トークンを返す
+/// 発行の結果
+#[derive(Debug, PartialEq, Eq)]
+pub enum Issued {
+    /// 発行した平文トークン
+    Token(String),
+    /// 上限（5分に1つ、24時間に5つ）に達している。発行済みのトークンは変えない
+    Limited,
+    /// `username` でサインインできるアカウントではなくなっている
+    AccountChanged,
+}
+
+/// `username` のアカウントのリセットトークンを発行する
 ///
-/// 上限（5分に1つ、24時間に5つ）に達していれば `Ok(None)` を返し、発行済みのトークンは変えない。
+/// 宛先を決めた後にログイン名の変更や停止が確定していることがあるため、発行と同じ
+/// トランザクションで確かめ直す。
 /// 発行すると以前のトークンは失効するため、有効なトークンは常に最新の1つだけ。
 /// 上限を数えるため、行は24時間残す。
 pub async fn issue(
     pool: &SqlitePool,
     user_id: Uuid,
+    username: &str,
     now: DateTime<Utc>,
-) -> Result<Option<String>, LbError> {
+) -> Result<Issued, LbError> {
     let failed = |e: sqlx::Error| LbError::Database(format!("Failed to issue reset token: {}", e));
     let user_id = user_id.to_string();
     let day_ago = (now - Duration::days(1)).timestamp_millis();
@@ -45,6 +58,18 @@ pub async fn issue(
 
     // 数えてから書くまでの間に、同時の申請を割り込ませない
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.map_err(failed)?;
+    let unchanged: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM users
+         WHERE id = ? AND username = ? AND service = 0 AND disabled_at IS NULL)",
+    )
+    .bind(&user_id)
+    .bind(username)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(failed)?;
+    if !unchanged {
+        return Ok(Issued::AccountChanged);
+    }
     let (issued, just_issued): (i64, bool) = sqlx::query_as(
         "SELECT COUNT(*), COALESCE(MAX(created_at), 0) > ?
          FROM password_reset_tokens WHERE user_id = ? AND created_at > ?",
@@ -56,7 +81,7 @@ pub async fn issue(
     .await
     .map_err(failed)?;
     if just_issued || issued >= MAX_PER_DAY {
-        return Ok(None);
+        return Ok(Issued::Limited);
     }
 
     sqlx::query("DELETE FROM password_reset_tokens WHERE user_id = ? AND created_at <= ?")
@@ -81,7 +106,7 @@ pub async fn issue(
     .map_err(failed)?;
     tx.commit().await.map_err(failed)?;
 
-    Ok(Some(token))
+    Ok(Issued::Token(token))
 }
 
 /// ユーザーの未使用のトークンを失効させる（発行数の上限には数え続ける）
@@ -137,10 +162,10 @@ mod tests {
     }
 
     async fn issued(pool: &SqlitePool, user_id: Uuid, ago: Duration) -> String {
-        issue(pool, user_id, Utc::now() - ago)
-            .await
-            .unwrap()
-            .expect("below the limit")
+        match issue(pool, user_id, "alice@example.com", Utc::now() - ago).await {
+            Ok(Issued::Token(token)) => token,
+            other => panic!("{other:?}"),
+        }
     }
 
     #[tokio::test]

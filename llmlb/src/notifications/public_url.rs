@@ -33,10 +33,13 @@ pub fn parse_public_url(input: &str) -> Result<String, &'static str> {
 }
 
 /// 保存されている公開URLを読む（未設定は `None`）
+///
+/// 検証を通らない値は、DB の直接編集などで入ったものとして未設定と同じに扱う。
 pub async fn load_public_url(pool: &SqlitePool) -> Result<Option<String>, LbError> {
-    crate::db::settings::SettingsStorage::new(pool.clone())
+    let stored = crate::db::settings::SettingsStorage::new(pool.clone())
         .get_setting(KEY_PUBLIC_URL)
-        .await
+        .await?;
+    Ok(stored.and_then(|value| parse_public_url(&value).ok()))
 }
 
 /// 検証済みの公開URLを、変更の監査と同時に保存する（`None` は未設定に戻す）

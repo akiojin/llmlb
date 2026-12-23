@@ -652,10 +652,18 @@ async fn issue_reset_token(
     user_id: uuid::Uuid,
     ago: chrono::Duration,
 ) -> String {
-    llmlb::db::password_reset_tokens::issue(db_pool, user_id, chrono::Utc::now() - ago)
-        .await
-        .unwrap()
-        .expect("below the limit")
+    use llmlb::db::password_reset_tokens::{issue, Issued};
+    match issue(
+        db_pool,
+        user_id,
+        "alice@example.com",
+        chrono::Utc::now() - ago,
+    )
+    .await
+    {
+        Ok(Issued::Token(token)) => token,
+        other => panic!("{other:?}"),
+    }
 }
 
 async fn create_email_user(db_pool: &SqlitePool, email: &str, password: &str) -> uuid::Uuid {

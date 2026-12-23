@@ -8,7 +8,7 @@ use super::{
 };
 use crate::common::auth::User;
 use crate::common::error::LbError;
-use crate::db::password_reset_tokens::{issue, TTL_MINUTES};
+use crate::db::password_reset_tokens::{issue, Issued, TTL_MINUTES};
 use crate::db::settings::SettingsStorage;
 use chrono::{DateTime, Local, Utc};
 use sqlx::SqlitePool;
@@ -73,8 +73,13 @@ pub async fn send_password_reset(
     let (Some(public_url), None) = (public_url, status.reason) else {
         return Ok(ResetMail::Unavailable);
     };
-    let Some(token) = issue(pool, user.id, now).await.map_err(failed)? else {
-        return Ok(ResetMail::Limited);
+    let issued = issue(pool, user.id, &user.username, now)
+        .await
+        .map_err(failed)?;
+    let token = match issued {
+        Issued::Token(token) => token,
+        Issued::Limited => return Ok(ResetMail::Limited),
+        Issued::AccountChanged => return Ok(ResetMail::NotEligible),
     };
 
     let link = format!("{public_url}/dashboard/reset-password.html#token={token}");

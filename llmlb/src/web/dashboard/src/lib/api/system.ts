@@ -61,6 +61,8 @@ export interface ScheduleInfo {
   created_at: string
 }
 
+export type UpdateChannel = 'stable' | 'release_candidates'
+
 export interface HistoryEntry {
   kind: 'applied' | 'failed' | 'rollback'
   version: string
@@ -133,6 +135,13 @@ export const systemApi = {
   cancelSchedule: () =>
     fetchWithAuth<{ cancelled: true }>('/api/system/update/schedule', {
       method: 'DELETE',
+    }),
+  getUpdateChannel: () => fetchWithAuth<{ channel: UpdateChannel }>('/api/system/update/channel'),
+  /** Saves the channel and answers with the result of a check on it. */
+  setUpdateChannel: (channel: UpdateChannel) =>
+    fetchWithAuth<{ channel: UpdateChannel; update: UpdateState }>('/api/system/update/channel', {
+      method: 'PUT',
+      body: JSON.stringify({ channel }),
     }),
   rollback: () =>
     fetchWithAuth<RollbackResponse>('/api/system/update/rollback', {

@@ -10,6 +10,7 @@
 
 mod apply;
 mod cache;
+mod channel;
 mod check;
 mod download;
 mod dto;
@@ -35,6 +36,7 @@ mod tray;
 #[cfg(any(windows, test))]
 mod windows_installer;
 
+pub use channel::{load_channel, UpdateChannel, KEY_UPDATE_CHANNEL};
 pub use dto::*;
 pub(crate) use helper::{internal_apply_update, internal_rollback, internal_run_installer};
 pub use manager::UpdateManager;

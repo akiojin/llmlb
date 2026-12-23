@@ -448,6 +448,8 @@ const ROUTE_CONTRACTS: &[RouteContract] = &[
     protected("GET", "/api/system/update/schedule"),
     protected("DELETE", "/api/system/update/schedule"),
     protected("POST", "/api/system/update/rollback"),
+    protected("GET", "/api/system/update/channel"),
+    protected("PUT", "/api/system/update/channel"),
     // router/auth.rs
     open(
         "POST",
@@ -796,7 +798,7 @@ async fn route_contract_ledger_matches_the_production_router() {
 #[serial]
 async fn system_update_routes_expose_only_documented_methods() {
     let (app, jwt) = build_app_with_admin_jwt().await;
-    let cases: [(&str, &[&str]); 6] = [
+    let cases: [(&str, &[&str]); 7] = [
         ("/api/system/update/history", &["GET", "HEAD"]),
         ("/api/system/update/check", &["POST"]),
         ("/api/system/update/apply", &["POST"]),
@@ -806,6 +808,7 @@ async fn system_update_routes_expose_only_documented_methods() {
             &["GET", "HEAD", "POST", "DELETE"],
         ),
         ("/api/system/update/rollback", &["POST"]),
+        ("/api/system/update/channel", &["GET", "HEAD", "PUT"]),
     ];
 
     for (uri, expected_methods) in cases {

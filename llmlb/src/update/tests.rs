@@ -13,6 +13,7 @@ use chrono::Utc;
 use semver::Version;
 use std::{fs, sync::atomic::Ordering, time::Duration};
 
+mod channel;
 mod manager_state;
 mod payload_download;
 mod platform_assets;

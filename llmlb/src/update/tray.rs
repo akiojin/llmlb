@@ -16,7 +16,7 @@ pub(super) async fn notify_tray_available(
     latest: String,
 ) {
     if let Some(proxy) = tray.read().await.clone() {
-        proxy.notify_update_available(latest);
+        proxy.notify_update_available(latest, String::new());
     }
 }
 

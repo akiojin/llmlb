@@ -254,6 +254,24 @@ describe('Dashboard update banner', () => {
       expect(button('Force update now')).toBeDisabled()
     })
 
+    it('names a release candidate wherever its version is shown', async () => {
+      const update = { ...available({ payload: 'ready', kind: 'portable' }), latest: '6.3.0-rc.2' } as UpdateState
+      const { user } = await renderDashboard({ update })
+      expect(await screen.findByText('Update available: v6.3.0-rc.2')).toBeInTheDocument()
+      expect(screen.getByText('Release candidate')).toBeInTheDocument()
+
+      await user.click(button('Force update now'))
+      expect(await screen.findByRole('alertdialog')).toHaveTextContent('Release candidate')
+    })
+
+    it('does not mark a stable release as a candidate', async () => {
+      const { user } = await renderDashboard({ update: available({ payload: 'ready', kind: 'portable' }) })
+      await screen.findByText('Update available: v6.3.0')
+      expect(screen.queryByText('Release candidate')).not.toBeInTheDocument()
+      await user.click(button('Force update now'))
+      expect(await screen.findByRole('alertdialog')).not.toHaveTextContent('Release candidate')
+    })
+
     it('blocks update actions and counts down while draining', async () => {
       freezeClock()
       await renderDashboard({ update: draining })
@@ -460,6 +478,31 @@ describe('Dashboard update banner', () => {
 
       expect(applyUpdate).toHaveBeenCalledOnce()
       expect(await screen.findByText(toast)).toBeInTheDocument()
+    })
+
+    it('installs a release candidate only after confirmation', async () => {
+      const applyUpdate = vi.spyOn(systemApi, 'applyUpdate').mockResolvedValue({ queued: false, mode: 'normal' })
+      const update = { ...available({ payload: 'ready', kind: 'portable' }), latest: '6.3.0-rc.2' } as UpdateState
+      const { user } = await renderDashboard({ update })
+
+      await user.click(await screen.findByRole('button', { name: 'Restart to update' }))
+      const dialog = await screen.findByRole('alertdialog', { name: 'Install release candidate v6.3.0-rc.2?' })
+      expect(dialog).toHaveTextContent('Rollback restores the program only, not the database.')
+      expect(applyUpdate).not.toHaveBeenCalled()
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+      expect(applyUpdate).not.toHaveBeenCalled()
+
+      await user.click(button('Restart to update'))
+      await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Restart to update' }))
+      await waitFor(() => expect(applyUpdate).toHaveBeenCalledOnce())
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    })
+
+    it('says before a rollback that the database is not restored', async () => {
+      const { user } = await renderDashboard({ system: { rollback_available: true } })
+      await user.click(await screen.findByRole('button', { name: 'Rollback to previous version' }))
+      expect(await screen.findByRole('alertdialog'))
+        .toHaveTextContent('Rollback restores the program only, not the database.')
     })
 
     it('reports a failed apply', async () => {

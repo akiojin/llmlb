@@ -131,7 +131,7 @@ fn schedule_to_tray_info(schedule: &crate::update::schedule::UpdateSchedule) -> 
 /// arch-review \[M8\]: update ドメインの [`crate::update::UpdateNotifier`] を実装し、
 /// gui → update の依存方向で通知を受け取る。各メソッドは既存の inherent メソッドへ委譲。
 impl crate::update::UpdateNotifier for TrayEventProxy {
-    fn notify_update_available(&self, latest: String) {
+    fn notify_update_available(&self, latest: String, _release_url: String) {
         TrayEventProxy::notify_update_available(self, latest);
     }
 

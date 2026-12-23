@@ -514,3 +514,46 @@ async fn the_change_is_not_saved_without_its_audit_record() {
     );
     assert_eq!(w.settings().await["public_url"], Value::Null);
 }
+
+/// 監査の表を作り直す移行で、既存の記録と追記専用の制約が残る
+#[tokio::test]
+async fn migration_keeps_audit_records_and_their_protection() {
+    // メモリ上の DB は接続ごとに別になるため、接続を1つに限る
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect("sqlite::memory:")
+        .await
+        .unwrap();
+    let mut migrator = sqlx::migrate!("./migrations");
+    let all = migrator.migrations.to_vec();
+    let last = all
+        .iter()
+        .position(|m| m.description == "audit setting changes")
+        .unwrap();
+    migrator.migrations = all[..last].to_vec().into();
+    migrator.run(&pool).await.unwrap();
+    sqlx::query(
+        "INSERT INTO management_events VALUES(7,'2026-12-23','a','user','u',NULL,'role',NULL,'{}')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    migrator.migrations = all.into();
+    migrator.run(&pool).await.unwrap();
+    let kept: (i64, String, String) =
+        sqlx::query_as("SELECT id,actor_id,action FROM management_events")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(kept, (7, "a".into(), "role".into()));
+    for change in [
+        "DELETE FROM management_events",
+        "UPDATE management_events SET actor_id='b'",
+    ] {
+        assert!(
+            sqlx::query(change).execute(&pool).await.is_err(),
+            "{change}"
+        );
+    }
+}

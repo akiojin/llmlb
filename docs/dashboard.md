@@ -48,6 +48,9 @@ Both dialogs are opened from the user menu in the header.
   sent, the reason is shown in the dialog and repeated when saving. The SMTP
   credentials are set in the server environment only; the dialog shows
   whether they are set.
+- **Password reset by email** (Settings): edits the public URL used in mailed
+  links and shows whether reset links can be mailed, with the reason if not.
+  API: `GET` / `PUT /api/dashboard/public-url`.
 - APIs: `GET` / `PUT /api/dashboard/notifications` (JWT/session + CSRF + admin
   role), `POST /api/users`, `PUT /api/users/:id`. See
   [API.md](API.md) for the settings and the delivery behaviour.

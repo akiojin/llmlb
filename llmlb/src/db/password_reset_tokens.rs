@@ -1,16 +1,23 @@
 //! パスワードリセットトークン（SPEC #580 US-008）
 //!
-//! reset-password で一度だけ消費する。
+//! 本人へのメールのために発行し、reset-password で一度だけ消費する。
 //! DB には平文を保存せず SHA-256 ハッシュのみを保持する。
 
 use crate::common::error::LbError;
-use chrono::{Duration, Utc};
+use chrono::{DateTime, Duration, Utc};
 use sha2::{Digest, Sha256};
-use sqlx::SqlitePool;
+use sqlx::{SqliteConnection, SqlitePool};
 use uuid::Uuid;
 
 /// 平文トークンの長さ（英数字62種 × 48文字 ≒ 285bit のエントロピー）
 const TOKEN_LENGTH: usize = 48;
+
+/// トークンの有効期間（分）
+pub const TTL_MINUTES: i64 = 30;
+/// 同じアカウントへ続けて発行できる間隔（分）
+const MIN_INTERVAL_MINUTES: i64 = 5;
+/// 同じアカウントへ24時間に発行できる数
+const MAX_PER_DAY: i64 = 5;
 
 fn hash_token(token: &str) -> String {
     Sha256::digest(token.as_bytes())
@@ -21,41 +28,72 @@ fn hash_token(token: &str) -> String {
 
 /// ユーザーのリセットトークンを発行し、平文トークンを返す
 ///
-/// 同ユーザーの未使用トークンは発行前に全て失効させるため、有効なトークンは常に最新の1つだけ。
-pub async fn issue(pool: &SqlitePool, user_id: Uuid, ttl: Duration) -> Result<String, LbError> {
-    let token = crate::auth::generate_random_token(TOKEN_LENGTH);
-    let now = Utc::now().timestamp_millis();
-    let expires_at = now + ttl.num_milliseconds();
+/// 上限（5分に1つ、24時間に5つ）に達していれば `Ok(None)` を返し、発行済みのトークンは変えない。
+/// 発行すると以前のトークンは失効するため、有効なトークンは常に最新の1つだけ。
+/// 上限を数えるため、行は24時間残す。
+pub async fn issue(
+    pool: &SqlitePool,
+    user_id: Uuid,
+    now: DateTime<Utc>,
+) -> Result<Option<String>, LbError> {
+    let failed = |e: sqlx::Error| LbError::Database(format!("Failed to issue reset token: {}", e));
+    let user_id = user_id.to_string();
+    let day_ago = (now - Duration::days(1)).timestamp_millis();
+    let recent = (now - Duration::minutes(MIN_INTERVAL_MINUTES)).timestamp_millis();
+    let expires_at = (now + Duration::minutes(TTL_MINUTES)).timestamp_millis();
+    let now = now.timestamp_millis();
 
-    let mut tx = pool
-        .begin()
-        .await
-        .map_err(|e| LbError::Database(format!("Failed to begin transaction: {}", e)))?;
+    // 数えてから書くまでの間に、同時の申請を割り込ませない
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.map_err(failed)?;
+    let (issued, just_issued): (i64, bool) = sqlx::query_as(
+        "SELECT COUNT(*), COALESCE(MAX(created_at), 0) > ?
+         FROM password_reset_tokens WHERE user_id = ? AND created_at > ?",
+    )
+    .bind(recent)
+    .bind(&user_id)
+    .bind(day_ago)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(failed)?;
+    if just_issued || issued >= MAX_PER_DAY {
+        return Ok(None);
+    }
 
-    sqlx::query("DELETE FROM password_reset_tokens WHERE user_id = ? AND used_at IS NULL")
-        .bind(user_id.to_string())
+    sqlx::query("DELETE FROM password_reset_tokens WHERE user_id = ? AND created_at <= ?")
+        .bind(&user_id)
+        .bind(day_ago)
         .execute(&mut *tx)
         .await
-        .map_err(|e| LbError::Database(format!("Failed to revoke reset tokens: {}", e)))?;
-
+        .map_err(failed)?;
+    revoke(&mut tx, &user_id).await?;
+    let token = crate::auth::generate_random_token(TOKEN_LENGTH);
     sqlx::query(
         "INSERT INTO password_reset_tokens (id, user_id, token_hash, created_at, expires_at)
          VALUES (?, ?, ?, ?, ?)",
     )
     .bind(Uuid::new_v4().to_string())
-    .bind(user_id.to_string())
+    .bind(&user_id)
     .bind(hash_token(&token))
     .bind(now)
     .bind(expires_at)
     .execute(&mut *tx)
     .await
-    .map_err(|e| LbError::Database(format!("Failed to create reset token: {}", e)))?;
+    .map_err(failed)?;
+    tx.commit().await.map_err(failed)?;
 
-    tx.commit()
-        .await
-        .map_err(|e| LbError::Database(format!("Failed to commit reset token: {}", e)))?;
+    Ok(Some(token))
+}
 
-    Ok(token)
+/// ユーザーの未使用のトークンを失効させる（発行数の上限には数え続ける）
+pub(crate) async fn revoke(db: &mut SqliteConnection, user_id: &str) -> Result<(), LbError> {
+    sqlx::query(
+        "UPDATE password_reset_tokens SET expires_at = 0 WHERE user_id = ? AND used_at IS NULL",
+    )
+    .bind(user_id)
+    .execute(db)
+    .await
+    .map_err(|e| LbError::Database(format!("Failed to revoke reset tokens: {}", e)))?;
+    Ok(())
 }
 
 /// 有効なトークンを原子的に消費し、対象ユーザーIDを返す
@@ -98,10 +136,17 @@ mod tests {
         (pool, user.id)
     }
 
+    async fn issued(pool: &SqlitePool, user_id: Uuid, ago: Duration) -> String {
+        issue(pool, user_id, Utc::now() - ago)
+            .await
+            .unwrap()
+            .expect("below the limit")
+    }
+
     #[tokio::test]
     async fn issued_token_is_consumed_once() {
         let (pool, user_id) = setup().await;
-        let token = issue(&pool, user_id, Duration::minutes(30)).await.unwrap();
+        let token = issued(&pool, user_id, Duration::zero()).await;
         assert_eq!(token.len(), TOKEN_LENGTH);
 
         assert_eq!(consume(&pool, &token).await.unwrap(), Some(user_id));
@@ -111,7 +156,7 @@ mod tests {
     #[tokio::test]
     async fn plaintext_token_is_not_stored() {
         let (pool, user_id) = setup().await;
-        let token = issue(&pool, user_id, Duration::minutes(30)).await.unwrap();
+        let token = issued(&pool, user_id, Duration::zero()).await;
 
         let stored: String = sqlx::query_scalar("SELECT token_hash FROM password_reset_tokens")
             .fetch_one(&pool)
@@ -124,7 +169,7 @@ mod tests {
     #[tokio::test]
     async fn expired_token_is_rejected() {
         let (pool, user_id) = setup().await;
-        let token = issue(&pool, user_id, Duration::seconds(-1)).await.unwrap();
+        let token = issued(&pool, user_id, Duration::minutes(31)).await;
 
         assert_eq!(consume(&pool, &token).await.unwrap(), None);
     }
@@ -139,8 +184,8 @@ mod tests {
     #[tokio::test]
     async fn reissue_revokes_previous_unused_token() {
         let (pool, user_id) = setup().await;
-        let first = issue(&pool, user_id, Duration::minutes(30)).await.unwrap();
-        let second = issue(&pool, user_id, Duration::minutes(30)).await.unwrap();
+        let first = issued(&pool, user_id, Duration::minutes(6)).await;
+        let second = issued(&pool, user_id, Duration::zero()).await;
 
         assert_eq!(consume(&pool, &first).await.unwrap(), None);
         assert_eq!(consume(&pool, &second).await.unwrap(), Some(user_id));
@@ -149,7 +194,7 @@ mod tests {
     #[tokio::test]
     async fn tokens_are_removed_with_user() {
         let (pool, user_id) = setup().await;
-        let token = issue(&pool, user_id, Duration::minutes(30)).await.unwrap();
+        let token = issued(&pool, user_id, Duration::zero()).await;
         users::delete(&pool, user_id).await.unwrap();
 
         assert_eq!(consume(&pool, &token).await.unwrap(), None);

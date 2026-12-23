@@ -53,6 +53,11 @@ fn reject_reserved_key(key: &str) -> Result<(), LbError> {
             "notifications.* settings are managed through /api/dashboard/notifications".to_string(),
         ));
     }
+    if key == crate::notifications::public_url::KEY_PUBLIC_URL {
+        return Err(LbError::Authorization(
+            "public_url is managed through /api/dashboard/public-url".to_string(),
+        ));
+    }
     Ok(())
 }
 

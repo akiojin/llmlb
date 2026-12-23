@@ -21,6 +21,7 @@ mod endpoint_stats;
 mod model_catalog;
 mod notifications;
 mod overview;
+mod public_url;
 mod request_history;
 mod settings;
 #[cfg(test)]
@@ -39,6 +40,7 @@ pub use model_catalog::{get_models, ModelsViewQuery};
 pub use notifications::{
     get_notification_settings, update_notification_settings, NotificationSettingsResponse,
 };
+pub use public_url::{get_public_url, update_public_url};
 pub use request_history::{
     export_request_responses, get_request_response_detail, list_request_responses,
     RequestHistoryExportFormat, RequestHistoryExportQuery, RequestHistoryQuery, ALLOWED_PAGE_SIZES,

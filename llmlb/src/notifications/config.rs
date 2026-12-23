@@ -41,6 +41,9 @@ pub const KEY_DAILY_DIGEST_LAST_SENT_DATE: &str = "notifications.daily_digest_la
 /// 日次ダイジェストの直近の送信失敗（`YYYY-MM-DD HH:MM 理由`。成功すると空文字に戻る）
 pub const KEY_DAILY_DIGEST_LAST_ERROR: &str = "notifications.daily_digest_last_error";
 
+/// パスワード再設定メールの直近の送信失敗（形式は日次ダイジェストと同じ。成功すると空文字に戻る）
+pub const KEY_PASSWORD_RESET_LAST_ERROR: &str = "notifications.password_reset_last_error";
+
 /// ホスト名全体の長さの上限（RFC 1035）
 const MAX_HOST_NAME_LENGTH: usize = 253;
 /// ホスト名の 1 ラベルの長さの上限（RFC 1035）
@@ -336,7 +339,7 @@ pub fn smtp_config(
     })
 }
 
-fn invalid_reason(invalid: &InvalidSetting) -> String {
+pub(super) fn invalid_reason(invalid: &InvalidSetting) -> String {
     format!("Invalid setting {}: {}", invalid.key, invalid.message)
 }
 
@@ -370,14 +373,14 @@ impl NotificationStatus {
         }
     }
 
-    fn disabled() -> Self {
+    pub(super) fn disabled() -> Self {
         Self {
             state: NotificationState::Disabled,
             reason: Some("Notifications are turned off".to_string()),
         }
     }
 
-    fn unavailable(reason: String) -> Self {
+    pub(super) fn unavailable(reason: String) -> Self {
         Self {
             state: NotificationState::Unavailable,
             reason: Some(reason),

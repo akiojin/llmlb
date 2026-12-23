@@ -26,6 +26,15 @@ Requirements, per-user-story implementation status, and remaining tasks are trac
 
 - `POST /api/auth/forgot-password` (no auth) records a reset request for an email ID. It always
   returns `202`, so account existence is not revealed.
+- When operational notifications, SMTP and the public URL are all set, a reset link is mailed to the
+  sign-in address (never to the separate notification email). The link always starts with the
+  configured public URL; request headers are not used. It is valid for 30 minutes and works once.
+  One account receives at most one mail every 5 minutes and 5 mails in 24 hours; further requests get
+  the same answer and leave the last link valid.
+- An administrator sets the public URL in Dashboard > Settings or with
+  `PUT /api/dashboard/public-url` (`https` only, except `http` on localhost). Changes are audited. The
+  same screen shows why links cannot be mailed and the last delivery failure.
+- Accounts whose sign-in name is not an email address, and servers without mail, use the next step.
 - An administrator sets the new password in Dashboard > Users (edit the user) and hands it to the
   user. The user should change it after signing in.
 - `POST /api/auth/reset-password` (no auth) consumes a reset token and sets `new_password`. Tokens

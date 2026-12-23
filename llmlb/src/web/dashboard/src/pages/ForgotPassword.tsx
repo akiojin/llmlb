@@ -49,7 +49,8 @@ export default function ForgotPasswordPage() {
                   <p className="font-medium">Reset requested</p>
                   <p className="text-muted-foreground">
                     If an account exists for this email, your request has been recorded.
-                    Ask your administrator to set a new password for you.
+                    Check your email for a reset link. If nothing arrives, ask your administrator
+                    to set a new password for you.
                   </p>
                 </div>
               </div>

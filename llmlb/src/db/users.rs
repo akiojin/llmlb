@@ -282,6 +282,10 @@ pub(crate) async fn update_with_email_by(
     if new_username != current.username {
         cancel_login_invitations(&mut transaction, id, actor).await?;
     }
+    // 以前のログイン名へ届いたリンクや、管理者が設定し直す前のリンクを使わせない
+    if new_username != current.username || password_hash.is_some() {
+        super::password_reset_tokens::revoke(&mut transaction, &id.to_string()).await?;
+    }
     let new_password_hash = password_hash.unwrap_or(&current.password_hash);
     let new_role = role.unwrap_or(current.role);
     let role_str = match new_role {

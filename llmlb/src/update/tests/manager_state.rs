@@ -610,10 +610,10 @@ async fn apply_cache_invalid_version_errors() {
 }
 
 // =======================================================================
-// UpdateManager: record_check_failure from Draining and Applying states
+// UpdateManager: a failed check while an update is in progress
 // =======================================================================
 #[tokio::test]
-async fn record_check_failure_from_draining_preserves_latest() {
+async fn a_failed_check_does_not_hide_a_drain() {
     let manager = UpdateManager::new(
         reqwest::Client::new(),
         InferenceGate::default(),
@@ -634,19 +634,12 @@ async fn record_check_failure_from_draining_preserves_latest() {
         .record_check_failure("error during drain".to_string())
         .await;
 
-    match manager.state().await {
-        UpdateState::Failed {
-            latest, message, ..
-        } => {
-            assert_eq!(latest, Some("5.0.0".to_string()));
-            assert_eq!(message, "error during drain");
-        }
-        other => panic!("expected failed, got {other:?}"),
-    }
+    let state = manager.state().await;
+    assert!(matches!(state, UpdateState::Draining { .. }), "{state:?}");
 }
 
 #[tokio::test]
-async fn record_check_failure_from_applying_preserves_latest() {
+async fn a_failed_check_does_not_hide_an_update() {
     let manager = UpdateManager::new(
         reqwest::Client::new(),
         InferenceGate::default(),
@@ -669,12 +662,8 @@ async fn record_check_failure_from_applying_preserves_latest() {
         .record_check_failure("error during apply".to_string())
         .await;
 
-    match manager.state().await {
-        UpdateState::Failed { latest, .. } => {
-            assert_eq!(latest, Some("5.0.0".to_string()));
-        }
-        other => panic!("expected failed, got {other:?}"),
-    }
+    let state = manager.state().await;
+    assert!(matches!(state, UpdateState::Applying { .. }), "{state:?}");
 }
 
 // =======================================================================

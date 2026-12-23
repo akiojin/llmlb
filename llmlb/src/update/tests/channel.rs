@@ -496,6 +496,72 @@ async fn a_download_started_before_the_switch_is_dropped() {
     assert!(matches!(state, UpdateState::UpToDate { .. }), "{state:?}");
 }
 
+fn applying(latest: &str) -> UpdateState {
+    UpdateState::Applying {
+        latest: latest.into(),
+        method: ApplyMethod::PortableReplace,
+        phase: ApplyPhase::Starting,
+        phase_message: "test".into(),
+        started_at: Utc::now(),
+        timeout_at: None,
+    }
+}
+
+#[tokio::test]
+async fn a_check_finishing_during_an_update_does_not_hide_it() {
+    let w = World::new().await;
+    w.switch(ReleaseCandidates).await.unwrap();
+    let arrived = serve_slowly(
+        &w.github,
+        "/releases$",
+        ok(json!([w.release_json("v99.0.0-rc.1")])).set_delay(Duration::from_millis(300)),
+    )
+    .await;
+    let manager = w.manager.clone();
+    let check = tokio::spawn(async move { manager.check_only(true).await });
+    arrived.notified().await;
+    *w.manager.inner.state.write().await = applying("99.0.0-rc.1");
+    check.await.unwrap().unwrap();
+
+    let state = w.manager.state().await;
+    assert!(matches!(state, UpdateState::Applying { .. }), "{state:?}");
+    assert!(matches!(w.switch(Stable).await, Err(LbError::Conflict(_))));
+}
+
+#[tokio::test]
+async fn a_stored_candidate_outside_the_channel_is_not_restored() {
+    let w = World::new().await;
+    w.serve(ResponseTemplate::new(500), ResponseTemplate::new(500))
+        .await;
+    fs::write(
+        &w.manager.inner.cache_path,
+        json!({"last_checked_at": Utc::now(), "latest_version": "99.0.0-rc.1"}).to_string(),
+    )
+    .unwrap();
+    assert!(w.manager.check_only(false).await.is_err());
+    assert_eq!(w.latest().await, None);
+}
+
+#[tokio::test]
+async fn a_stable_release_beyond_the_list_is_still_a_candidate() {
+    let w = World::new().await;
+    let without_assets: Vec<_> = (1..=100)
+        .map(|n| {
+            let mut candidate = w.release_json(&format!("v99.0.0-rc.{n}"));
+            candidate["assets"] = json!([]);
+            candidate
+        })
+        .collect();
+    w.serve(
+        ok(w.release_json("v98.0.0")),
+        ok(Value::Array(without_assets)),
+    )
+    .await;
+    w.switch(ReleaseCandidates).await.unwrap();
+    w.manager.check_only(true).await.unwrap();
+    assert_eq!(w.latest().await.as_deref(), Some("98.0.0"));
+}
+
 #[tokio::test]
 async fn a_scheduled_candidate_blocks_the_return_to_stable() {
     let w = World::new().await;

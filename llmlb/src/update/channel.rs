@@ -4,7 +4,6 @@
 //! する。候補はこの設定だけで決まり、ビルドの種類では変わらない。
 
 use super::github::{parse_tag_to_version, GitHubRelease};
-use super::manager::ApplyRequestMode;
 use super::schedule::UpdateSchedule;
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 use super::tray::notify_tray_up_to_date;
@@ -15,6 +14,7 @@ use semver::Version;
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 use std::fs;
+use std::path::PathBuf;
 
 /// `settings` テーブル上のキー
 pub const KEY_UPDATE_CHANNEL: &str = "update_channel";
@@ -135,6 +135,19 @@ impl UpdateManager {
         *self.inner.selection.borrow()
     }
 
+    /// 確認の結果の保存先
+    ///
+    /// 切戻した旧版は `update-check.json` をそのまま使い、RC版の確認も尋ねないため、RC版を含む
+    /// 結果は別のファイルに置く。
+    pub(super) fn cache_path(&self, channel: UpdateChannel) -> PathBuf {
+        match channel {
+            UpdateChannel::Stable => self.inner.cache_path.clone(),
+            UpdateChannel::ReleaseCandidates => {
+                self.inner.cache_path.with_file_name("update-check-rc.json")
+            }
+        }
+    }
+
     /// 起動時に、保存されているチャンネルを反映する
     pub fn restore_channel(&self, channel: UpdateChannel) {
         self.inner
@@ -173,6 +186,16 @@ impl UpdateManager {
                 )));
             }
         }
+        // 残すと、破棄した候補が後で使われる。消せないときは切り替えない
+        for channel in [UpdateChannel::Stable, UpdateChannel::ReleaseCandidates] {
+            if let Err(error) = fs::remove_file(self.cache_path(channel)) {
+                if error.kind() != std::io::ErrorKind::NotFound {
+                    return Err(LbError::Internal(format!(
+                        "Failed to remove the previous update check: {error}"
+                    )));
+                }
+            }
+        }
         SettingsStorage::new(pool.clone())
             .set_audited(
                 actor,
@@ -188,14 +211,8 @@ impl UpdateManager {
             selection.switches += 1;
         });
         // 前の候補への適用の承認を、別の版へ持ち越さない
-        let _: ApplyRequestMode = self.take_apply_request_mode();
+        let _ = self.take_apply_request();
         *state = UpdateState::UpToDate { checked_at: None };
-        if let Err(error) = fs::remove_file(&self.inner.cache_path) {
-            if error.kind() != std::io::ErrorKind::NotFound {
-                // 残っても、確認したときのチャンネルが違うため使われない
-                tracing::warn!("Failed to remove the previous update check: {error}");
-            }
-        }
         // 前の候補の通知が後から届かないよう、ロックの中で知らせる
         #[cfg(any(target_os = "windows", target_os = "macos"))]
         notify_tray_up_to_date(&self.inner.tray_proxy).await;

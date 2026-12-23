@@ -370,6 +370,7 @@ async fn returning_to_stable_discards_the_candidate_and_its_download() {
     assert!(!w.download_dir("99.0.0-rc.1").exists());
     assert!(w.download_dir("98.0.0").exists());
     assert!(!w.cache().contains("rc.1"), "{}", w.cache());
+    assert!(!w.manager.cache_path(ReleaseCandidates).exists());
 
     w.restart().await;
     w.manager.check_and_maybe_download(false).await.unwrap();
@@ -391,7 +392,7 @@ async fn a_restart_keeps_the_channel_but_not_results_from_the_other_one() {
     w.manager.check_and_maybe_download(false).await.unwrap();
     assert_eq!(w.latest().await.as_deref(), Some("99.0.0-rc.1"));
 
-    let from_candidates = w.cache();
+    let from_candidates = fs::read_to_string(w.manager.cache_path(ReleaseCandidates)).unwrap();
     w.switch(Stable).await.unwrap();
     fs::write(&w.manager.inner.cache_path, from_candidates).unwrap();
     w.add_download("99.0.0-rc.1");
@@ -656,12 +657,19 @@ async fn nothing_started_before_the_switch_touches_the_new_candidate() {
         ApplyRequestMode::InteractiveNormal,
         ApplyRequestMode::Force,
     ] {
-        assert!(w.manager.apply_flow(mode, before).await.is_err());
+        let request = ApplyRequest {
+            mode,
+            selection: before,
+            version: Some("4.5.1".into()),
+        };
+        assert!(w.manager.apply_flow(&request).await.is_err());
     }
     assert!(!w.manager.inner.gate.is_rejecting());
     let error = anyhow::anyhow!("old");
     w.manager.record_apply_failure(before, &error).await;
-    w.manager.set_payload_error(before, "old".into()).await;
+    w.manager
+        .set_payload_error(before, "4.5.1", "old".into())
+        .await;
     let state = w.manager.state().await;
     assert!(
         matches!(
@@ -715,9 +723,28 @@ async fn an_update_in_progress_blocks_the_switch() {
 #[tokio::test]
 async fn an_apply_approved_for_the_old_candidate_is_forgotten() {
     let w = World::new().await;
-    w.manager.request_apply();
+    w.manager.request_apply(ApplyRequestMode::Normal, None);
     w.switch(ReleaseCandidates).await.unwrap();
-    assert_eq!(w.manager.take_apply_request_mode(), ApplyRequestMode::None);
+    assert_eq!(w.manager.take_apply_request(), None);
+}
+
+/// 同じ版の承認は優先するほうを、違う版の承認は新しいほうを残す
+#[tokio::test]
+async fn a_newer_approval_replaces_the_waiting_one() {
+    let w = World::new().await;
+    let (first, second) = (Some("98.0.0".to_string()), Some("98.0.1".to_string()));
+    w.manager
+        .request_apply(ApplyRequestMode::Force, first.clone());
+    w.manager.request_apply(ApplyRequestMode::Normal, first);
+    assert_eq!(pending_mode(&w.manager), Some(ApplyRequestMode::Force));
+
+    w.manager.request_apply(ApplyRequestMode::Force, None);
+    w.manager
+        .request_apply(ApplyRequestMode::Normal, second.clone());
+    assert_eq!(
+        w.manager.take_apply_request(),
+        Some(w.manager.approval(ApplyRequestMode::Normal, second))
+    );
 }
 
 #[tokio::test]

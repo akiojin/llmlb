@@ -50,7 +50,7 @@ impl UpdateManager {
 
         let mut switched = self.inner.selection.subscribe();
         let prepared = tokio::select! {
-            prepared = self.prepare_payload(&latest, &release_url, portable, installer) => prepared,
+            prepared = self.prepare_payload(selection, &latest, &release_url, portable, installer) => prepared,
             _ = switched.wait_for(|now| *now != selection) => {
                 // 切替の側の削除は、書込み中のファイルを消せないことがあるため、ここでも消す
                 self.discard_excluded_downloads();
@@ -61,14 +61,12 @@ impl UpdateManager {
             Ok(kind) => {
                 {
                     let mut st = self.inner.state.write().await;
-                    if self.selection() != selection {
+                    let Some(payload) = self.payload_of(&mut st, selection, &latest) else {
                         drop(st);
                         self.discard_excluded_downloads();
-                        return Err(anyhow!("The update channel was changed"));
-                    }
-                    if let UpdateState::Available { payload, .. } = &mut *st {
-                        *payload = PayloadState::Ready { kind: kind.clone() };
-                    }
+                        return Err(anyhow!("The available update is no longer v{latest}"));
+                    };
+                    *payload = PayloadState::Ready { kind: kind.clone() };
                     #[cfg(any(target_os = "windows", target_os = "macos"))]
                     notify_tray_ready(&self.inner.tray_proxy).await;
                 }
@@ -77,7 +75,8 @@ impl UpdateManager {
             }
             Err(err) => {
                 // 準備のどこで失敗しても `Downloading` を残さず、失敗理由を表示できるようにする (#760)。
-                self.set_payload_error(selection, format!("{err:#}")).await;
+                self.set_payload_error(selection, &latest, format!("{err:#}"))
+                    .await;
                 Err(err)
             }
         }
@@ -86,6 +85,7 @@ impl UpdateManager {
     /// 適用プランを選び、アーティファクトをダウンロード・展開して PayloadKind を確定する。
     async fn prepare_payload(
         &self,
+        selection: Selection,
         latest: &str,
         release_url: &str,
         portable: Option<String>,
@@ -121,10 +121,10 @@ impl UpdateManager {
         let update_dir = self.inner.updates_dir.join(latest);
         fs::create_dir_all(&update_dir).ok();
 
-        let state_ref = self.inner.clone();
+        let (manager, version) = (self.clone(), latest.to_string());
         let progress_cb: ProgressCallback = Box::new(move |downloaded, total| {
-            if let Ok(mut st) = state_ref.state.try_write() {
-                if let UpdateState::Available { payload, .. } = &mut *st {
+            if let Ok(mut st) = manager.inner.state.try_write() {
+                if let Some(payload) = manager.payload_of(&mut st, selection, &version) {
                     if matches!(payload, PayloadState::Downloading { .. }) {
                         *payload = PayloadState::Downloading {
                             started_at: Utc::now(),
@@ -180,12 +180,24 @@ impl UpdateManager {
         Ok(kind)
     }
 
-    pub(super) async fn set_payload_error(&self, selection: Selection, msg: String) {
-        let mut st = self.inner.state.write().await;
-        if self.selection() != selection {
-            return;
+    /// 取得を始めたときの候補が残っていれば、その配布物の状態を返す
+    fn payload_of<'a>(
+        &self,
+        state: &'a mut UpdateState,
+        selection: Selection,
+        version: &str,
+    ) -> Option<&'a mut PayloadState> {
+        match state {
+            UpdateState::Available {
+                latest, payload, ..
+            } if self.selection() == selection && latest == version => Some(payload),
+            _ => None,
         }
-        if let UpdateState::Available { payload, .. } = &mut *st {
+    }
+
+    pub(super) async fn set_payload_error(&self, selection: Selection, version: &str, msg: String) {
+        let mut st = self.inner.state.write().await;
+        if let Some(payload) = self.payload_of(&mut st, selection, version) {
             *payload = PayloadState::Error { message: msg };
         }
     }

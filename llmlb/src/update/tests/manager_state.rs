@@ -83,9 +83,9 @@ async fn request_apply_normal_reports_not_queued_when_ready_and_idle() {
         });
     }
 
-    let queued = manager.request_apply_normal().await;
+    let queued = manager.request_apply_normal(None).await.unwrap();
     assert!(!queued);
-    assert_eq!(manager.take_apply_request_mode(), ApplyRequestMode::Normal);
+    assert_eq!(pending_mode(&manager), Some(ApplyRequestMode::Normal));
 }
 
 #[tokio::test]
@@ -101,9 +101,9 @@ async fn request_apply_normal_reports_queued_when_payload_not_ready() {
         *manager.inner.state.write().await = available_state_with_payload(PayloadState::NotReady);
     }
 
-    let queued = manager.request_apply_normal().await;
+    let queued = manager.request_apply_normal(None).await.unwrap();
     assert!(queued);
-    assert_eq!(manager.take_apply_request_mode(), ApplyRequestMode::Normal);
+    assert_eq!(pending_mode(&manager), Some(ApplyRequestMode::Normal));
 }
 
 #[tokio::test]
@@ -120,7 +120,7 @@ async fn request_apply_force_requires_ready_payload() {
     }
 
     let err = manager
-        .request_apply_force()
+        .request_apply_force(None)
         .await
         .expect_err("force apply should fail when payload is not ready");
     assert!(err.to_string().contains("not ready"));
@@ -143,13 +143,13 @@ async fn request_apply_force_promotes_pending_normal_request() {
         });
     }
 
-    manager.request_apply();
+    manager.request_apply(ApplyRequestMode::Normal, None);
     let dropped = manager
-        .request_apply_force()
+        .request_apply_force(None)
         .await
         .expect("force apply request should be accepted");
     assert_eq!(dropped, 0);
-    assert_eq!(manager.take_apply_request_mode(), ApplyRequestMode::Force);
+    assert_eq!(pending_mode(&manager), Some(ApplyRequestMode::Force));
 }
 
 // =======================================================================
@@ -229,7 +229,7 @@ async fn drain_timeout_cancels_and_transitions_to_failed() {
     // Start apply_flow in a task — it will try to drain.
     let mgr = manager.clone();
     let apply_task = tokio::spawn(async move {
-        mgr.apply_flow(ApplyRequestMode::Normal, mgr.selection())
+        mgr.apply_flow(&mgr.approval(ApplyRequestMode::Normal, None))
             .await
     });
 
@@ -300,7 +300,7 @@ async fn drain_completes_before_timeout() {
 
     let mgr = manager.clone();
     let apply_task = tokio::spawn(async move {
-        mgr.apply_flow(ApplyRequestMode::Normal, mgr.selection())
+        mgr.apply_flow(&mgr.approval(ApplyRequestMode::Normal, None))
             .await
     });
 
@@ -406,7 +406,7 @@ async fn set_payload_error_sets_error_on_available_state() {
     }
 
     manager
-        .set_payload_error(manager.selection(), "download timeout".to_string())
+        .set_payload_error(manager.selection(), "4.5.1", "download timeout".to_string())
         .await;
 
     match manager.state().await {
@@ -433,7 +433,7 @@ async fn set_payload_error_noop_on_non_available_state() {
 
     // State is UpToDate (default), set_payload_error should be a no-op
     manager
-        .set_payload_error(manager.selection(), "some error".to_string())
+        .set_payload_error(manager.selection(), "4.5.1", "some error".to_string())
         .await;
 
     match manager.state().await {
@@ -518,7 +518,9 @@ async fn validate_force_apply_rejects_draining_state() {
         };
     }
 
-    let err = manager.validate_force_apply_request().await.unwrap_err();
+    let err = manager
+        .validate_force_apply_request(&manager.state().await)
+        .unwrap_err();
     assert!(err.to_string().contains("already in progress"));
 }
 
@@ -531,7 +533,9 @@ async fn validate_force_apply_rejects_up_to_date() {
     )
     .unwrap();
 
-    let err = manager.validate_force_apply_request().await.unwrap_err();
+    let err = manager
+        .validate_force_apply_request(&manager.state().await)
+        .unwrap_err();
     assert!(err.to_string().contains("No update is available"));
 }
 
@@ -549,7 +553,6 @@ async fn apply_cache_empty_version_stays_up_to_date() {
 
     let cache = UpdateCacheFile {
         last_checked_at: Utc::now(),
-        channel: UpdateChannel::Stable,
         latest_version: Some("".to_string()),
         release_url: None,
         portable_asset_url: None,
@@ -579,7 +582,6 @@ async fn apply_cache_none_version_stays_up_to_date() {
 
     let cache = UpdateCacheFile {
         last_checked_at: Utc::now(),
-        channel: UpdateChannel::Stable,
         latest_version: None,
         release_url: None,
         portable_asset_url: None,
@@ -607,7 +609,6 @@ async fn apply_cache_invalid_version_errors() {
 
     let cache = UpdateCacheFile {
         last_checked_at: Utc::now(),
-        channel: UpdateChannel::Stable,
         latest_version: Some("not-semver".to_string()),
         release_url: None,
         portable_asset_url: None,
@@ -769,7 +770,6 @@ async fn check_only_github_error_cache_fallback() {
         &manager.inner.cache_path,
         UpdateCacheFile {
             last_checked_at: Utc::now(),
-            channel: UpdateChannel::Stable,
             latest_version: Some("99.0.0".to_string()),
             release_url: Some(
                 "https://github.com/test-owner/test-repo/releases/tag/v99.0.0".to_string(),
@@ -891,14 +891,14 @@ async fn check_and_maybe_download_does_not_deadlock() {
 #[test]
 fn local_tray_apply_preserves_interactive_origin_and_force_priority() {
     let (manager, _dir) = test_manager_with_gate(InferenceGate::default());
-    manager.request_apply_interactive();
+    manager.request_apply_interactive(None);
     assert_eq!(
-        manager.take_apply_request_mode(),
-        ApplyRequestMode::InteractiveNormal
+        pending_mode(&manager),
+        Some(ApplyRequestMode::InteractiveNormal)
     );
-    manager.request_apply_mode(ApplyRequestMode::Force);
-    manager.request_apply_interactive();
-    assert_eq!(manager.take_apply_request_mode(), ApplyRequestMode::Force);
+    manager.request_apply(ApplyRequestMode::Force, None);
+    manager.request_apply_interactive(None);
+    assert_eq!(pending_mode(&manager), Some(ApplyRequestMode::Force));
 }
 
 #[tokio::test]

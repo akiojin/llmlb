@@ -84,11 +84,11 @@ impl ReleaseSource<'_> {
         Ok(release.into())
     }
 
-    /// 事前公開版を含む直近の100件。それより前もある場合は、最新の正式版を加える
+    /// 事前公開版を含む直近の100件。それより前もある場合は、最新の正式版があれば加える
     pub(super) async fn recent(&self) -> Result<Vec<GitHubRelease>> {
         let mut releases: Vec<GitHubReleaseResponse> = self.get("releases?per_page=100").await?;
         if releases.len() == 100 {
-            releases.push(self.get("releases/latest").await?);
+            releases.extend(self.find("releases/latest").await?);
         }
         Ok(releases
             .into_iter()
@@ -98,6 +98,13 @@ impl ReleaseSource<'_> {
     }
 
     async fn get<T: serde::de::DeserializeOwned>(&self, resource: &str) -> Result<T> {
+        self.find(resource)
+            .await?
+            .ok_or_else(|| anyhow!("GitHub API returned 404"))
+    }
+
+    /// 存在しなければ `None`
+    async fn find<T: serde::de::DeserializeOwned>(&self, resource: &str) -> Result<Option<T>> {
         let base = self.api_base_url.unwrap_or("https://api.github.com");
         let url = format!("{base}/repos/{}/{}/{resource}", self.owner, self.repo);
         let res = self
@@ -109,11 +116,15 @@ impl ReleaseSource<'_> {
             .send()
             .await
             .context("Failed to call GitHub Releases API")?;
+        if res.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
         if !res.status().is_success() {
             return Err(anyhow!("GitHub API returned {}", res.status().as_u16()));
         }
         res.json()
             .await
+            .map(Some)
             .context("Failed to parse GitHub release JSON")
     }
 }

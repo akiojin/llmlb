@@ -195,6 +195,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       })
       await page.route('**/api/system/update/apply', async (route) => {
         applies++
+        expect(route.request().postDataJSON()).toEqual({ version: '6.9.0-rc.1' })
         await route.fulfill({ status: 202, json: { queued: false, mode: 'normal' } })
       })
 

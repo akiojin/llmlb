@@ -8,7 +8,9 @@ use super::dto::*;
 use super::helper::{
     spawn_internal_apply_update, spawn_internal_run_installer, write_restart_args_file,
 };
-use super::manager::{ApplyRequestMode, UpdateManager, DEFAULT_DRAIN_TIMEOUT_SECS};
+use super::manager::{
+    check_approval, ApplyRequest, ApplyRequestMode, UpdateManager, DEFAULT_DRAIN_TIMEOUT_SECS,
+};
 use anyhow::{anyhow, Context, Result};
 use chrono::{DateTime, Utc};
 use std::time::Duration;
@@ -18,7 +20,6 @@ impl UpdateManager {
     ///
     /// Records nothing if the channel was switched after `selection` was taken.
     pub async fn record_apply_failure(&self, selection: Selection, error: &anyhow::Error) {
-        self.inner.gate.stop_rejecting();
         let message =
             format!("{error:#}. Check the server logs and retry, or install the release manually.");
         let version = {
@@ -26,6 +27,7 @@ impl UpdateManager {
             if self.selection() != selection {
                 return;
             }
+            self.inner.gate.stop_rejecting();
             let (latest, release_url) = match &*state {
                 UpdateState::Available {
                     latest,
@@ -132,18 +134,17 @@ impl UpdateManager {
         self.notify_state_changed();
     }
 
-    /// Apply the update approved while `selection` was current.
-    pub(super) async fn apply_flow(
-        &self,
-        mode: ApplyRequestMode,
-        selection: Selection,
-    ) -> Result<()> {
+    /// Apply the update that `request` approved.
+    pub(super) async fn apply_flow(&self, request: &ApplyRequest) -> Result<()> {
+        let mode = request.mode;
+        let approved = request.version.as_deref();
+        // 承認されていない版は、取得もしない
+        check_approval(approved, &*self.inner.state.read().await)?;
         let payload = match mode {
             ApplyRequestMode::Normal | ApplyRequestMode::InteractiveNormal => {
                 self.ensure_payload_ready().await?
             }
             ApplyRequestMode::Force => self.require_ready_payload().await?,
-            ApplyRequestMode::None => return Err(anyhow!("No apply request mode")),
         };
         if mode != ApplyRequestMode::InteractiveNormal {
             self.validate_apply_environment().await?;
@@ -157,12 +158,13 @@ impl UpdateManager {
         };
         let applying_started_at = Utc::now();
         // Claim the prepared payload and mark the update as in progress in one step, so that
-        // neither a duplicate apply nor a channel switch can slip in between.
+        // neither a duplicate apply, a channel switch nor a newer version can slip in between.
         let latest = {
             let mut st = self.inner.state.write().await;
-            if self.selection() != selection {
+            if self.selection() != request.selection {
                 return Err(anyhow!("The update channel was changed"));
             }
+            check_approval(approved, &st)?;
             let latest = match &*st {
                 UpdateState::Available {
                     latest,

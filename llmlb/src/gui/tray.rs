@@ -179,12 +179,15 @@ enum RuntimeEvent {
     },
 }
 
-static UPDATE_APPLY_HANDLER: OnceLock<Box<dyn Fn() + Send + Sync + 'static>> = OnceLock::new();
+/// 承認された版を受け取る
+type UpdateApplyHandler = Box<dyn Fn(Option<String>) + Send + Sync + 'static>;
+
+static UPDATE_APPLY_HANDLER: OnceLock<UpdateApplyHandler> = OnceLock::new();
 
 /// Register a handler invoked when the tray user selects "Restart to update".
 ///
 /// This is set by the server runtime thread and executed on the tray event loop thread.
-pub fn set_update_apply_handler(handler: impl Fn() + Send + Sync + 'static) {
+pub fn set_update_apply_handler(handler: impl Fn(Option<String>) + Send + Sync + 'static) {
     let _ = UPDATE_APPLY_HANDLER.set(Box::new(handler));
 }
 
@@ -395,7 +398,7 @@ impl TrayController {
 
     fn request_apply_update(&mut self) {
         if let Some(handler) = UPDATE_APPLY_HANDLER.get() {
-            handler();
+            handler(self.candidate.as_ref().map(|(version, _)| version.clone()));
             self.menu.update_status.set_text("Update: restarting...");
             self.menu.restart_to_update.set_enabled(false);
         } else {

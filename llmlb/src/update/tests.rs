@@ -34,6 +34,10 @@ fn available_state_with_payload(payload: PayloadState) -> UpdateState {
     }
 }
 
+fn pending_mode(manager: &UpdateManager) -> Option<ApplyRequestMode> {
+    manager.take_apply_request().map(|request| request.mode)
+}
+
 /// Helper to create an UpdateManager with an isolated temp data dir for testing.
 ///
 /// Uses a unique env var approach with per-test isolation.

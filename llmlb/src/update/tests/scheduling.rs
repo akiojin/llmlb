@@ -58,11 +58,10 @@ async fn idle_schedule_triggers_when_in_flight_zero() {
         "schedule should be consumed after idle trigger"
     );
 
-    // Apply request should have been triggered.
-    let mode = manager.take_apply_request_mode();
+    // Apply request should have been triggered for the scheduled version only.
     assert_eq!(
-        mode,
-        ApplyRequestMode::Normal,
+        manager.take_apply_request(),
+        Some(manager.approval(ApplyRequestMode::Normal, Some("4.5.1".to_string()))),
         "idle schedule should trigger normal apply"
     );
 }
@@ -101,12 +100,8 @@ async fn idle_schedule_does_not_trigger_while_busy() {
     );
 
     // No apply request should be pending.
-    let mode = manager.take_apply_request_mode();
-    assert_eq!(
-        mode,
-        ApplyRequestMode::None,
-        "should not trigger while busy"
-    );
+    let mode = pending_mode(&manager);
+    assert_eq!(mode, None, "should not trigger while busy");
 }
 
 #[test]
@@ -166,10 +161,10 @@ async fn scheduled_time_triggers_when_past_due() {
         "schedule should be consumed after scheduled_at"
     );
 
-    let mode = manager.take_apply_request_mode();
+    let mode = pending_mode(&manager);
     assert_eq!(
         mode,
-        ApplyRequestMode::Normal,
+        Some(ApplyRequestMode::Normal),
         "scheduled trigger should request normal apply"
     );
 }
@@ -206,8 +201,8 @@ async fn scheduled_time_does_not_trigger_when_target_version_mismatch() {
         "schedule should remain when target version no longer matches latest"
     );
     assert_eq!(
-        manager.take_apply_request_mode(),
-        ApplyRequestMode::None,
+        pending_mode(&manager),
+        None,
         "target version mismatch must not trigger apply"
     );
 }
@@ -239,8 +234,8 @@ async fn malformed_scheduled_without_time_does_not_trigger() {
         "malformed scheduled entry should not be consumed automatically"
     );
     assert_eq!(
-        manager.take_apply_request_mode(),
-        ApplyRequestMode::None,
+        pending_mode(&manager),
+        None,
         "malformed scheduled entry must never trigger apply"
     );
 }
@@ -276,8 +271,8 @@ async fn scheduled_time_does_not_trigger_before_time() {
         "schedule should not trigger before scheduled_at"
     );
     assert_eq!(
-        manager.take_apply_request_mode(),
-        ApplyRequestMode::None,
+        pending_mode(&manager),
+        None,
         "should not trigger before time"
     );
 }

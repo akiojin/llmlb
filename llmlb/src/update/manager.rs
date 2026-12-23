@@ -1,6 +1,6 @@
 //! 自己更新マネージャー本体（状態・スケジュール・適用要求の管理）。
 
-use super::channel::Selection;
+use super::channel::{Selection, UpdateChannel};
 use super::dto::*;
 use super::helper::{spawn_internal_rollback, write_restart_args_file};
 #[cfg(any(target_os = "windows", target_os = "macos"))]
@@ -8,12 +8,12 @@ use super::notifier::UpdateNotifier;
 use super::{history, schedule};
 use crate::{inference_gate::InferenceGate, shutdown::ShutdownController};
 use anyhow::{anyhow, Context, Result};
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use semver::Version;
 use std::{
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicBool, AtomicU8, Ordering},
+        atomic::{AtomicBool, Ordering},
         Arc, Mutex, OnceLock,
     },
     time::Duration,
@@ -43,7 +43,7 @@ pub struct UpdateManager {
 
 pub(super) struct UpdateManagerInner {
     pub(super) started: AtomicBool,
-    pub(super) apply_request_mode: AtomicU8,
+    pub(super) apply_request: Mutex<Option<ApplyRequest>>,
     pub(super) apply_notify: Notify,
 
     pub(super) current_version: Version,
@@ -81,32 +81,40 @@ pub(super) struct UpdateManagerInner {
     pub(super) tray_proxy: RwLock<Option<Arc<dyn UpdateNotifier>>>,
 }
 
+/// 適用のしかた。後のものほど優先する
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-#[repr(u8)]
 pub(super) enum ApplyRequestMode {
-    None = 0,
-    Normal = 1,
-    Force = 2,
-    InteractiveNormal = 4,
+    Normal,
+    InteractiveNormal,
+    Force,
 }
 
-impl ApplyRequestMode {
-    fn priority(self) -> u8 {
-        match self {
-            Self::None => 0,
-            Self::Normal => 1,
-            Self::InteractiveNormal => 2,
-            Self::Force => 3,
+/// 適用の承認。承認した版と、そのときのチャンネルにだけ効く
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct ApplyRequest {
+    pub(super) mode: ApplyRequestMode,
+    pub(super) selection: Selection,
+    /// 示されていなければ、正式版だけを承認したものとする
+    pub(super) version: Option<String>,
+}
+
+/// 見つかっている版が、承認された版かを確かめる。まだ見つかっていなければ、見つけた後に確かめる
+pub(super) fn check_approval(approved: Option<&str>, state: &UpdateState) -> Result<()> {
+    let Some(offered) = state.offered_version() else {
+        return Ok(());
+    };
+    let is_approved = match approved {
+        Some(version) => version == offered,
+        None => {
+            Version::parse(offered).is_ok_and(|version| UpdateChannel::Stable.includes(&version))
         }
+    };
+    if is_approved {
+        return Ok(());
     }
-    pub(super) fn from_u8(value: u8) -> Self {
-        match value {
-            x if x == Self::Normal as u8 => Self::Normal,
-            x if x == Self::Force as u8 => Self::Force,
-            x if x == Self::InteractiveNormal as u8 => Self::InteractiveNormal,
-            _ => Self::None,
-        }
-    }
+    Err(anyhow!(
+        "v{offered} is available but has not been approved. Review it and approve that version"
+    ))
 }
 
 impl std::fmt::Debug for UpdateManager {
@@ -157,7 +165,7 @@ impl UpdateManager {
         Ok(Self {
             inner: Arc::new(UpdateManagerInner {
                 started: AtomicBool::new(false),
-                apply_request_mode: AtomicU8::new(ApplyRequestMode::None as u8),
+                apply_request: Mutex::new(None),
                 apply_notify: Notify::new(),
                 current_version,
                 http_client,
@@ -214,7 +222,7 @@ impl UpdateManager {
         Ok(Self {
             inner: Arc::new(UpdateManagerInner {
                 started: AtomicBool::new(false),
-                apply_request_mode: AtomicU8::new(ApplyRequestMode::None as u8),
+                apply_request: Mutex::new(None),
                 apply_notify: Notify::new(),
                 current_version,
                 http_client,
@@ -318,8 +326,31 @@ impl UpdateManager {
         self.inner.schedule_store.load()
     }
 
+    /// 見つかっている版の適用を予約する。`version` は承認した版で、違っていれば予約しない
+    pub async fn schedule_update(
+        &self,
+        mode: schedule::ScheduleMode,
+        scheduled_at: Option<DateTime<Utc>>,
+        scheduled_by: String,
+        version: Option<&str>,
+    ) -> Result<schedule::UpdateSchedule> {
+        // チャンネルの切替は予約の有無を見て決まるため、予約を保存するまで割り込ませない
+        let state = self.inner.state.read().await;
+        let UpdateState::Available { latest, .. } = &*state else {
+            return Err(anyhow!("No update is available to schedule"));
+        };
+        check_approval(version, &state)?;
+        self.create_schedule(schedule::UpdateSchedule {
+            mode,
+            scheduled_at,
+            scheduled_by,
+            target_version: latest.clone(),
+            created_at: Utc::now(),
+        })
+    }
+
     /// Create a new schedule. Returns `Err` if a schedule already exists.
-    pub fn create_schedule(
+    pub(super) fn create_schedule(
         &self,
         sched: schedule::UpdateSchedule,
     ) -> Result<schedule::UpdateSchedule> {
@@ -338,7 +369,7 @@ impl UpdateManager {
         self.notify_tray_schedule(Some(sched.clone()));
         // If immediate, trigger apply right away.
         if sched.mode == schedule::ScheduleMode::Immediate {
-            self.request_apply();
+            self.request_apply(ApplyRequestMode::Normal, Some(sched.target_version.clone()));
         }
         Ok(sched)
     }
@@ -369,7 +400,7 @@ impl UpdateManager {
                 #[cfg(any(target_os = "windows", target_os = "macos"))]
                 self.notify_tray_schedule(Some(sched.clone()));
                 if sched.mode == schedule::ScheduleMode::Immediate {
-                    self.request_apply();
+                    self.request_apply(ApplyRequestMode::Normal, Some(sched.target_version));
                 }
                 // Idle and Scheduled modes are handled by start_schedule_loop.
             }
@@ -395,23 +426,16 @@ impl UpdateManager {
             loop {
                 interval.tick().await;
 
+                // 予約を適用の要求に替え終わるまで、チャンネルの切替を割り込ませない
+                let state = mgr.inner.state.read().await;
                 let sched = match mgr.inner.schedule_store.load() {
                     Ok(Some(s)) => s,
                     _ => continue,
                 };
 
                 // Only trigger when the scheduled target version is still the latest available update.
-                let latest_available = {
-                    let st = mgr.inner.state.read().await;
-                    match &*st {
-                        UpdateState::Available { latest, .. } => Some(latest.clone()),
-                        _ => None,
-                    }
-                };
-                let Some(latest_available) = latest_available else {
-                    continue;
-                };
-                if latest_available != sched.target_version {
+                if !matches!(&*state, UpdateState::Available { latest, .. } if *latest == sched.target_version)
+                {
                     continue;
                 }
 
@@ -442,7 +466,7 @@ impl UpdateManager {
                     let _ = mgr.inner.schedule_store.remove();
                     #[cfg(any(target_os = "windows", target_os = "macos"))]
                     mgr.notify_tray_schedule(None);
-                    mgr.request_apply();
+                    mgr.request_apply(ApplyRequestMode::Normal, Some(sched.target_version));
                 }
             }
         });
@@ -505,33 +529,34 @@ impl UpdateManager {
     /// - Start rejecting new inference requests and drain in-flight requests
     /// - Spawn an internal helper to apply the update, then request shutdown
     ///
+    /// `version` is the version the user approved; without it only a stable release is applied.
+    ///
     /// A local tray action can approve a prompt on the server desktop.
-    pub fn request_apply_interactive(&self) {
-        self.request_apply_mode(ApplyRequestMode::InteractiveNormal);
+    pub fn request_apply_interactive(&self, version: Option<String>) {
+        self.request_apply(ApplyRequestMode::InteractiveNormal, version);
     }
 
-    /// Request a browser or scheduled apply without an interactive UAC prompt.
-    pub fn request_apply(&self) {
-        self.request_apply_mode(ApplyRequestMode::Normal);
-    }
-
-    /// Request a normal update apply.
+    /// Request a normal update apply of the approved `version`.
     ///
     /// Returns `true` when the request is expected to be queued (e.g. payload not ready,
     /// in-flight requests exist, or apply cannot start immediately).
-    pub async fn request_apply_normal(&self) -> bool {
+    pub async fn request_apply_normal(&self, version: Option<String>) -> Result<bool> {
         let queued = self.will_normal_apply_be_queued().await;
-        self.request_apply_mode(ApplyRequestMode::Normal);
-        queued
+        let state = self.inner.state.read().await;
+        check_approval(version.as_deref(), &state)?;
+        self.request_apply(ApplyRequestMode::Normal, version);
+        Ok(queued)
     }
 
-    /// Request a force update apply.
+    /// Request a force update apply of the approved `version`.
     ///
     /// Force apply requires an update payload that is already prepared (`available` + `payload=ready`).
     /// Returns the number of currently in-flight inference requests that may be dropped.
-    pub async fn request_apply_force(&self) -> Result<usize> {
-        let dropped_in_flight = self.validate_force_apply_request().await?;
-        self.request_apply_mode(ApplyRequestMode::Force);
+    pub async fn request_apply_force(&self, version: Option<String>) -> Result<usize> {
+        let state = self.inner.state.read().await;
+        check_approval(version.as_deref(), &state)?;
+        let dropped_in_flight = self.validate_force_apply_request(&state)?;
+        self.request_apply(ApplyRequestMode::Force, version);
         Ok(dropped_in_flight)
     }
 
@@ -560,14 +585,9 @@ impl UpdateManager {
                 tokio::select! {
                     _ = interval.tick() => mgr.background_check().await,
                     _ = mgr.inner.apply_notify.notified() => {
-                        // 切替は承認を消すため、同じ時点のものを受け取る。この後に切り替わったら適用しない
-                        let (selection, request_mode) = {
-                            let _state = mgr.inner.state.read().await;
-                            (mgr.selection(), mgr.take_apply_request_mode())
-                        };
-                        if request_mode == ApplyRequestMode::None {
+                        let Some(request) = mgr.take_apply_request() else {
                             continue;
-                        }
+                        };
 
                         // For normal apply, refresh state right before apply (first click after boot,
                         // or retry after a previous failure).
@@ -575,8 +595,8 @@ impl UpdateManager {
                         // Force apply intentionally skips refresh/download because request_apply_force()
                         // already validated `payload=ready`; re-checking here can delay or invalidate an
                         // already accepted immediate apply request.
-                        if matches!(request_mode, ApplyRequestMode::Normal | ApplyRequestMode::InteractiveNormal) {
-                            if let Err(e) = mgr.check_and_maybe_download(true).await {
+                        if request.mode != ApplyRequestMode::Force {
+                            if let Err(e) = mgr.refresh(true).await {
                                 tracing::warn!("update check failed before apply: {e}");
 
                                 // If GitHub is temporarily unreachable, fall back to the cached state so we can still
@@ -586,8 +606,8 @@ impl UpdateManager {
                                     matches!(&*st, UpdateState::Available { .. })
                                 };
                                 if !already_available {
-                                    if let Some(cache) = mgr.cached_check(selection) {
-                                        if let Err(err) = mgr.apply_cache(selection, cache).await {
+                                    if let Some(cache) = mgr.cached_check(request.selection) {
+                                        if let Err(err) = mgr.apply_cache(request.selection, cache).await {
                                             tracing::warn!(
                                                 "update cache apply failed before apply: {err}"
                                             );
@@ -600,14 +620,14 @@ impl UpdateManager {
                                 let st = mgr.inner.state.read().await;
                                 matches!(&*st, UpdateState::Available { .. })
                             };
-                            if !is_available || mgr.selection() != selection {
+                            if !is_available {
                                 continue;
                             }
                         }
 
-                        if let Err(err) = mgr.apply_flow(request_mode, selection).await {
+                        if let Err(err) = mgr.apply_flow(&request).await {
                             tracing::warn!("update apply failed: {err}");
-                            mgr.record_apply_failure(selection, &err).await;
+                            mgr.record_apply_failure(request.selection, &err).await;
                         }
                     }
                 }
@@ -615,31 +635,31 @@ impl UpdateManager {
         });
     }
 
-    pub(super) fn request_apply_mode(&self, mode: ApplyRequestMode) {
-        let requested = mode as u8;
-        loop {
-            let current = self.inner.apply_request_mode.load(Ordering::SeqCst);
-            if ApplyRequestMode::from_u8(current).priority() >= mode.priority() {
-                break;
-            }
-            if self
-                .inner
-                .apply_request_mode
-                .compare_exchange(current, requested, Ordering::SeqCst, Ordering::SeqCst)
-                .is_ok()
-            {
-                break;
-            }
+    /// 現在のチャンネルでの承認を作る
+    pub(super) fn approval(&self, mode: ApplyRequestMode, version: Option<String>) -> ApplyRequest {
+        ApplyRequest {
+            mode,
+            selection: self.selection(),
+            version,
         }
-        self.inner.apply_notify.notify_waiters();
     }
 
-    pub(super) fn take_apply_request_mode(&self) -> ApplyRequestMode {
-        ApplyRequestMode::from_u8(
-            self.inner
-                .apply_request_mode
-                .swap(ApplyRequestMode::None as u8, Ordering::SeqCst),
-        )
+    /// 適用を要求する。同じ承認が待っていれば優先するほうを、違う承認なら新しいほうを残す
+    pub(super) fn request_apply(&self, mode: ApplyRequestMode, version: Option<String>) {
+        let mut request = self.approval(mode, version);
+        let mut pending = self.inner.apply_request.lock().unwrap();
+        if let Some(waiting) = pending.as_ref() {
+            if (waiting.selection, &waiting.version) == (request.selection, &request.version) {
+                request.mode = request.mode.max(waiting.mode);
+            }
+        }
+        *pending = Some(request);
+        // 確認の途中に届いた要求も、終わってから必ず処理する
+        self.inner.apply_notify.notify_one();
+    }
+
+    pub(super) fn take_apply_request(&self) -> Option<ApplyRequest> {
+        self.inner.apply_request.lock().unwrap().take()
     }
 
     pub(super) async fn will_normal_apply_be_queued(&self) -> bool {
@@ -658,10 +678,9 @@ impl UpdateManager {
         }
     }
 
-    pub(super) async fn validate_force_apply_request(&self) -> Result<usize> {
+    pub(super) fn validate_force_apply_request(&self, state: &UpdateState) -> Result<usize> {
         let dropped_in_flight = self.inner.gate.in_flight();
-        let st = self.inner.state.read().await;
-        match &*st {
+        match state {
             UpdateState::Available {
                 payload: PayloadState::Ready { .. },
                 ..

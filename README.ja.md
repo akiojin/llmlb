@@ -398,7 +398,8 @@ RC版の適用を予約している場合は、先に予約を取り消してく
 - **時刻指定（Scheduled）**: 日時を指定し、その時刻にドレインを開始して適用
 
 ダッシュボードの設定モーダルまたはスケジューリングAPI
-（`POST/GET/DELETE /api/system/update/schedule`）で設定できます。
+（`POST/GET/DELETE /api/system/update/schedule`）で設定できます。APIでは承認した版を `version` で
+渡します。RC版では必須です。
 
 **ロールバック:**
 

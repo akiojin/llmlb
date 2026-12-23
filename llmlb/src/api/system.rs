@@ -143,12 +143,20 @@ pub async fn check_update(
     }
 }
 
+/// Request body for `POST /api/system/update/apply` and `/apply/force`.
+#[derive(Debug, Default, Deserialize)]
+pub struct ApplyUpdateRequest {
+    /// The version the administrator approved. A release candidate must be named.
+    version: Option<String>,
+}
+
 /// POST /api/system/update/apply
 ///
 /// Admin only (JWT middleware applied in create_app).
 pub async fn apply_update(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>,
+    body: Option<Json<ApplyUpdateRequest>>,
 ) -> Response {
     if claims.role != UserRole::Admin {
         return AppError(LbError::Authorization("Admin access required".to_string()))
@@ -169,15 +177,23 @@ pub async fn apply_update(
             .await;
         return AppError(LbError::Conflict(format!("{error:#}"))).into_response();
     }
-    let queued = state.lifecycle.update_manager.request_apply_normal().await;
-    (
-        StatusCode::ACCEPTED,
-        Json(ApplyUpdateResponse {
-            queued,
-            mode: "normal",
-        }),
-    )
-        .into_response()
+    let version = body.unwrap_or_default().0.version;
+    match state
+        .lifecycle
+        .update_manager
+        .request_apply_normal(version)
+        .await
+    {
+        Ok(queued) => (
+            StatusCode::ACCEPTED,
+            Json(ApplyUpdateResponse {
+                queued,
+                mode: "normal",
+            }),
+        )
+            .into_response(),
+        Err(err) => AppError(LbError::Conflict(err.to_string())).into_response(),
+    }
 }
 
 /// POST /api/system/update/apply/force
@@ -186,6 +202,7 @@ pub async fn apply_update(
 pub async fn apply_force_update(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>,
+    body: Option<Json<ApplyUpdateRequest>>,
 ) -> Response {
     if claims.role != UserRole::Admin {
         return AppError(LbError::Authorization("Admin access required".to_string()))
@@ -206,7 +223,13 @@ pub async fn apply_force_update(
             .await;
         return AppError(LbError::Conflict(format!("{error:#}"))).into_response();
     }
-    match state.lifecycle.update_manager.request_apply_force().await {
+    let version = body.unwrap_or_default().0.version;
+    match state
+        .lifecycle
+        .update_manager
+        .request_apply_force(version)
+        .await
+    {
         Ok(dropped_in_flight) => (
             StatusCode::ACCEPTED,
             Json(ForceApplyUpdateResponse {
@@ -226,6 +249,8 @@ pub struct CreateScheduleRequest {
     mode: String,
     #[serde(default)]
     scheduled_at: Option<String>,
+    /// The version the administrator approved. A release candidate must be named.
+    version: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -294,26 +319,12 @@ pub async fn create_schedule(
         None
     };
 
-    // Determine the target version from current update state.
-    let target_version = match state.lifecycle.update_manager.state().await {
-        crate::update::UpdateState::Available { latest, .. } => latest,
-        _ => {
-            return AppError(LbError::Conflict(
-                "No update is available to schedule".to_string(),
-            ))
-            .into_response();
-        }
-    };
-
-    let schedule = crate::update::schedule::UpdateSchedule {
-        mode,
-        scheduled_at,
-        scheduled_by: claims.sub,
-        target_version,
-        created_at: Utc::now(),
-    };
-
-    match state.lifecycle.update_manager.create_schedule(schedule) {
+    match state
+        .lifecycle
+        .update_manager
+        .schedule_update(mode, scheduled_at, claims.sub, body.version.as_deref())
+        .await
+    {
         Ok(sched) => {
             state
                 .event_bus

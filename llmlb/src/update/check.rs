@@ -74,6 +74,16 @@ impl UpdateManager {
     }
 
     pub(super) async fn check_and_maybe_download(&self, force: bool) -> Result<()> {
+        self.refresh(force).await?;
+        // Background download (best-effort).
+        if matches!(self.state().await, UpdateState::Available { .. }) {
+            let _ = self.ensure_payload_ready().await;
+        }
+        Ok(())
+    }
+
+    /// 確認だけを行い、結果を状態と通知領域に反映する
+    pub(super) async fn refresh(&self, force: bool) -> Result<()> {
         let selection = self.selection();
         let fresh = if force {
             None
@@ -91,10 +101,6 @@ impl UpdateManager {
                 let result = self.fetch_check(selection, timeout).await?;
                 self.adopt_check(selection, result).await?;
             }
-        }
-        // Background download (best-effort).
-        if matches!(self.state().await, UpdateState::Available { .. }) {
-            let _ = self.ensure_payload_ready().await;
         }
         Ok(())
     }
@@ -132,7 +138,6 @@ impl UpdateManager {
         };
         let mut result = UpdateCacheFile {
             last_checked_at: Utc::now(),
-            channel,
             latest_version: None,
             release_url: None,
             portable_asset_url: None,
@@ -156,7 +161,7 @@ impl UpdateManager {
             if self.selection() != selection || state.is_in_progress() {
                 return Ok(());
             }
-            save_cache(&self.inner.cache_path, result)?;
+            save_cache(&self.cache_path(selection.channel), result)?;
             *state = next;
         }
         #[cfg(any(target_os = "windows", target_os = "macos"))]
@@ -182,18 +187,15 @@ impl UpdateManager {
         }
     }
 
-    /// 同じチャンネルで確認した、保存済みの結果。範囲外の版を含むものは使わない
+    /// 同じチャンネルで確認した、保存済みの結果。範囲外の版や読めない版数を含むものは使わない
     pub(super) fn cached_check(&self, selection: Selection) -> Option<UpdateCacheFile> {
-        load_cache(&self.inner.cache_path)
+        load_cache(&self.cache_path(selection.channel))
             .ok()
             .flatten()
-            .filter(|cache| cache.channel == selection.channel)
             .filter(|cache| {
-                cache
-                    .latest_version
-                    .as_deref()
-                    .and_then(|version| Version::parse(version).ok())
-                    .is_none_or(|version| selection.channel.includes(&version))
+                cache.latest_version.as_deref().is_none_or(|version| {
+                    Version::parse(version).is_ok_and(|v| selection.channel.includes(&v))
+                })
             })
     }
 

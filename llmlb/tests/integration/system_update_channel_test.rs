@@ -235,6 +235,9 @@ async fn a_candidate_is_applied_only_if_the_approval_names_it() {
 #[tokio::test]
 async fn a_version_found_after_the_approval_needs_another_one() {
     let (lb, admin) = Lb::with_candidate().await;
+    let events = llmlb::events::create_shared_event_bus();
+    let mut changes = events.subscribe();
+    lb.manager.set_event_bus(events);
     lb.manager.start_background_tasks();
     lb.publish("99.0.0-rc.2").await;
     let (status, body) = lb
@@ -249,11 +252,11 @@ async fn a_version_found_after_the_approval_needs_another_one() {
 
     let update = tokio::time::timeout(std::time::Duration::from_secs(20), async {
         loop {
+            let _ = changes.recv().await;
             let (_, body) = lb.call("GET", "/api/system", &admin, Value::Null).await;
             if body["update"]["state"] == "failed" {
                 break body["update"].clone();
             }
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
     })
     .await

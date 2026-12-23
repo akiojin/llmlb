@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { systemApi, type UpdateChannel } from '@/lib/api/system'
+import { systemApi, type SystemInfo, type UpdateChannel } from '@/lib/api/system'
 import { queryKeys } from '@/lib/queryKeys'
 import { toast } from '@/hooks/use-toast'
 
 const QUERY_KEY = queryKeys.updateChannel()
+const SYSTEM_INFO_QUERY_KEY = queryKeys.systemInfo()
 
 export function useUpdateChannelSettingsViewModel() {
   const queryClient = useQueryClient()
@@ -14,14 +15,17 @@ export function useUpdateChannelSettingsViewModel() {
 
   const save = useMutation({
     mutationFn: (channel: UpdateChannel) => systemApi.setUpdateChannel(channel),
-    onSuccess: async ({ channel }) => {
-      // A refresh that started before the save would bring the old channel back.
-      await queryClient.cancelQueries({ queryKey: QUERY_KEY })
+    onMutate: () => queryClient.getQueryData<SystemInfo>(SYSTEM_INFO_QUERY_KEY)?.update,
+    onSuccess: async ({ channel, update }, _, previousUpdate) => {
+      // A refresh that started before the save would bring the old channel or candidate back.
+      await Promise.all([QUERY_KEY, SYSTEM_INFO_QUERY_KEY].map(queryKey => queryClient.cancelQueries({ queryKey })))
       queryClient.setQueryData(QUERY_KEY, { channel })
+      // Drops the discarded candidate even if the refresh below fails; anything fetched meanwhile is newer.
+      queryClient.setQueryData<SystemInfo>(SYSTEM_INFO_QUERY_KEY,
+        (current) => current && current.update === previousUpdate ? { ...current, update } : current)
       setDraft(null)
       toast({ title: 'Update channel saved' })
-      // The switch discarded the previous update and checked again.
-      await queryClient.invalidateQueries({ queryKey: queryKeys.systemInfo() })
+      await queryClient.invalidateQueries({ queryKey: SYSTEM_INFO_QUERY_KEY })
     },
   })
 

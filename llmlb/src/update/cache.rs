@@ -3,7 +3,6 @@
 //! 最新バージョン情報を `update-check.json` として永続化し、
 //! 起動時のオンラインチェックを一定間隔に抑制するために使う。
 
-use super::UpdateChannel;
 use anyhow::Result;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -14,9 +13,6 @@ use std::path::Path;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct UpdateCacheFile {
     pub(super) last_checked_at: DateTime<Utc>,
-    /// 確認したときのチャンネル。記録がない以前の結果は、正式版だけを確認したもの
-    #[serde(default)]
-    pub(super) channel: UpdateChannel,
     pub(super) latest_version: Option<String>,
     pub(super) release_url: Option<String>,
     pub(super) portable_asset_url: Option<String>,
@@ -61,7 +57,6 @@ mod tests {
 
         let cache = UpdateCacheFile {
             last_checked_at: Utc::now(),
-            channel: UpdateChannel::Stable,
             latest_version: Some("5.0.0".to_string()),
             release_url: Some("https://example.com/release".to_string()),
             portable_asset_url: Some("https://example.com/portable.tar.gz".to_string()),
@@ -90,7 +85,6 @@ mod tests {
 
         let cache = UpdateCacheFile {
             last_checked_at: Utc::now(),
-            channel: UpdateChannel::Stable,
             latest_version: None,
             release_url: None,
             portable_asset_url: None,
@@ -107,7 +101,6 @@ mod tests {
     fn update_cache_file_serialization() {
         let cache = UpdateCacheFile {
             last_checked_at: Utc::now(),
-            channel: UpdateChannel::Stable,
             latest_version: Some("5.0.0".to_string()),
             release_url: Some("https://example.com/release".to_string()),
             portable_asset_url: None,

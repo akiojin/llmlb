@@ -171,7 +171,8 @@ installs an older version. Cancel a scheduled release candidate update first.
 - **Scheduled**: Specify a date/time; llmlb starts the drain at the scheduled time
 
 Configure via dashboard settings modal or the scheduling API
-(`POST/GET/DELETE /api/system/update/schedule`).
+(`POST/GET/DELETE /api/system/update/schedule`). Pass the approved version as `version`; it is
+required for a release candidate.
 
 **Rollback:**
 

@@ -93,6 +93,7 @@ export interface ForceApplyUpdateResponse {
 export interface CreateScheduleRequest {
   mode: 'idle' | 'scheduled'
   scheduled_at?: string
+  version: string | null
 }
 
 export interface RollbackResponse {
@@ -117,15 +118,16 @@ export const systemApi = {
       method: 'POST',
       body: JSON.stringify({}),
     }),
-  applyUpdate: () =>
+  /** `version` is the one the user approved; the server refuses to apply any other. */
+  applyUpdate: (version: string | null) =>
     fetchWithAuth<ApplyUpdateResponse>('/api/system/update/apply', {
       method: 'POST',
-      body: JSON.stringify({}),
+      body: JSON.stringify({ version }),
     }),
-  applyForceUpdate: () =>
+  applyForceUpdate: (version: string | null) =>
     fetchWithAuth<ForceApplyUpdateResponse>('/api/system/update/apply/force', {
       method: 'POST',
-      body: JSON.stringify({}),
+      body: JSON.stringify({ version }),
     }),
   createSchedule: (req: CreateScheduleRequest) =>
     fetchWithAuth<{ schedule: ScheduleInfo }>('/api/system/update/schedule', {

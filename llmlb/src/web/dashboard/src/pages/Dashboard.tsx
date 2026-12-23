@@ -71,12 +71,13 @@ export default function Dashboard() {
   const {
     isApplyingUpdate, isApplyingForceUpdate, isForceUpdateDialogOpen, setIsForceUpdateDialogOpen,
     isCandidateDialogOpen, setIsCandidateDialogOpen,
+    approvalVersion, approvalIsCandidate, approvalIsForSchedule,
     isCheckingUpdate, isCooldown, isRollbackDialogOpen, setIsRollbackDialogOpen, isRollingBack,
     isSettingsOpen, setIsSettingsOpen, scheduleMode, setScheduleMode, scheduledAt, setScheduledAt,
     isScheduling, drainCountdown, applyTimeoutCountdown, applyTimedOut, updateHistory,
     isLoadingUpdateHistory, updateHistoryError,
     updateState, applying, showRestartButton, showForceButton, canApply, canForceApply,
-    updateLatest, updateIsCandidate, onApplyCandidate,
+    updateIsCandidate, onApproveCandidate,
     canCheck, forceUpdateTitle, rollbackAvailable, title, description, link, payloadHint,
     downloadProgress, onCheck, onApply, onForceApply, onRollback, onSchedule, onCancelSchedule,
     scheduleInfo, scheduleDescription, downloadProgressPercent, restartLabel,
@@ -339,22 +340,24 @@ export default function Dashboard() {
             <AlertDialog open={isCandidateDialogOpen} onOpenChange={setIsCandidateDialogOpen}>
               <AlertDialogContent>
                 <AlertDialogHeader>
-                  <AlertDialogTitle>{`Install release candidate v${updateLatest}?`}</AlertDialogTitle>
+                  <AlertDialogTitle>
+                    {`${approvalIsForSchedule ? 'Schedule' : 'Install'} release candidate v${approvalVersion}?`}
+                  </AlertDialogTitle>
                   <AlertDialogDescription>
                     {`Release candidates have not been fully tested. ${ROLLBACK_LIMIT}`}
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
-                  <AlertDialogCancel disabled={isApplyingUpdate}>Cancel</AlertDialogCancel>
+                  <AlertDialogCancel disabled={isApplyingUpdate || isScheduling}>Cancel</AlertDialogCancel>
                   <AlertDialogAction
-                    disabled={isApplyingUpdate}
+                    disabled={isApplyingUpdate || isScheduling}
                     onClick={(event) => {
                       event.preventDefault()
-                      void onApplyCandidate()
+                      void onApproveCandidate()
                     }}
                   >
-                    {isApplyingUpdate && <Loader2 className="h-4 w-4 animate-spin" />}
-                    Restart to update
+                    {(isApplyingUpdate || isScheduling) && <Loader2 className="h-4 w-4 animate-spin" />}
+                    {approvalIsForSchedule ? 'Schedule' : 'Restart to update'}
                   </AlertDialogAction>
                 </AlertDialogFooter>
               </AlertDialogContent>
@@ -382,9 +385,9 @@ export default function Dashboard() {
                   <AlertDialogHeader>
                     <AlertDialogTitle>Force update now?</AlertDialogTitle>
                     <AlertDialogDescription>
-                      {updateIsCandidate && `Release candidate v${updateLatest} has not been fully tested. `}
+                      {approvalIsCandidate && `Release candidate v${approvalVersion} has not been fully tested. `}
                       In-flight inference requests will be terminated immediately and llmlb will restart. Use this only for urgent maintenance.
-                      {updateIsCandidate && ` ${ROLLBACK_LIMIT}`}
+                      {approvalIsCandidate && ` ${ROLLBACK_LIMIT}`}
                     </AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>

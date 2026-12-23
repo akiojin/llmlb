@@ -61,8 +61,13 @@ Both dialogs are opened from the user menu in the header.
   release candidates as well. Saving checks for updates on the new channel.
   API: `GET` / `PUT /api/system/update/channel`.
 - A release candidate is labelled "Release candidate" in the update banner,
-  the apply confirmations and the tray menu. Installing one always asks for
-  confirmation.
+  the apply confirmations and the tray menu. Installing or scheduling one
+  always asks for confirmation.
+- An approval covers only the version that was shown. If another version is
+  found before the update starts, nothing is installed and the new version
+  must be approved. `POST /api/system/update/apply`, `/apply/force` and
+  `/schedule` take it as `version`. Without it, only a stable release is
+  accepted.
 
 ## Dashboard APIs used by UI
 

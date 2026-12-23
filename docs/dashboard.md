@@ -61,7 +61,7 @@ Both dialogs are opened from the user menu in the header.
 - `GET /api/dashboard/request-responses`
 - `GET /api/dashboard/request-responses/:id`
 - `GET /api/dashboard/request-responses/export`
-- `GET /api/dashboard/logs/lb`
+- `GET /api/dashboard/logs/lb` (admin only)
 - `GET /api/dashboard/stats/tokens`
 - `GET /api/dashboard/stats/tokens/daily`
 - `GET /api/dashboard/stats/tokens/monthly`

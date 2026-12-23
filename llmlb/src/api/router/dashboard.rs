@@ -66,7 +66,6 @@ pub(super) fn api_routes(state: &AppState) -> Router<AppState> {
             "/dashboard/stats/tokens/monthly",
             get(dashboard::get_monthly_token_stats),
         )
-        .route("/dashboard/logs/lb", get(logs::get_lb_logs))
         // モデル別リクエスト統計（全エンドポイント横断）
         .route(
             "/dashboard/model-stats",
@@ -165,8 +164,9 @@ pub(super) fn api_routes(state: &AppState) -> Router<AppState> {
             crate::inference_gate::inference_gate_middleware,
         ));
 
-    // 監査ログAPI (SPEC-8301d106): adminロールのみ
+    // 監査ログAPI (SPEC-8301d106) とサーバーログ: adminロールのみ
     let dashboard_audit_routes = Router::new()
+        .route("/dashboard/logs/lb", get(logs::get_lb_logs))
         .route("/dashboard/audit-logs", get(audit_log::list_audit_logs))
         .route(
             "/dashboard/audit-logs/stats",

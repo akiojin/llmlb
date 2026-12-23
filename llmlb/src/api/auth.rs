@@ -81,9 +81,6 @@ pub struct ChangePasswordRequest {
     pub new_password: String,
 }
 
-/// パスワードリセットトークンの有効期間（分）
-pub const RESET_TOKEN_TTL_MINUTES: i64 = 30;
-
 /// forgot-password リクエスト
 #[derive(Debug, Deserialize)]
 pub struct ForgotPasswordRequest {
@@ -94,7 +91,7 @@ pub struct ForgotPasswordRequest {
 /// reset-password リクエスト
 #[derive(Debug, Deserialize)]
 pub struct ResetPasswordRequest {
-    /// forgot-password で発行されたリセットトークン
+    /// リセットトークン
     pub token: String,
     /// 新しいパスワード
     pub new_password: String,
@@ -529,12 +526,10 @@ pub async fn change_password(
     ))
 }
 
-/// POST /api/auth/forgot-password - リセットトークン発行（SPEC #580 AS-014）
+/// POST /api/auth/forgot-password - パスワード再設定の申請（SPEC #580 US-008）
 ///
-/// メールIDに一致するユーザーがいればリセットトークンを発行する（認証不要）。
-/// アカウント列挙を防ぐため、ユーザーの有無に関わらず同じ 202 応答を返し、
-/// トークンはレスポンスに含めない。メール送信基盤を持たないため、リセットリンクは
-/// サーバーログに出力し、運用者が本人へ伝達する。トークン発行は応答後に非同期で行う。
+/// 申請を受け付けたことを記録する（認証不要）。新しいパスワードは、管理者がユーザー編集で設定する。
+/// アカウント列挙を防ぐため、ユーザーの有無に関わらず同じ 202 応答を返す。
 ///
 /// # Returns
 /// * `202 Accepted` - 受付（ユーザーの有無は明かさない）
@@ -550,41 +545,19 @@ pub async fn forgot_password(
             AppError(LbError::Database(format!("Failed to find user: {}", e))).into_response()
         })?;
 
-    // トークン発行（DB 書き込み）は応答経路から切り離す。ユーザーの有無で処理時間が
-    // 変わると、応答時間差からアカウントを列挙できてしまうため（login のダミーハッシュと同じ趣旨）。
     match user {
-        Some(user) => {
-            let db_pool = app_state.db_pool.clone();
-            tokio::spawn(async move {
-                match crate::db::password_reset_tokens::issue(
-                    &db_pool,
-                    user.id,
-                    chrono::Duration::minutes(RESET_TOKEN_TTL_MINUTES),
-                )
-                .await
-                {
-                    Ok(token) => tracing::info!(
-                        user_id = %user.id,
-                        username = %user.username,
-                        expires_in_minutes = RESET_TOKEN_TTL_MINUTES,
-                        "Password reset requested. Share this link with the user: /dashboard/reset-password.html#token={}",
-                        token
-                    ),
-                    Err(e) => tracing::error!(
-                        user_id = %user.id,
-                        "Failed to issue password reset token: {}",
-                        e
-                    ),
-                }
-            });
-        }
+        Some(user) => tracing::info!(
+            user_id = %user.id,
+            username = %user.username,
+            "Password reset requested"
+        ),
         None => tracing::info!("Password reset requested for an unknown account"),
     }
 
     Ok((
         StatusCode::ACCEPTED,
         Json(serde_json::json!({
-            "message": "If an account exists for this email, a password reset link has been issued."
+            "message": "If an account exists for this email, the password reset request has been recorded. Ask an administrator to set a new password."
         })),
     ))
 }

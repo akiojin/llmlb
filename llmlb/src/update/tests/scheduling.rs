@@ -366,8 +366,31 @@ async fn a_cancelled_schedule_is_not_applied() {
     let state = manager.state().await;
     assert!(matches!(state, UpdateState::Available { .. }), "{state:?}");
     assert!(!manager.inner.gate.is_rejecting());
+
+    // 取得の間に候補がなくなっても同じ
+    *manager.inner.state.write().await = UpdateState::UpToDate { checked_at: None };
+    manager.record_request_failure(&request, &error).await;
+    let state = manager.state().await;
+    assert!(matches!(state, UpdateState::UpToDate { .. }), "{state:?}");
     assert!(manager.get_history().is_empty());
     assert_eq!(manager.get_schedule().unwrap(), Some(later));
+}
+
+/// 旧版へ戻している間に作られた正式版の予約は、RC版の予約を取り消しても残る
+#[tokio::test]
+async fn cancelling_a_candidate_keeps_the_schedule_made_by_an_older_program() {
+    let (manager, tmp) = test_manager_with_gate(InferenceGate::default());
+    let candidate = idle_schedule("99.0.0-rc.1");
+    let stable = idle_schedule("98.0.0");
+    manager.create_schedule(candidate.clone()).unwrap();
+    fs::write(
+        tmp.path().join("update-schedule.json"),
+        serde_json::to_vec(&stable).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(manager.get_schedule().unwrap(), Some(candidate));
+    manager.cancel_schedule().await.unwrap();
+    assert_eq!(manager.get_schedule().unwrap(), Some(stable));
 }
 
 /// 失敗した予約を残すと、次の確認のたびに適用をやり直してしまう

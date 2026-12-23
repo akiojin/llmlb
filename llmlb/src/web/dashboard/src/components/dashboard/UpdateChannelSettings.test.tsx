@@ -65,6 +65,32 @@ describe('UpdateChannelSettings', () => {
     expect(screen.getByText('state: up_to_date')).toBeInTheDocument()
   })
 
+  it('keeps progress on the new candidate that arrived before the answer to the save', async () => {
+    vi.spyOn(systemApi, 'getUpdateChannel').mockResolvedValue({ channel: 'stable' })
+    const candidate = {
+      state: 'available', current: '6.8.0', latest: '6.9.0-rc.1', release_url: '', checked_at: '2026-12-24T00:00:00Z',
+    } as const
+    vi.spyOn(systemApi, 'setUpdateChannel').mockResolvedValue({
+      channel: 'release_candidates', update: { ...candidate, payload: { payload: 'not_ready' } },
+    })
+    const getSystem = vi.spyOn(systemApi, 'getSystem').mockResolvedValueOnce({
+      version: '6.8.0', pid: 1, in_flight: 0,
+      update: { ...candidate, payload: { payload: 'error', message: 'newer' } },
+    }).mockRejectedValue(new Error('offline'))
+    function State() {
+      const { data } = useQuery({ queryKey: queryKeys.systemInfo(), queryFn: systemApi.getSystem })
+      return <p>payload: {data?.update.state === 'available' ? data.update.payload.payload : 'none'}</p>
+    }
+    const user = userEvent.setup()
+    renderWithProviders(<><State /><UpdateChannelSettings /></>)
+    expect(await screen.findByText('payload: error')).toBeInTheDocument()
+
+    await user.click(await screen.findByRole('radio', { name: candidates }))
+    await user.click(screen.getByRole('button', { name: 'Save update channel' }))
+    await waitFor(() => expect(getSystem).toHaveBeenCalledTimes(2))
+    expect(screen.getByText('payload: error')).toBeInTheDocument()
+  })
+
   it('keeps the choice and shows why the server refused it', async () => {
     vi.spyOn(systemApi, 'getUpdateChannel').mockResolvedValue({ channel: 'release_candidates' })
     vi.spyOn(systemApi, 'setUpdateChannel')

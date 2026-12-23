@@ -284,6 +284,7 @@ impl RequestHistoryStorage {
             params.push(client_ip.clone());
         }
 
+        // Only fixed predicates form SQL. Filter values are bound separately.
         let where_clause = if conditions.is_empty() {
             String::new()
         } else {
@@ -295,7 +296,9 @@ impl RequestHistoryStorage {
             "SELECT COUNT(*) as count FROM request_history {}",
             where_clause
         );
-        let total_count = self.execute_count_query(&count_sql, &params).await?;
+        let total_count = self
+            .execute_count_query(sqlx::AssertSqlSafe(count_sql), &params)
+            .await?;
 
         // ページネーション
         let offset = page.saturating_sub(1).saturating_mul(per_page);
@@ -305,7 +308,12 @@ impl RequestHistoryStorage {
         );
 
         let rows = self
-            .execute_select_query(&data_sql, &params, per_page as i64, offset as i64)
+            .execute_select_query(
+                sqlx::AssertSqlSafe(data_sql),
+                &params,
+                per_page as i64,
+                offset as i64,
+            )
             .await?;
 
         let records: RouterResult<Vec<RequestResponseRecord>> =
@@ -320,7 +328,11 @@ impl RequestHistoryStorage {
     }
 
     /// カウントクエリを実行
-    async fn execute_count_query(&self, sql: &str, params: &[String]) -> RouterResult<usize> {
+    async fn execute_count_query(
+        &self,
+        sql: impl sqlx::SqlSafeStr,
+        params: &[String],
+    ) -> RouterResult<usize> {
         // パラメータ数に応じて動的にバインド
         let result = match params.len() {
             0 => {
@@ -389,7 +401,7 @@ impl RequestHistoryStorage {
     /// SELECTクエリを実行
     async fn execute_select_query(
         &self,
-        sql: &str,
+        sql: impl sqlx::SqlSafeStr,
         params: &[String],
         limit: i64,
         offset: i64,

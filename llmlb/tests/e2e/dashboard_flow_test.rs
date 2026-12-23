@@ -385,10 +385,12 @@ async fn test_dashboard_stats_keeps_last_known_totals_when_statistics_unavailabl
 
     // Keep authentication available while the statistics source fails.
     for table in ["endpoints", "request_history"] {
-        sqlx::query(&format!("ALTER TABLE {table} RENAME TO offline_{table}"))
-            .execute(&db_pool)
-            .await
-            .unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "ALTER TABLE {table} RENAME TO offline_{table}"
+        )))
+        .execute(&db_pool)
+        .await
+        .unwrap();
     }
     let second_response = app
         .clone()

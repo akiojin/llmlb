@@ -1,12 +1,20 @@
 //! 更新チャンネル（Issue #1044）
-#![allow(missing_docs, dead_code)]
+//!
+//! 候補にする版の範囲を全体管理者が選ぶ。既定は正式版だけで、選んだ環境だけがRC版も候補に
+//! する。候補はこの設定だけで決まり、ビルドの種類では変わらない。
 
-use super::github::GitHubRelease;
-use super::UpdateManager;
+use super::github::{parse_tag_to_version, GitHubRelease};
+use super::manager::ApplyRequestMode;
+use super::schedule::UpdateSchedule;
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+use super::tray::notify_tray_up_to_date;
+use super::{UpdateManager, UpdateState};
 use crate::common::error::LbError;
+use crate::db::settings::SettingsStorage;
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
+use std::fs;
 
 /// `settings` テーブル上のキー
 pub const KEY_UPDATE_CHANNEL: &str = "update_channel";
@@ -22,35 +30,196 @@ pub enum UpdateChannel {
     ReleaseCandidates,
 }
 
-pub async fn load_channel(_pool: &SqlitePool) -> UpdateChannel {
-    UpdateChannel::Stable
+impl UpdateChannel {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Stable => "stable",
+            Self::ReleaseCandidates => "release_candidates",
+        }
+    }
+
+    fn includes(self, version: &Version) -> bool {
+        version.build.is_empty()
+            && (version.pre.is_empty()
+                || (self == Self::ReleaseCandidates && is_release_candidate(version)))
+    }
 }
 
+/// 確認や取得を始めた時点のチャンネル。切り替えるたびに変わり、元に戻しても一致しない
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct Selection {
+    pub(super) channel: UpdateChannel,
+    switches: u64,
+}
+
+fn is_release_candidate(version: &Version) -> bool {
+    version
+        .pre
+        .strip_prefix("rc.")
+        .is_some_and(|number| number.parse::<u64>().is_ok())
+}
+
+/// 表示用の版数。RC版は、版数の `-rc.N` だけに頼らず明記する
 pub(crate) fn version_label(version: &str) -> String {
-    version.to_string()
+    match Version::parse(version) {
+        Ok(parsed) if is_release_candidate(&parsed) => {
+            format!("v{version} (Release candidate)")
+        }
+        _ => format!("v{version}"),
+    }
 }
 
+/// 保存されているチャンネルを読む。未設定、読めない、知らない値はどれも正式版だけとする
+pub async fn load_channel(pool: &SqlitePool) -> UpdateChannel {
+    match SettingsStorage::new(pool.clone())
+        .get_setting(KEY_UPDATE_CHANNEL)
+        .await
+    {
+        Ok(Some(value)) if value == UpdateChannel::ReleaseCandidates.as_str() => {
+            UpdateChannel::ReleaseCandidates
+        }
+        Ok(_) => UpdateChannel::Stable,
+        Err(error) => {
+            tracing::warn!("Failed to load the update channel, using stable: {error}");
+            UpdateChannel::Stable
+        }
+    }
+}
+
+/// 現行版より新しく、チャンネルの範囲に入る版のうち、版数が最も新しいものを選ぶ
+///
+/// 版数として読めないタグと、`applicable` でない版は飛ばす。
 pub(super) fn select_release(
-    _channel: UpdateChannel,
-    _current: &Version,
-    _releases: Vec<GitHubRelease>,
-    _applicable: impl Fn(&GitHubRelease) -> bool,
+    channel: UpdateChannel,
+    current: &Version,
+    releases: Vec<GitHubRelease>,
+    applicable: impl Fn(&GitHubRelease) -> bool,
 ) -> Option<(Version, GitHubRelease)> {
-    None
+    releases
+        .into_iter()
+        .filter_map(|release| Some((parse_tag_to_version(&release.tag_name).ok()?, release)))
+        .filter(|(version, release)| {
+            version > current && channel.includes(version) && applicable(release)
+        })
+        .max_by(|(a, _), (b, _)| a.cmp(b))
+}
+
+fn targets_release_candidate(schedule: &UpdateSchedule) -> bool {
+    Version::parse(&schedule.target_version)
+        .is_ok_and(|version| !UpdateChannel::Stable.includes(&version))
 }
 
 impl UpdateManager {
+    /// 現在のチャンネル
     pub fn channel(&self) -> UpdateChannel {
-        UpdateChannel::Stable
+        self.selection().channel
     }
-    pub fn restore_channel(&self, _channel: UpdateChannel) {}
-    pub async fn check_after_switch(&self) {}
+
+    pub(super) fn selection(&self) -> Selection {
+        *self.inner.selection.borrow()
+    }
+
+    /// 起動時に、保存されているチャンネルを反映する
+    pub fn restore_channel(&self, channel: UpdateChannel) {
+        self.inner
+            .selection
+            .send_modify(|selection| selection.channel = channel);
+        self.discard_excluded_downloads();
+    }
+
+    /// チャンネルを切り替え、切替前の候補を破棄する
+    ///
+    /// 設定と監査を同時に保存できたときだけ切り替える。更新の進行中と、範囲から外れる版の
+    /// 適用が予約されている間は [`LbError::Conflict`] を返す。
     pub async fn switch_channel(
         &self,
-        _pool: &SqlitePool,
-        _actor: &str,
-        _channel: UpdateChannel,
+        pool: &SqlitePool,
+        actor: &str,
+        channel: UpdateChannel,
     ) -> Result<(), LbError> {
-        Err(LbError::Internal("not implemented".into()))
+        // 確認の結果はこのロックの中で採用するため、保存と切替の間に割り込ませない
+        let mut state = self.inner.state.write().await;
+        let previous = self.channel();
+        if previous == channel {
+            return Ok(());
+        }
+        if matches!(
+            &*state,
+            UpdateState::Draining { .. } | UpdateState::Applying { .. }
+        ) {
+            return Err(LbError::Conflict("An update is in progress".to_string()));
+        }
+        if channel == UpdateChannel::Stable {
+            let schedule = self.get_schedule().map_err(|error| {
+                LbError::Internal(format!("Failed to read the update schedule: {error:#}"))
+            })?;
+            if let Some(schedule) = schedule.filter(targets_release_candidate) {
+                return Err(LbError::Conflict(format!(
+                    "Cancel the scheduled update to v{} first",
+                    schedule.target_version
+                )));
+            }
+        }
+        SettingsStorage::new(pool.clone())
+            .set_audited(
+                actor,
+                KEY_UPDATE_CHANNEL,
+                Some(previous.as_str()),
+                Some(channel.as_str()),
+            )
+            .await?;
+
+        // 進行中の取得はここで止まり、確認の結果は採用されなくなる
+        self.inner.selection.send_modify(|selection| {
+            selection.channel = channel;
+            selection.switches += 1;
+        });
+        // 前の候補への適用の承認を、別の版へ持ち越さない
+        let _: ApplyRequestMode = self.take_apply_request_mode();
+        *state = UpdateState::UpToDate { checked_at: None };
+        if let Err(error) = fs::remove_file(&self.inner.cache_path) {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                // 残っても、確認したときのチャンネルが違うため使われない
+                tracing::warn!("Failed to remove the previous update check: {error}");
+            }
+        }
+        drop(state);
+        self.discard_excluded_downloads();
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        notify_tray_up_to_date(&self.inner.tray_proxy).await;
+        self.notify_state_changed();
+        Ok(())
+    }
+
+    /// 切り替えた後の確認。失敗も状態に残し、「最新」と見せない
+    pub async fn check_after_switch(&self) {
+        match self.check_only(true).await {
+            Ok(UpdateState::Available { .. }) => self.download_background(),
+            Ok(_) => {}
+            Err(error) => self.record_check_failure(error.to_string()).await,
+        }
+        self.notify_state_changed();
+    }
+
+    /// 取得済みの配布物のうち、チャンネルの範囲から外れたものを消す
+    ///
+    /// 実行中の版のフォルダーには、更新時の記録があるため残す。
+    pub(super) fn discard_excluded_downloads(&self) {
+        let channel = self.channel();
+        let Ok(entries) = fs::read_dir(&self.inner.updates_dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(version) = name.to_str().and_then(|name| Version::parse(name).ok()) else {
+                continue;
+            };
+            if channel.includes(&version) || version == self.inner.current_version {
+                continue;
+            }
+            if let Err(error) = fs::remove_dir_all(entry.path()) {
+                tracing::warn!("Failed to remove the downloaded update v{version}: {error}");
+            }
+        }
     }
 }

@@ -27,23 +27,22 @@ impl Lb {
     async fn new() -> Self {
         let github = MockServer::start().await;
         Mock::given(method("GET"))
-            .and(path("/repos/o/r/releases"))
+            .and(path("/repos/akiojin/llmlb/releases"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
             .mount(&github)
             .await;
         let data = tempfile::tempdir().unwrap();
-        std::env::set_var("LLMLB_DATA_DIR", data.path());
         let pool = create_test_db_pool().await;
         let mut state = crate::support::lb::create_test_state(pool.clone()).await;
-        state.lifecycle.update_manager = llmlb::update::UpdateManager::new_with_config(
-            reqwest::Client::new(),
-            state.lifecycle.inference_gate.clone(),
-            state.lifecycle.shutdown.clone(),
-            "o".into(),
-            "r".into(),
-            Some(github.uri()),
-        )
-        .unwrap();
+        state.lifecycle.update_manager =
+            llmlb::update::UpdateManager::new_with_data_dir_and_config(
+                reqwest::Client::new(),
+                state.lifecycle.inference_gate.clone(),
+                state.lifecycle.shutdown.clone(),
+                data.path(),
+                Some(github.uri()),
+            )
+            .unwrap();
         Self {
             app: llmlb::api::create_app(state),
             pool,
@@ -90,7 +89,6 @@ impl Lb {
 }
 
 #[tokio::test]
-#[serial_test::serial]
 async fn a_global_administrator_switches_the_channel() {
     let lb = Lb::new().await;
     let (_, admin) = lb.token(UserRole::Admin).await;
@@ -119,7 +117,6 @@ async fn a_global_administrator_switches_the_channel() {
 }
 
 #[tokio::test]
-#[serial_test::serial]
 async fn everyone_else_is_refused() {
     let lb = Lb::new().await;
     let (viewer_id, viewer) = lb.token(UserRole::Viewer).await;

@@ -414,30 +414,51 @@ async fn a_result_saved_before_channels_existed_counts_as_stable() {
     assert_eq!(w.latest().await.as_deref(), Some("98.0.0"));
 }
 
-/// 応答を受け取る前に切り替えられるよう、要求が届くまで待つ
-async fn wait_for_requests(github: &MockServer, part: &str) {
-    for _ in 0..200 {
-        let requests = github.received_requests().await.unwrap();
-        if requests.iter().any(|r| r.url.path().contains(part)) {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
+/// 要求が届いたことを知らせてから、遅れて応答する
+///
+/// 応答を受け取る前に切り替えられるようにするために使う。
+struct Slow {
+    response: ResponseTemplate,
+    arrived: std::sync::Arc<tokio::sync::Notify>,
+}
+
+impl wiremock::Respond for Slow {
+    fn respond(&self, _: &wiremock::Request) -> ResponseTemplate {
+        self.arrived.notify_one();
+        self.response.clone()
     }
-    panic!("no request for {part}");
+}
+
+async fn serve_slowly(
+    github: &MockServer,
+    path_regex: &str,
+    response: ResponseTemplate,
+) -> std::sync::Arc<tokio::sync::Notify> {
+    let arrived = std::sync::Arc::new(tokio::sync::Notify::new());
+    Mock::given(method("GET"))
+        .and(wiremock::matchers::path_regex(path_regex))
+        .respond_with(Slow {
+            response,
+            arrived: arrived.clone(),
+        })
+        .mount(github)
+        .await;
+    arrived
 }
 
 #[tokio::test]
 async fn a_check_started_before_the_switch_is_not_adopted() {
     let w = World::new().await;
     w.switch(ReleaseCandidates).await.unwrap();
-    w.serve(
-        ResponseTemplate::new(500),
+    let arrived = serve_slowly(
+        &w.github,
+        "/releases$",
         ok(json!([w.release_json("v99.0.0-rc.1")])).set_delay(Duration::from_millis(600)),
     )
     .await;
     let manager = w.manager.clone();
     let check = tokio::spawn(async move { manager.check_only(true).await });
-    wait_for_requests(&w.github, "/releases").await;
+    arrived.notified().await;
     w.switch(Stable).await.unwrap();
 
     let state = check.await.unwrap().unwrap();
@@ -452,18 +473,17 @@ async fn a_download_started_before_the_switch_is_dropped() {
     w.serve_both().await;
     w.switch(ReleaseCandidates).await.unwrap();
     w.manager.check_only(true).await.unwrap();
-    Mock::given(method("GET"))
-        .and(wiremock::matchers::path_regex("^/download/"))
-        .respond_with(
-            ResponseTemplate::new(200)
-                .set_body_bytes(vec![0; 1024])
-                .set_delay(Duration::from_secs(30)),
-        )
-        .mount(&w.github)
-        .await;
+    let arrived = serve_slowly(
+        &w.github,
+        "^/download/",
+        ResponseTemplate::new(200)
+            .set_body_bytes(vec![0; 1024])
+            .set_delay(Duration::from_secs(30)),
+    )
+    .await;
     let manager = w.manager.clone();
     let download = tokio::spawn(async move { manager.ensure_payload_ready().await });
-    wait_for_requests(&w.github, "/download/").await;
+    arrived.notified().await;
     w.switch(Stable).await.unwrap();
 
     let result = tokio::time::timeout(Duration::from_secs(5), download)

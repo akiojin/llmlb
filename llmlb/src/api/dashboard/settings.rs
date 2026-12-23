@@ -58,6 +58,11 @@ fn reject_reserved_key(key: &str) -> Result<(), LbError> {
             "public_url is managed through /api/dashboard/public-url".to_string(),
         ));
     }
+    if key == crate::update::KEY_UPDATE_CHANNEL {
+        return Err(LbError::Authorization(
+            "update_channel is managed through /api/system/update/channel".to_string(),
+        ));
+    }
     Ok(())
 }
 

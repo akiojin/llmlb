@@ -394,6 +394,64 @@ pub async fn rollback(
     }
 }
 
+/// Request body for `PUT /api/system/update/channel`.
+#[derive(Debug, Deserialize)]
+pub struct SetUpdateChannelRequest {
+    channel: crate::update::UpdateChannel,
+}
+
+/// GET /api/system/update/channel
+///
+/// Admin only.
+pub async fn get_update_channel(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+) -> Response {
+    if claims.role != UserRole::Admin {
+        return AppError(LbError::Authorization("Admin access required".to_string()))
+            .into_response();
+    }
+    Json(json!({ "channel": state.lifecycle.update_manager.channel() })).into_response()
+}
+
+/// PUT /api/system/update/channel
+///
+/// Admin only. Saves the channel with an audit record, then answers with the
+/// result of a check on it.
+pub async fn set_update_channel(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Json(body): Json<SetUpdateChannelRequest>,
+) -> Response {
+    if claims.role != UserRole::Admin {
+        return AppError(LbError::Authorization("Admin access required".to_string()))
+            .into_response();
+    }
+    let manager = state.lifecycle.update_manager;
+    let previous = manager.channel();
+    let pool = state.db_pool;
+    // A client that disconnects must not leave the switch half done or the new channel unchecked.
+    let switch = tokio::spawn(async move {
+        manager
+            .switch_channel(&pool, &claims.sub, body.channel)
+            .await?;
+        if previous != body.channel {
+            manager.check_after_switch().await;
+        }
+        Ok::<_, LbError>((manager.channel(), manager.state().await))
+    });
+    match switch.await {
+        Ok(Ok((channel, update))) => {
+            Json(json!({ "channel": channel, "update": update })).into_response()
+        }
+        Ok(Err(err)) => AppError(err).into_response(),
+        Err(err) => AppError(LbError::Internal(format!(
+            "Failed to switch the update channel: {err}"
+        )))
+        .into_response(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::parse_scheduled_at;

@@ -142,28 +142,35 @@ impl UpdateManager {
                 InstallerKind::WindowsSetup => ApplyMethod::WindowsSetup,
             },
         };
+        let applying_started_at = Utc::now();
+        // Claim the prepared payload and mark the update as in progress in one step, so that
+        // neither a duplicate apply nor a channel switch can slip in between.
         let latest = {
-            let st = self.inner.state.read().await;
-            match &*st {
-                UpdateState::Available { latest, .. } => latest.clone(),
+            let mut st = self.inner.state.write().await;
+            let latest = match &*st {
+                UpdateState::Available {
+                    latest,
+                    payload: PayloadState::Ready { kind },
+                    ..
+                } if *kind == payload => latest.clone(),
                 _ => return Err(anyhow!("No update is available")),
-            }
+            };
+            *st = UpdateState::Applying {
+                latest: latest.clone(),
+                method: apply_method.clone(),
+                phase: ApplyPhase::Starting,
+                phase_message: ApplyPhase::Starting.message().to_string(),
+                started_at: applying_started_at,
+                timeout_at: None,
+            };
+            latest
         };
 
         // Start draining after payload is ready to minimize downtime.
         self.inner.gate.start_rejecting();
-        let applying_started_at = Utc::now();
 
         if mode == ApplyRequestMode::Force {
-            // Mark as in-progress before waiting so UI/API cannot trigger duplicate apply actions.
-            self.set_applying_state(
-                &latest,
-                apply_method.clone(),
-                ApplyPhase::Starting,
-                applying_started_at,
-                None,
-            )
-            .await;
+            self.notify_state_changed();
             // Force mode cancels active in-flight work instead of waiting for drain completion.
             self.inner.gate.abort_in_flight();
             if tokio::time::timeout(Duration::from_secs(3), self.inner.gate.wait_for_idle())

@@ -17,6 +17,8 @@ export interface SystemUpdateViewModel {
   setIsForceUpdateDialogOpen: (open: boolean) => void
   isCheckingUpdate: boolean
   isCooldown: boolean
+  isCandidateDialogOpen: boolean
+  setIsCandidateDialogOpen: (open: boolean) => void
   isRollbackDialogOpen: boolean
   setIsRollbackDialogOpen: (open: boolean) => void
   isRollingBack: boolean
@@ -32,6 +34,7 @@ export interface SystemUpdateViewModel {
   applyTimedOut: boolean
   updateState: UpdateState['state'] | undefined
   updateLatest: string | null
+  updateIsCandidate: boolean
   restartLabel: string
   applying: boolean
   showRestartButton: boolean
@@ -53,11 +56,18 @@ export interface SystemUpdateViewModel {
   isLoadingUpdateHistory: boolean
   updateHistoryError: string | null
   onCheck: () => Promise<void>
+  /** Applies a stable release; asks first when the update is a release candidate. */
   onApply: () => Promise<void>
+  onApplyCandidate: () => Promise<void>
   onForceApply: () => Promise<void>
   onRollback: () => Promise<void>
   onSchedule: () => Promise<void>
   onCancelSchedule: () => Promise<void>
+}
+
+/** `6.9.0-rc.1`. Shown in words, so that it does not rest on the version suffix alone. */
+function isReleaseCandidate(version: string | null | undefined): boolean {
+  return /-rc\.\d+$/.test(version ?? '')
 }
 
 function formatBytes(bytes: number): string {
@@ -98,6 +108,7 @@ export function useSystemUpdateViewModel(systemInfo: SystemInfo | undefined, isA
   const [isForceUpdateDialogOpen, setIsForceUpdateDialogOpen] = useState(false)
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false)
   const [isCooldown, setIsCooldown] = useState(false)
+  const [isCandidateDialogOpen, setIsCandidateDialogOpen] = useState(false)
   const [isRollbackDialogOpen, setIsRollbackDialogOpen] = useState(false)
   const [isRollingBack, setIsRollingBack] = useState(false)
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
@@ -106,6 +117,7 @@ export function useSystemUpdateViewModel(systemInfo: SystemInfo | undefined, isA
     setPreviousTab(activeTab)
     setIsSettingsOpen(false)
     setIsForceUpdateDialogOpen(false)
+    setIsCandidateDialogOpen(false)
     setIsRollbackDialogOpen(false)
   }
 
@@ -206,6 +218,9 @@ export function useSystemUpdateViewModel(systemInfo: SystemInfo | undefined, isA
     const rollbackAvailable = systemInfo?.rollback_available === true
     const scheduleInfo = systemInfo?.schedule as ScheduleInfo | null | undefined
 
+    const updateLatest = update && 'latest' in update ? update.latest ?? null : null
+    const updateIsCandidate = isReleaseCandidate(updateLatest)
+
     let title = 'Update'
     let description = 'Update status unavailable'
     let link: string | null = null
@@ -294,7 +309,7 @@ export function useSystemUpdateViewModel(systemInfo: SystemInfo | undefined, isA
       }
     }
 
-    const onApply = async () => {
+    const applyNow = async () => {
       setIsApplyingUpdate(true)
       try {
         const result = await systemApi.applyUpdate()
@@ -318,6 +333,16 @@ export function useSystemUpdateViewModel(systemInfo: SystemInfo | undefined, isA
       } finally {
         setIsApplyingUpdate(false)
       }
+    }
+
+    const onApply = async () => {
+      if (updateIsCandidate) setIsCandidateDialogOpen(true)
+      else await applyNow()
+    }
+
+    const onApplyCandidate = async () => {
+      await applyNow()
+      setIsCandidateDialogOpen(false)
     }
 
     const onForceApply = async () => {
@@ -403,9 +428,10 @@ export function useSystemUpdateViewModel(systemInfo: SystemInfo | undefined, isA
     return {
       updateState, applying, showRestartButton, showForceButton, canApply, canForceApply,
       canCheck, forceUpdateTitle, rollbackAvailable, title, description, link, payloadHint,
-      downloadProgress, onCheck, onApply, onForceApply, onRollback, onSchedule, onCancelSchedule,
+      downloadProgress, onCheck, onApply, onApplyCandidate, onForceApply, onRollback, onSchedule, onCancelSchedule,
       scheduleInfo,
-      updateLatest: update && 'latest' in update ? update.latest ?? null : null,
+      updateLatest,
+      updateIsCandidate,
       restartLabel: update?.state === 'draining'
         ? `Waiting to update... (${update.in_flight})`
         : update?.state === 'applying' ? 'Applying update...' : 'Restart to update',
@@ -431,6 +457,7 @@ export function useSystemUpdateViewModel(systemInfo: SystemInfo | undefined, isA
   return {
     ...updateBanner,
     isApplyingUpdate, isApplyingForceUpdate, isForceUpdateDialogOpen, setIsForceUpdateDialogOpen,
+    isCandidateDialogOpen, setIsCandidateDialogOpen,
     isCheckingUpdate, isCooldown, isRollbackDialogOpen, setIsRollbackDialogOpen, isRollingBack,
     isSettingsOpen, setIsSettingsOpen, scheduleMode, setScheduleMode, scheduledAt, setScheduledAt,
     isScheduling, drainCountdown, applyTimeoutCountdown, applyTimedOut, updateHistory,

@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 
 impl UpdateManager {
     pub(super) async fn ensure_payload_ready(&self) -> Result<PayloadKind> {
+        let selection = self.selection();
         let (latest, release_url, portable, installer) = {
             let st = self.inner.state.read().await;
             match &*st {
@@ -54,13 +55,24 @@ impl UpdateManager {
             }
         }
 
-        match self
-            .prepare_payload(&latest, &release_url, portable, installer)
-            .await
-        {
+        let mut switched = self.inner.selection.subscribe();
+        let prepared = tokio::select! {
+            prepared = self.prepare_payload(&latest, &release_url, portable, installer) => prepared,
+            _ = switched.wait_for(|now| *now != selection) => {
+                // 切替の側の削除は、書込み中のファイルを消せないことがあるため、ここでも消す
+                self.discard_excluded_downloads();
+                return Err(anyhow!("The update channel was changed"));
+            }
+        };
+        match prepared {
             Ok(kind) => {
                 {
                     let mut st = self.inner.state.write().await;
+                    if self.selection() != selection {
+                        drop(st);
+                        self.discard_excluded_downloads();
+                        return Err(anyhow!("The update channel was changed"));
+                    }
                     if let UpdateState::Available { payload, .. } = &mut *st {
                         *payload = PayloadState::Ready { kind: kind.clone() };
                     }

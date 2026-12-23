@@ -382,6 +382,15 @@ Windows の更新では既存のインストール先とインストールモー
 ヘルパーの段階ログは `<LLMLB_DATA_DIR>/updates/<version>/helper.log`
 （既定は `~/.llmlb/updates` 配下）に残ります。
 
+**更新チャンネル:** 設定画面の「Update channel」で、更新の候補にする版を選びます。
+
+- **Stable**（既定）: 正式版だけ
+- **Release candidates**: 正式版と、確認が済んでいないRC版（`-rc.N`）のうち、最も新しいもの
+
+切り替えられるのは全体管理者だけで（`GET/PUT /api/system/update/channel`）、変更は監査に残ります。
+Stable に戻すと、RC版の候補と取得済みの配布物を破棄します。古い正式版へは下げません。
+RC版の適用を予約している場合は、先に予約を取り消してください。
+
 **アップデートスケジュール:**
 
 - **即時（Immediate）**: 承認後すぐに適用（デフォルト）
@@ -396,6 +405,8 @@ Windows の更新では既存のインストール先とインストールモー
 - **自動**: 更新適用後、新プロセスを30秒間監視し、ヘルスチェック無応答で `.bak` から自動復元
 - **手動**: ダッシュボードの「Rollback」ボタンまたは `POST /api/system/update/rollback`
   で `.bak` バックアップから復元（バックアップ存在時のみ）
+- **制限**: 戻るのはプログラムだけで、データベースは戻りません。更新でデータベースが変わった場合、
+  前の版は起動しません。更新の前にデータベースの控えを取ってください
 
 **ダウンロード進捗:** ダッシュボードにリアルタイムのプログレスバー（バイト数＋パーセント）を表示します。
 
@@ -813,6 +824,7 @@ GET /v1/models?supported_api=embeddings&owned_by=example&q=embed
 - GET `/api/dashboard/logs/lb`（管理者のみ）
 - GET / PUT `/api/dashboard/notifications`（運用通知の設定・状態・宛先、JWT: admin のみ）
 - GET / PUT `/api/dashboard/public-url`（メールのリンクに使う公開URLと、再設定メールの状態、JWT: admin のみ）
+- GET / PUT `/api/system/update/channel`（更新チャンネル。`stable` / `release_candidates`、JWT: admin のみ）
 - GET `/api/metrics/cloud`（JWT: admin / APIキー: `metrics.read`）
 - GET `/api/metrics/cloud/export`（JWT: admin / APIキー: `metrics.read`）
 - GET `/api/endpoints/:id/logs`（JWT: admin / APIキー: `logs.read`）

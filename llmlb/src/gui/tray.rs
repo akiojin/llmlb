@@ -3,6 +3,7 @@
 use std::process::Command;
 use std::sync::OnceLock;
 
+use crate::update::version_label;
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 
@@ -30,7 +31,8 @@ const DOUBLE_CLICK_WINDOW: Duration = Duration::from_millis(450);
 use image;
 use tracing::error;
 
-const RELEASES_URL: &str = "https://github.com/akiojin/llmlb/releases/latest";
+/// 候補の版のページが分からないときに開く、リリースの一覧
+const RELEASES_URL: &str = "https://github.com/akiojin/llmlb/releases";
 
 /// Options required to build the load balancer tray.
 #[derive(Debug, Clone)]
@@ -70,10 +72,11 @@ impl TrayEventProxy {
     }
 
     /// Notify the tray that a newer version is available.
-    pub fn notify_update_available(&self, latest: String) {
-        let _ = self
-            .proxy
-            .send_event(RuntimeEvent::UpdateAvailable { latest });
+    pub fn notify_update_available(&self, latest: String, release_url: String) {
+        let _ = self.proxy.send_event(RuntimeEvent::UpdateAvailable {
+            latest,
+            release_url,
+        });
     }
 
     /// Notify the tray that the update payload is downloaded and ready to apply.
@@ -131,8 +134,8 @@ fn schedule_to_tray_info(schedule: &crate::update::schedule::UpdateSchedule) -> 
 /// arch-review \[M8\]: update ドメインの [`crate::update::UpdateNotifier`] を実装し、
 /// gui → update の依存方向で通知を受け取る。各メソッドは既存の inherent メソッドへ委譲。
 impl crate::update::UpdateNotifier for TrayEventProxy {
-    fn notify_update_available(&self, latest: String, _release_url: String) {
-        TrayEventProxy::notify_update_available(self, latest);
+    fn notify_update_available(&self, latest: String, release_url: String) {
+        TrayEventProxy::notify_update_available(self, latest, release_url);
     }
 
     fn notify_update_ready(&self) {
@@ -157,7 +160,7 @@ enum RuntimeEvent {
     Tray(TrayIconEvent),
     Menu(MenuEvent),
     ServerExited,
-    UpdateAvailable { latest: String },
+    UpdateAvailable { latest: String, release_url: String },
     UpdateReady,
     UpdateFailed { message: String },
     UpdateUpToDate,
@@ -219,9 +222,10 @@ where
                 controller.teardown();
                 event_loop.exit();
             }
-            Event::UserEvent(RuntimeEvent::UpdateAvailable { latest }) => {
-                controller.on_update_available(latest)
-            }
+            Event::UserEvent(RuntimeEvent::UpdateAvailable {
+                latest,
+                release_url,
+            }) => controller.on_update_available(latest, release_url),
             Event::UserEvent(RuntimeEvent::UpdateReady) => controller.on_update_ready(),
             Event::UserEvent(RuntimeEvent::UpdateFailed { message }) => {
                 controller.on_update_failed(message)
@@ -238,6 +242,8 @@ struct TrayController {
     options: TrayOptions,
     tray_icon: Option<TrayIcon>,
     menu: TrayMenu,
+    /// 表示中の候補の版数とリリースページ
+    candidate: Option<(String, String)>,
     #[cfg(target_os = "macos")]
     last_click: Option<Instant>,
 }
@@ -248,6 +254,7 @@ impl TrayController {
             options,
             tray_icon: None,
             menu: TrayMenu::new()?,
+            candidate: None,
             #[cfg(target_os = "macos")]
             last_click: None,
         })
@@ -327,7 +334,11 @@ impl TrayController {
     }
 
     fn open_releases(&self) {
-        open_url(RELEASES_URL, "releases");
+        let url = self
+            .candidate
+            .as_ref()
+            .map_or(RELEASES_URL, |(_, release_url)| release_url);
+        open_url(url, "releases");
     }
 
     fn request_apply_update(&mut self) {
@@ -347,17 +358,23 @@ impl TrayController {
         self.tray_icon = None;
     }
 
-    fn on_update_available(&mut self, latest: String) {
+    fn on_update_available(&mut self, latest: String, release_url: String) {
+        let label = version_label(&latest);
         self.menu
             .update_status
-            .set_text(format!("Update available: v{latest}"));
+            .set_text(format!("Update available: {label}"));
+        self.candidate = Some((label, release_url));
         self.menu.open_releases.set_enabled(true);
         // Enabled once payload is ready.
         self.menu.restart_to_update.set_enabled(false);
     }
 
     fn on_update_ready(&mut self) {
-        self.menu.update_status.set_text("Update ready");
+        let text = match &self.candidate {
+            Some((label, _)) => format!("Update ready: {label}"),
+            None => "Update ready".to_string(),
+        };
+        self.menu.update_status.set_text(text);
         self.menu.restart_to_update.set_enabled(true);
         self.menu.open_releases.set_enabled(true);
     }
@@ -370,6 +387,7 @@ impl TrayController {
     }
 
     fn on_update_up_to_date(&mut self) {
+        self.candidate = None;
         self.menu.update_status.set_text("Up to date");
         self.menu.restart_to_update.set_enabled(false);
         self.menu.open_releases.set_enabled(false);

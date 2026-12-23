@@ -55,6 +55,15 @@ Both dialogs are opened from the user menu in the header.
   role), `POST /api/users`, `PUT /api/users/:id`. See
   [API.md](API.md) for the settings and the delivery behaviour.
 
+## Updates (admin only)
+
+- **Update channel** (Settings): chooses between stable releases only and
+  release candidates as well. Saving checks for updates on the new channel.
+  API: `GET` / `PUT /api/system/update/channel`.
+- A release candidate is labelled "Release candidate" in the update banner,
+  the apply confirmations and the tray menu. Installing one always asks for
+  confirmation.
+
 ## Dashboard APIs used by UI
 
 - `GET /api/dashboard/overview`

@@ -541,12 +541,16 @@ async fn apply_cache_empty_version_stays_up_to_date() {
 
     let cache = UpdateCacheFile {
         last_checked_at: Utc::now(),
+        channel: UpdateChannel::Stable,
         latest_version: Some("".to_string()),
         release_url: None,
         portable_asset_url: None,
         installer_asset_url: None,
     };
-    manager.apply_cache(cache).await.unwrap();
+    manager
+        .apply_cache(manager.selection(), cache)
+        .await
+        .unwrap();
 
     match manager.state().await {
         UpdateState::UpToDate { checked_at } => {
@@ -567,12 +571,16 @@ async fn apply_cache_none_version_stays_up_to_date() {
 
     let cache = UpdateCacheFile {
         last_checked_at: Utc::now(),
+        channel: UpdateChannel::Stable,
         latest_version: None,
         release_url: None,
         portable_asset_url: None,
         installer_asset_url: None,
     };
-    manager.apply_cache(cache).await.unwrap();
+    manager
+        .apply_cache(manager.selection(), cache)
+        .await
+        .unwrap();
 
     assert!(matches!(
         manager.state().await,
@@ -591,12 +599,13 @@ async fn apply_cache_invalid_version_errors() {
 
     let cache = UpdateCacheFile {
         last_checked_at: Utc::now(),
+        channel: UpdateChannel::Stable,
         latest_version: Some("not-semver".to_string()),
         release_url: None,
         portable_asset_url: None,
         installer_asset_url: None,
     };
-    let err = manager.apply_cache(cache).await;
+    let err = manager.apply_cache(manager.selection(), cache).await;
     assert!(err.is_err());
 }
 
@@ -763,6 +772,7 @@ async fn check_only_github_error_cache_fallback() {
         &manager.inner.cache_path,
         UpdateCacheFile {
             last_checked_at: Utc::now(),
+            channel: UpdateChannel::Stable,
             latest_version: Some("99.0.0".to_string()),
             release_url: Some(
                 "https://github.com/test-owner/test-repo/releases/tag/v99.0.0".to_string(),

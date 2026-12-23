@@ -1,6 +1,6 @@
 //! 自己更新マネージャー本体（状態・スケジュール・適用要求の管理）。
 
-use super::cache::load_cache;
+use super::channel::Selection;
 use super::dto::*;
 use super::helper::{spawn_internal_rollback, write_restart_args_file};
 #[cfg(any(target_os = "windows", target_os = "macos"))]
@@ -64,6 +64,9 @@ pub(super) struct UpdateManagerInner {
     pub(super) updates_dir: PathBuf,
 
     pub(super) state: RwLock<UpdateState>,
+
+    /// 更新チャンネル。`state` の書込みロックを持つ間だけ切り替える
+    pub(super) selection: tokio::sync::watch::Sender<Selection>,
 
     /// Rate-limit: last time a manual check was performed.
     pub(super) last_manual_check: Mutex<Option<tokio::time::Instant>>,
@@ -169,6 +172,7 @@ impl UpdateManager {
                 cache_path,
                 updates_dir,
                 state: RwLock::new(UpdateState::UpToDate { checked_at: None }),
+                selection: tokio::sync::watch::Sender::new(Selection::default()),
                 last_manual_check: Mutex::new(None),
                 event_bus: OnceLock::new(),
                 schedule_store: schedule::ScheduleStore::new(&data_dir),
@@ -193,8 +197,10 @@ impl UpdateManager {
         Self::new_with_data_dir_and_config(http_client, gate, shutdown, data_dir, None)
     }
 
-    #[cfg(test)]
-    pub(super) fn new_with_data_dir_and_config(
+    /// Create an `UpdateManager` with an explicit data directory and GitHub API base URL.
+    ///
+    /// Unlike [`UpdateManager::new_with_config`], this does not read `LLMLB_DATA_DIR`.
+    pub fn new_with_data_dir_and_config(
         http_client: reqwest::Client,
         gate: InferenceGate,
         shutdown: ShutdownController,
@@ -223,6 +229,7 @@ impl UpdateManager {
                 cache_path,
                 updates_dir,
                 state: RwLock::new(UpdateState::UpToDate { checked_at: None }),
+                selection: tokio::sync::watch::Sender::new(Selection::default()),
                 last_manual_check: Mutex::new(None),
                 event_bus: OnceLock::new(),
                 schedule_store: schedule::ScheduleStore::new(data_dir),
@@ -544,9 +551,7 @@ impl UpdateManager {
 
         let mgr = self.clone();
         tokio::spawn(async move {
-            if let Err(e) = mgr.check_and_maybe_download(false).await {
-                tracing::warn!("update check failed: {e}");
-            }
+            mgr.background_check().await;
 
             let mut interval = tokio::time::interval(Duration::from_secs(60 * 60));
             interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -555,12 +560,10 @@ impl UpdateManager {
 
             loop {
                 tokio::select! {
-                    _ = interval.tick() => {
-                        if let Err(e) = mgr.check_and_maybe_download(false).await {
-                            tracing::warn!("update check failed: {e}");
-                        }
-                    }
+                    _ = interval.tick() => mgr.background_check().await,
                     _ = mgr.inner.apply_notify.notified() => {
+                        // 承認を受け取る前の時点。この後に切り替わったら適用しない
+                        let selection = mgr.selection();
                         let request_mode = mgr.take_apply_request_mode();
                         if request_mode == ApplyRequestMode::None {
                             continue;
@@ -583,10 +586,8 @@ impl UpdateManager {
                                     matches!(&*st, UpdateState::Available { .. })
                                 };
                                 if !already_available {
-                                    if let Some(cache) =
-                                        load_cache(&mgr.inner.cache_path).ok().flatten()
-                                    {
-                                        if let Err(err) = mgr.apply_cache(cache).await {
+                                    if let Some(cache) = mgr.cached_check(selection) {
+                                        if let Err(err) = mgr.apply_cache(selection, cache).await {
                                             tracing::warn!(
                                                 "update cache apply failed before apply: {err}"
                                             );
@@ -599,13 +600,17 @@ impl UpdateManager {
                                 let st = mgr.inner.state.read().await;
                                 matches!(&*st, UpdateState::Available { .. })
                             };
-                            if !is_available {
+                            if !is_available || mgr.selection() != selection {
                                 continue;
                             }
                         }
 
                         if let Err(err) = mgr.apply_flow(request_mode).await {
                             tracing::warn!("update apply failed: {err}");
+                            if mgr.selection() != selection {
+                                // 切替で取り消された適用。新しいチャンネルの状態を書き換えない
+                                continue;
+                            }
                             mgr.record_apply_failure(&err).await;
                             #[cfg(any(target_os = "windows", target_os = "macos"))]
                             notify_tray_failed(&mgr.inner.tray_proxy, err.to_string()).await;

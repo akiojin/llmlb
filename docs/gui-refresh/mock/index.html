@@ -744,10 +744,6 @@ const S = {
     { id: 'u11', name: 'emori', email: 'e.mori@mori-design.example', ms: [{ org: 'mori', role: 'admin' }], sys: false, status: 'active', last: now - 9 * D },
     { id: 'u12', name: 'ychen', email: 'y.chen@llmlb.internal', ms: [], sys: false, status: 'active', last: now - 12 * D },
   ],
-  requests: [
-    { id: 'r1', name: 'dkimura', email: 'd.kimura@kestrel.example', at: now - 3 * H, note: 'Kestrel 運用チーム' },
-    { id: 'r2', name: 'lpark', email: 'l.park@harbor.example', at: now - 26 * H, note: '' },
-  ],
   invites: [
     { id: 'i1', org: 'northwind', email: 'c.ito@northwind.example', role: 'member', by: 'hsato', at: now - 20 * H, exp: now + 148 * H },
     { id: 'i3', org: 'kestrel', email: 'ops@llmlb.internal', role: 'member', by: 'jtan', at: now - 5 * H, exp: now + 163 * H },
@@ -862,7 +858,6 @@ function attention() {
   if (IS_ADMIN) {
     const legacy = S.keys.filter(k => k.legacy && k.status === 'active').length;
     if (legacy) items.push({ sev: 'crit', title: `組織に帰属していないAPIキーが ${legacy} 本あります`, detail: 'このキーによるリクエストは拒否されます。正しい組織で代わりのキーを発行してから、このキーを失効してください。', action: { label: 'キーを表示', href: '#keys?org=none' } });
-    if (S.requests.length) items.push({ sev: 'info', title: `${S.requests.length} 件の登録申請が保留中です`, detail: '各アカウントを組織に承認するか、却下してください。', action: { label: '申請を確認', href: '#users' } });
     if (!S.update.schedule) items.push({ sev: 'info', title: `llmlb v${S.update.latest} を利用できます`, detail: `現在のバージョンは v${S.update.current} です。`, action: { label: '更新を確認', href: '#settings/updates' } });
   }
   const order = { crit: 0, warn: 1, info: 2 };
@@ -965,7 +960,7 @@ function renderContext() {
 }
 function renderNav(route) {
   const bad = S.endpoints.filter(e => e.status === 'offline' || e.status === 'error').length;
-  const counts = { endpoints: bad ? `<span class="count crit" title="オフライン ${bad}">${bad}</span>` : '', users: IS_ADMIN && S.requests.length ? `<span class="count warn" title="登録申請 ${S.requests.length} 件">${S.requests.length}</span>` : '' };
+  const counts = { endpoints: bad ? `<span class="count crit" title="オフライン ${bad}">${bad}</span>` : '' };
   $('#navs').innerHTML = NAV.map(g => {
     const items = g.items.filter(i => IS_ADMIN || !i.admin);
     if (!items.length) return '';
@@ -1758,13 +1753,10 @@ function renderUsers(root, params) {
   const unassigned = S.users.filter(u => !u.ms.length && !u.sys).length;
   const myInvites = IS_ADMIN ? [] : S.invites.filter(i => i.org === MY_ORG && i.exp > Date.now());
   root.innerHTML = `
-    ${IS_ADMIN && S.requests.length ? `<section class="panel" style="margin-bottom:16px" aria-labelledby="req-h"><div class="panel-head"><h2 id="req-h">登録申請</h2><span class="sub">承認すると、アカウントが組織に割り当てられます。</span></div>
-      <div class="table-wrap" style="margin-top:8px"><table class="t"><thead><tr><th scope="col">アカウント</th><th scope="col">メモ</th><th scope="col">申請日時</th><th scope="col"><span class="sr-only">操作</span></th></tr></thead>
-      <tbody>${S.requests.map(r => `<tr><th scope="row">${esc(r.name)}<div class="cell-sub sans">${esc(r.email)}</div></th><td class="muted">${esc(r.note || '—')}</td><td>${when(r.at)}</td><td><div class="row-actions"><button class="btn sm" type="button" data-reject="${r.id}">却下</button><button class="btn sm primary" type="button" data-approve="${r.id}">承認</button></div></td></tr>`).join('')}</tbody></table></div></section>` : ''}
     ${!IS_ADMIN && myInvites.length ? `<section class="panel" style="margin-bottom:16px" aria-labelledby="inv-h"><div class="panel-head"><h2 id="inv-h">保留中の招待</h2><span class="sub">招待を受諾すると ${esc(orgById(MY_ORG).name)} に参加します。</span></div>
       <div class="table-wrap" style="margin-top:8px"><table class="t"><thead><tr><th scope="col">メールアドレス</th><th scope="col">ロール</th><th scope="col">送信日時</th><th scope="col">有効期限</th><th scope="col"><span class="sr-only">操作</span></th></tr></thead>
       <tbody>${myInvites.map(i => `<tr><th scope="row">${esc(i.email)}<div class="cell-sub sans">招待者 ${esc(i.by)}</div></th><td>${roleBadge(i.role)}</td><td>${when(i.at)}</td><td>${when(i.exp)}</td><td><div class="row-actions"><button class="btn sm ghost text-crit" type="button" data-revoke-invite="${i.id}">取り消す</button></div></td></tr>`).join('')}</tbody></table></div></section>` : ''}
-    ${IS_ADMIN && unassigned ? `<div class="banner warn" role="status">${icon('alert')}<div class="grow"><strong>組織に所属していないアカウントが ${unassigned} 件あります。</strong> 未所属のアカウントは、全体管理者が組織に割り当てるまで推論を実行できません。</div><button class="btn sm" type="button" data-filter-unassigned>未所属を表示</button></div>` : ''}
+    ${IS_ADMIN && unassigned ? `<div class="banner warn" role="status">${icon('alert')}<div class="grow"><strong>組織に所属していないアカウントが ${unassigned} 件あります。</strong> 未所属のアカウントは、組織への招待を受諾するまで推論を実行できません。</div><button class="btn sm" type="button" data-filter-unassigned>未所属を表示</button></div>` : ''}
     <div class="toolbar">
       <div class="search">${icon('search')}<label class="sr-only" for="u-q">ユーザーを検索</label><input class="input" id="u-q" name="user_search" type="search" autocomplete="off" spellcheck="false" placeholder="名前またはメールアドレスで検索…" value="${esc(params.get('q') || '')}"></div>
       ${IS_ADMIN ? `<label class="sr-only" for="u-org">組織</label><select class="select inline" id="u-org" name="user_org"><option value="">すべての組織</option>${activeOrgs().map(o => `<option value="${o.id}" ${orgF === o.id ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}<option value="none" ${orgF === 'none' ? 'selected' : ''}>未所属</option></select>` : `<div class="right"><button class="btn primary" type="button" data-add-member>${icon('plus')}メンバーを追加</button></div>`}
@@ -1777,7 +1769,7 @@ function renderUsers(root, params) {
         ${IS_ADMIN ? `<td><div class="row-actions"><button class="btn sm ghost" type="button" data-edit-user="${u.id}" aria-label="${esc(u.name)} を編集">${icon('edit')}編集</button></div></td>`
           : `<td><div class="row-actions"><button class="btn sm ghost" type="button" data-edit-member="${u.id}" aria-label="${esc(u.name)} のロールを変更">${icon('edit')}ロール</button><button class="btn sm ghost text-crit" type="button" data-remove-member="${u.id}" aria-label="${esc(u.name)} の所属を解除" ${isLastOrgAdmin(u, MY_ORG) ? 'disabled title="先に別のメンバーを組織管理者にしてください。"' : ''}>解除</button></div></td>`}
       </tr>`; }).join('')}</tbody></table>
-      <div class="panel-foot"><span>アカウント ${IS_ADMIN ? S.users.length : list.length} 件中 ${list.length} 件</span><span>${IS_ADMIN ? '1つのアカウントは複数の組織に所属でき、組織ごとにロールを持ちます。' : '自己登録したアカウントの承認と全体管理者ロールの管理は全体管理者が行います。'}</span></div>` : emptyMatch('アカウント', 'u-clear')}</div></section>`;
+      <div class="panel-foot"><span>アカウント ${IS_ADMIN ? S.users.length : list.length} 件中 ${list.length} 件</span><span>${IS_ADMIN ? '1つのアカウントは複数の組織に所属でき、組織ごとにロールを持ちます。' : '全体管理者ロールの管理は全体管理者が行います。'}</span></div>` : emptyMatch('アカウント', 'u-clear')}</div></section>`;
   $('#u-q').addEventListener('input', e => { syncParams({ q: e.target.value }); rerenderKeepFocus('u-q'); });
   $('#u-org')?.addEventListener('change', e => { syncParams({ org: e.target.value }); route(true); });
   $('#u-clear')?.addEventListener('click', () => { syncParams({ q: null, org: null }); route(true); });
@@ -1791,23 +1783,6 @@ function membershipCell(u) {
   return `<div class="ms-list">${parts.join('')}</div>`;
 }
 function rerenderKeepFocus(id) { const el = document.getElementById(id); const pos = el.selectionStart; route(true); const n = document.getElementById(id); n.focus(); n.setSelectionRange(pos, pos); }
-const orgOptions = (withNone) => [...(withNone ? [['', '未所属']] : [['', '組織を選択…']]), ...activeOrgs().map(o => [o.id, o.name])];
-function approveForm(r) {
-  openForm({
-    title: `${r.name} を承認`, desc: `${r.email} がサインインし、選択した組織のもとで推論を利用できるようになります。`, submit: 'アカウントを承認',
-    fields: [
-      { name: 'org', label: '組織', type: 'select', options: orgOptions(false), validate: v => v ? '' : 'このアカウントが所属する組織を選択してください。' },
-      { name: 'role', label: '組織でのロール', type: 'select', options: [['member', 'メンバー · 自分の利用状況を参照'], ['admin', '組織管理者 · 組織の利用状況・メンバー・キーを参照']] },
-    ],
-    onSubmit: async (v) => {
-      await sleep(600);
-      S.requests = S.requests.filter(x => x !== r);
-      S.users.push({ id: 'u' + (++S.seq), name: r.name, email: r.email, ms: [{ org: v.org, role: v.role }], sys: false, status: 'active', last: Date.now() });
-      logAudit('User', v.org, r.name, '登録', '保留', `${orgById(v.org).name} · ${v.role === 'admin' ? '組織管理者' : 'メンバー'}`);
-      toast('ok', `${r.name} を承認しました`, `${orgById(v.org).name} に追加しました。`); route(true);
-    },
-  });
-}
 const ROLE_OPTS = [['member', 'メンバー · 自分の利用状況を参照'], ['admin', '組織管理者 · メンバーを管理し、組織の利用状況を参照']];
 function addMemberForm() {
   const o = orgById(MY_ORG);
@@ -2258,14 +2233,6 @@ document.addEventListener('click', async (ev) => {
       inv.forEach(i => logAudit('User', o.id, i.email, '招待', '保留', '取り消し（組織のアーカイブ）'));
       S.invites = S.invites.filter(i => i.org !== o.id);
       o.status = 'archived'; delete S.queue.overrides[o.id]; S.draft = null; logAudit('Organization', o.id, o.name, 'ステータス', '有効', 'アーカイブ済み'); toast('ok', `${o.name} をアーカイブしました`, `${mem.length} 件の所属を終了しました。`); route(true);
-    }
-    return;
-  }
-  if (ds.approve) { approveForm(S.requests.find(r => r.id === ds.approve)); return; }
-  if (ds.reject) {
-    const r = S.requests.find(x => x.id === ds.reject);
-    if (await confirmDlg({ title: `${r.name} を却下しますか？`, desc: `${r.email} はサインインできません。後で新しい申請を送信できます。`, ok: '申請を却下' })) {
-      S.requests = S.requests.filter(x => x !== r); logAudit('User', null, r.name, '登録', '保留', '却下'); toast('ok', `${r.name} を却下しました`); route(true);
     }
     return;
   }

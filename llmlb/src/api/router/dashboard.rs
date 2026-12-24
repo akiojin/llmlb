@@ -15,6 +15,7 @@ use axum::{
 };
 use include_dir::{include_dir, Dir, File};
 use mime_guess::MimeGuess;
+use tower_http::compression::CompressionLayer;
 
 static DASHBOARD_ASSETS: Dir = include_dir!("$CARGO_MANIFEST_DIR/src/web/static");
 pub(super) const DASHBOARD_INDEX: &str = "index.html";
@@ -26,6 +27,13 @@ const _DASHBOARD_ASSETS_BUILD_STAMP: &str = include_str!(concat!(
     env!("OUT_DIR"),
     "/dashboard_assets_build_stamp.txt"
 ));
+
+/// Vite がファイル名にハッシュを付けて出力するディレクトリ（`vite.config.ts` の `output`）
+const HASHED_ASSETS_DIR: &str = "assets";
+/// 内容が変われば名前も変わるため、再確認なしで使い続けてよい
+const CACHE_HASHED_ASSET: &str = "public, max-age=31536000, immutable";
+/// 名前が変わらないファイルは、更新後に古い内容を使い続けないよう毎回確認させる
+const CACHE_REVALIDATE: &str = "no-cache";
 
 /// `/api` 配下のダッシュボードAPIルート
 pub(super) fn api_routes(state: &AppState) -> Router<AppState> {
@@ -253,7 +261,9 @@ pub(super) fn ui_routes() -> Router<AppState> {
     let dashboard_routes = Router::new()
         .route("/dashboard", get(serve_dashboard_index))
         .route("/dashboard/", get(serve_dashboard_index))
-        .route("/dashboard/{*path}", get(serve_dashboard_asset));
+        .route("/dashboard/{*path}", get(serve_dashboard_asset))
+        // 圧縮は静的ファイルだけに掛ける。推論のストリーミングに掛けると、応答が溜まって遅れる
+        .layer(CompressionLayer::new());
 
     let ws_routes = Router::new().route("/ws/dashboard", get(dashboard_ws::dashboard_ws_handler));
 
@@ -283,9 +293,15 @@ fn file_response(file: &File<'_>) -> Response {
     let mime = MimeGuess::from_path(file.path())
         .first_or_octet_stream()
         .to_string();
+    let cache_control = if file.path().starts_with(HASHED_ASSETS_DIR) {
+        CACHE_HASHED_ASSET
+    } else {
+        CACHE_REVALIDATE
+    };
     Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, mime)
+        .header(header::CACHE_CONTROL, cache_control)
         .body(Body::from(file.contents().to_vec()))
         .expect("failed to build embedded dashboard response")
 }

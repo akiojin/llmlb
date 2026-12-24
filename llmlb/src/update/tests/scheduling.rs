@@ -471,6 +471,25 @@ async fn a_failed_schedule_is_not_retried() {
     assert_eq!(manager.get_history().len(), 1);
 }
 
+/// 取得の間の確認で候補がなくなったら、その確認の結果を残し、承認した版の失敗だけを記録する
+#[tokio::test(start_paused = true)]
+async fn a_failure_after_the_candidate_is_gone_is_recorded_for_the_approved_version() {
+    let (manager, scheduled, _tmp) = triggered_schedule().await;
+    let direct = manager.approval(ApplyRequestMode::Normal, Some("4.5.1".into()));
+    *manager.inner.state.write().await = UpdateState::UpToDate { checked_at: None };
+    let error = anyhow::anyhow!("The available update is no longer v4.5.1");
+
+    for (count, request) in [(1, scheduled), (2, direct)] {
+        manager.record_request_failure(&request, &error).await;
+        let state = manager.state().await;
+        assert!(matches!(state, UpdateState::UpToDate { .. }), "{state:?}");
+        let entries = manager.get_history();
+        assert_eq!(entries.len(), count);
+        assert!(entries.iter().all(|entry| entry.version == "4.5.1"));
+        assert_eq!(manager.get_schedule().unwrap(), None);
+    }
+}
+
 /// 切戻した旧版は `update-schedule.json` だけを読み、対象の版を確かめずに即時の予約を適用する
 #[tokio::test]
 async fn a_scheduled_candidate_is_not_left_where_an_older_program_reads_it() {

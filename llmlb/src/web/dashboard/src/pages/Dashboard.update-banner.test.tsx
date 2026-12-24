@@ -662,6 +662,27 @@ describe('Dashboard update banner', () => {
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     })
 
+    it('sends an immediate update from Settings only once', async () => {
+      let respond = (_: Awaited<ReturnType<typeof systemApi.applyUpdate>>) => {}
+      const applyUpdate = vi
+        .spyOn(systemApi, 'applyUpdate')
+        .mockImplementation(() => new Promise((resolve) => { respond = resolve }))
+      const { user } = await renderDashboard({ update: available({ payload: 'ready', kind: 'portable' }) })
+
+      await user.click(await screen.findByRole('button', { name: 'Settings' }))
+      const dialog = await screen.findByRole('dialog', { name: 'Settings' })
+      await user.click(within(dialog).getByRole('tab', { name: 'Schedule' }))
+      const submit = within(dialog).getByRole('button', { name: 'Apply now' })
+      await user.click(submit)
+
+      expect(submit).toBeDisabled()
+      await user.click(submit)
+      expect(applyUpdate).toHaveBeenCalledExactlyOnceWith('6.3.0')
+
+      await act(async () => { respond({ queued: false, mode: 'normal' }) })
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    })
+
     it('requires a time before a scheduled update can be created', async () => {
       const { user } = await renderDashboard({ update: available({ payload: 'ready', kind: 'portable' }) })
 

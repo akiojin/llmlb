@@ -256,13 +256,41 @@ where
     Ok(())
 }
 
+/// 表示中の候補
+struct Candidate {
+    version: String,
+    release_url: String,
+    /// 配布物を適用できる状態か
+    ready: bool,
+}
+
+/// 確認の答えを受けて、メニューに対して行うこと
+#[derive(Debug, PartialEq, Eq)]
+enum Answered {
+    Apply,
+    Offer { enabled: bool },
+}
+
+impl Candidate {
+    /// 尋ねている間に候補が変わっていたら、その答えでは何もしない
+    fn answered(&self, version: &str, approved: bool) -> Option<Answered> {
+        if self.version != version {
+            return None;
+        }
+        Some(if approved {
+            Answered::Apply
+        } else {
+            Answered::Offer { enabled: true }
+        })
+    }
+}
+
 struct TrayController {
     options: TrayOptions,
     events: EventLoopProxy<RuntimeEvent>,
     tray_icon: Option<TrayIcon>,
     menu: TrayMenu,
-    /// 表示中の候補の版数とリリースページ
-    candidate: Option<(String, String)>,
+    candidate: Option<Candidate>,
     #[cfg(target_os = "macos")]
     last_click: Option<Instant>,
 }
@@ -357,17 +385,16 @@ impl TrayController {
         let url = self
             .candidate
             .as_ref()
-            .map_or(RELEASES_URL, |(_, release_url)| release_url);
+            .map_or(RELEASES_URL, |candidate| &candidate.release_url);
         open_url(url, "releases");
     }
 
     /// RC版は、確認が済んでいない版であることを示し、承認を得てから適用する
     fn confirm_apply_update(&mut self) {
-        let Some((version, text)) = self
-            .candidate
-            .as_ref()
-            .and_then(|(version, _)| Some((version.clone(), candidate_confirmation(version)?)))
-        else {
+        let Some((version, text)) = self.candidate.as_ref().and_then(|candidate| {
+            let text = candidate_confirmation(&candidate.version)?;
+            Some((candidate.version.clone(), text))
+        }) else {
             self.request_apply_update();
             return;
         };
@@ -381,24 +408,24 @@ impl TrayController {
     }
 
     fn on_candidate_answered(&mut self, version: &str, approved: bool) {
-        // 尋ねている間に候補が変わったら、その答えでは適用しない
-        if !self
+        let answered = self
             .candidate
             .as_ref()
-            .is_some_and(|(now, _)| now == version)
-        {
-            return;
-        }
-        if approved {
-            self.request_apply_update();
-        } else {
-            self.menu.restart_to_update.set_enabled(true);
+            .and_then(|candidate| candidate.answered(version, approved));
+        match answered {
+            Some(Answered::Apply) => self.request_apply_update(),
+            Some(Answered::Offer { enabled }) => self.menu.restart_to_update.set_enabled(enabled),
+            None => {}
         }
     }
 
     fn request_apply_update(&mut self) {
         if let Some(handler) = UPDATE_APPLY_HANDLER.get() {
-            handler(self.candidate.as_ref().map(|(version, _)| version.clone()));
+            handler(
+                self.candidate
+                    .as_ref()
+                    .map(|candidate| candidate.version.clone()),
+            );
             self.menu.update_status.set_text("Update: restarting...");
             self.menu.restart_to_update.set_enabled(false);
         } else {
@@ -418,15 +445,22 @@ impl TrayController {
         self.menu
             .update_status
             .set_text(format!("Update available: {label}"));
-        self.candidate = Some((latest, release_url));
+        self.candidate = Some(Candidate {
+            version: latest,
+            release_url,
+            ready: false,
+        });
         self.menu.open_releases.set_enabled(true);
         // Enabled once payload is ready.
         self.menu.restart_to_update.set_enabled(false);
     }
 
     fn on_update_ready(&mut self) {
-        let text = match &self.candidate {
-            Some((version, _)) => format!("Update ready: {}", version_label(version)),
+        let text = match &mut self.candidate {
+            Some(candidate) => {
+                candidate.ready = true;
+                format!("Update ready: {}", version_label(&candidate.version))
+            }
             None => "Update ready".to_string(),
         };
         self.menu.update_status.set_text(text);
@@ -435,6 +469,9 @@ impl TrayController {
     }
 
     fn on_update_failed(&mut self, message: String) {
+        if let Some(candidate) = &mut self.candidate {
+            candidate.ready = false;
+        }
         self.menu.update_status.set_text("Update failed");
         self.menu.restart_to_update.set_enabled(false);
         self.menu.open_releases.set_enabled(true);
@@ -590,4 +627,38 @@ fn load_icon_from_png(bytes: &[u8]) -> Result<Icon> {
     let (width, height) = image.dimensions();
     Icon::from_rgba(image.into_raw(), width, height)
         .context("failed to create tray icon rgba buffer")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn candidate(ready: bool) -> Candidate {
+        Candidate {
+            version: "6.8.0-rc.5".into(),
+            release_url: RELEASES_URL.into(),
+            ready,
+        }
+    }
+
+    #[test]
+    fn declining_offers_the_candidate_again_only_while_it_is_ready() {
+        for ready in [true, false] {
+            assert_eq!(
+                candidate(ready).answered("6.8.0-rc.5", false),
+                Some(Answered::Offer { enabled: ready })
+            );
+        }
+    }
+
+    #[test]
+    fn an_answer_counts_only_for_the_version_that_was_asked_about() {
+        assert_eq!(
+            candidate(true).answered("6.8.0-rc.5", true),
+            Some(Answered::Apply)
+        );
+        for approved in [true, false] {
+            assert_eq!(candidate(true).answered("6.8.0-rc.4", approved), None);
+        }
+    }
 }

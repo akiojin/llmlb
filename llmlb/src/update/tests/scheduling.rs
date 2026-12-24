@@ -383,6 +383,26 @@ async fn an_update_does_not_start_while_its_schedule_cannot_be_removed() {
     assert!(!manager.inner.gate.is_rejecting());
 }
 
+/// 読めない予約が残っているかもしれない間は、直接の承認でも始めない
+#[tokio::test(start_paused = true)]
+async fn an_update_does_not_start_while_the_schedule_cannot_be_read() {
+    let (manager, tmp) = test_manager_with_gate(InferenceGate::default());
+    let kind = PayloadKind::Portable {
+        binary_path: "new".into(),
+    };
+    *manager.inner.state.write().await = available_state_with_payload(PayloadState::Ready { kind });
+    fs::write(tmp.path().join("update-schedule.json"), "broken").unwrap();
+    // 始めてしまった場合に、実行ファイルを置き換えるところまで進ませない
+    let _guard = manager.inner.gate.begin_for_test();
+    let mut request = manager.approval(ApplyRequestMode::Normal, Some("4.5.1".into()));
+    let error = tokio::time::timeout(Duration::from_secs(30), manager.apply_flow(&mut request))
+        .await
+        .expect("the update should be refused")
+        .unwrap_err();
+    assert!(error.to_string().contains("schedule"), "{error:#}");
+    assert!(!manager.state().await.is_in_progress());
+}
+
 /// 要求を取り出す前でも後でも、取り消した予約は適用しない。その後に作った予約にも触れない
 #[tokio::test(start_paused = true)]
 async fn a_cancelled_schedule_is_not_applied() {

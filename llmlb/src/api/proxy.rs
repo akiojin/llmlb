@@ -294,12 +294,14 @@ pub(crate) const SSE_LINE_BUFFER_MAX_BYTES: usize = 1024 * 1024;
 /// 異常に長いためパースを諦めてバッファを破棄する。中継自体はチャンクを
 /// そのままクライアントへ流すため、破棄しても配信内容には影響せず、
 /// トークン集計・変換の対象から外れるだけである。
-pub(crate) fn drain_sse_lines(buffer: &mut String, chunk_text: &str) -> Vec<String> {
-    buffer.push_str(chunk_text);
+pub(crate) fn drain_sse_lines(buffer: &mut Vec<u8>, chunk: &[u8]) -> Vec<String> {
+    buffer.extend_from_slice(String::from_utf8_lossy(chunk).as_bytes());
 
     let mut lines = Vec::new();
-    while let Some(newline_idx) = buffer.find('\n') {
-        let line = buffer[..newline_idx].trim_end_matches('\r').to_string();
+    while let Some(newline_idx) = buffer.iter().position(|&byte| byte == b'\n') {
+        let line = String::from_utf8_lossy(&buffer[..newline_idx])
+            .trim_end_matches('\r')
+            .to_string();
         lines.push(line);
         buffer.drain(..=newline_idx);
     }
@@ -349,11 +351,11 @@ where
 }
 
 fn process_sse_lines(
-    buffer: &mut String,
-    chunk_text: &str,
+    buffer: &mut Vec<u8>,
+    chunk: &[u8],
     accumulator: &mut StreamingTokenAccumulator,
 ) {
-    for line in drain_sse_lines(buffer, chunk_text) {
+    for line in drain_sse_lines(buffer, chunk) {
         accumulator.process_chunk(&line);
     }
 }
@@ -376,7 +378,7 @@ pub(crate) fn forward_streaming_response_with_tps_tracking(
     struct TpsTrackingState {
         upstream: Pin<Box<dyn Stream<Item = Result<axum::body::Bytes, reqwest::Error>> + Send>>,
         accumulator: StreamingTokenAccumulator,
-        sse_buffer: String,
+        sse_buffer: Vec<u8>,
         endpoint_id: uuid::Uuid,
         model_id: String,
         api_kind: Option<TpsApiKind>,
@@ -396,11 +398,8 @@ pub(crate) fn forward_streaming_response_with_tps_tracking(
 
     impl TpsTrackingState {
         fn finalize_output_tokens_and_duration(&mut self) -> (u64, u64) {
-            if !self.sse_buffer.is_empty() {
-                let pending = std::mem::take(&mut self.sse_buffer);
-                self.accumulator
-                    .process_chunk(pending.trim_end_matches('\r'));
-            }
+            // 上流が最後の改行を送らずに閉じた場合に備え、改行を補って残りの行を処理する
+            process_sse_lines(&mut self.sse_buffer, b"\n", &mut self.accumulator);
 
             let usage = self.accumulator.finalize();
             let output_tokens = usage.output_tokens.unwrap_or(0) as u64;
@@ -496,7 +495,7 @@ pub(crate) fn forward_streaming_response_with_tps_tracking(
     let state = TpsTrackingState {
         upstream: Box::pin(response.bytes_stream()),
         accumulator: StreamingTokenAccumulator::new(&model_id),
-        sse_buffer: String::new(),
+        sse_buffer: Vec::new(),
         endpoint_id,
         model_id,
         api_kind,
@@ -516,8 +515,7 @@ pub(crate) fn forward_streaming_response_with_tps_tracking(
         // 総量タイムアウトを待たず、無応答として失敗扱いで打ち切る。
         match tokio::time::timeout(state.idle_timeout, state.upstream.next()).await {
             Ok(Some(Ok(chunk))) => {
-                let chunk_text = String::from_utf8_lossy(chunk.as_ref());
-                process_sse_lines(&mut state.sse_buffer, &chunk_text, &mut state.accumulator);
+                process_sse_lines(&mut state.sse_buffer, &chunk, &mut state.accumulator);
                 Ok(Some((chunk, state)))
             }
             Ok(Some(Err(err))) => {
@@ -863,19 +861,19 @@ mod tests {
 
     #[test]
     fn process_sse_lines_empty_chunk() {
-        let mut buffer = String::new();
+        let mut buffer = Vec::new();
         let mut acc = StreamingTokenAccumulator::new("test-model");
-        process_sse_lines(&mut buffer, "", &mut acc);
+        process_sse_lines(&mut buffer, b"", &mut acc);
         assert!(buffer.is_empty());
     }
 
     #[test]
     fn process_sse_lines_single_line_with_newline() {
-        let mut buffer = String::new();
+        let mut buffer = Vec::new();
         let mut acc = StreamingTokenAccumulator::new("test-model");
         process_sse_lines(
             &mut buffer,
-            "data: {\"choices\":[{\"delta\":{\"content\":\"hello\"}}]}\n",
+            b"data: {\"choices\":[{\"delta\":{\"content\":\"hello\"}}]}\n",
             &mut acc,
         );
         assert!(buffer.is_empty());
@@ -883,83 +881,83 @@ mod tests {
 
     #[test]
     fn process_sse_lines_partial_line_no_newline() {
-        let mut buffer = String::new();
+        let mut buffer = Vec::new();
         let mut acc = StreamingTokenAccumulator::new("test-model");
-        process_sse_lines(&mut buffer, "data: partial", &mut acc);
-        assert_eq!(buffer, "data: partial");
+        process_sse_lines(&mut buffer, b"data: partial", &mut acc);
+        assert_eq!(buffer, b"data: partial");
     }
 
     #[test]
     fn process_sse_lines_multiple_lines_in_one_chunk() {
-        let mut buffer = String::new();
+        let mut buffer = Vec::new();
         let mut acc = StreamingTokenAccumulator::new("test-model");
-        process_sse_lines(&mut buffer, "data: line1\ndata: line2\n", &mut acc);
+        process_sse_lines(&mut buffer, b"data: line1\ndata: line2\n", &mut acc);
         assert!(buffer.is_empty());
     }
 
     #[test]
     fn process_sse_lines_split_across_chunks() {
-        let mut buffer = String::new();
+        let mut buffer = Vec::new();
         let mut acc = StreamingTokenAccumulator::new("test-model");
 
         // First chunk: partial line
-        process_sse_lines(&mut buffer, "data: hel", &mut acc);
-        assert_eq!(buffer, "data: hel");
+        process_sse_lines(&mut buffer, b"data: hel", &mut acc);
+        assert_eq!(buffer, b"data: hel");
 
         // Second chunk: rest of line
-        process_sse_lines(&mut buffer, "lo\n", &mut acc);
+        process_sse_lines(&mut buffer, b"lo\n", &mut acc);
         assert!(buffer.is_empty());
     }
 
     #[test]
     fn process_sse_lines_carriage_return_stripped() {
-        let mut buffer = String::new();
+        let mut buffer = Vec::new();
         let mut acc = StreamingTokenAccumulator::new("test-model");
-        process_sse_lines(&mut buffer, "data: test\r\n", &mut acc);
+        process_sse_lines(&mut buffer, b"data: test\r\n", &mut acc);
         assert!(buffer.is_empty());
     }
 
     #[test]
     fn process_sse_lines_done_marker() {
-        let mut buffer = String::new();
+        let mut buffer = Vec::new();
         let mut acc = StreamingTokenAccumulator::new("test-model");
-        process_sse_lines(&mut buffer, "data: [DONE]\n", &mut acc);
+        process_sse_lines(&mut buffer, b"data: [DONE]\n", &mut acc);
         assert!(buffer.is_empty());
     }
 
     #[test]
     fn process_sse_lines_buffer_accumulates_partial() {
-        let mut buffer = String::new();
+        let mut buffer = Vec::new();
         let mut acc = StreamingTokenAccumulator::new("test-model");
 
-        process_sse_lines(&mut buffer, "abc", &mut acc);
-        assert_eq!(buffer, "abc");
+        process_sse_lines(&mut buffer, b"abc", &mut acc);
+        assert_eq!(buffer, b"abc");
 
-        process_sse_lines(&mut buffer, "def", &mut acc);
-        assert_eq!(buffer, "abcdef");
+        process_sse_lines(&mut buffer, b"def", &mut acc);
+        assert_eq!(buffer, b"abcdef");
 
-        process_sse_lines(&mut buffer, "\n", &mut acc);
+        process_sse_lines(&mut buffer, b"\n", &mut acc);
         assert!(buffer.is_empty());
     }
 
     #[test]
     fn process_sse_lines_empty_lines() {
-        let mut buffer = String::new();
+        let mut buffer = Vec::new();
         let mut acc = StreamingTokenAccumulator::new("test-model");
-        process_sse_lines(&mut buffer, "\n\n\n", &mut acc);
+        process_sse_lines(&mut buffer, b"\n\n\n", &mut acc);
         assert!(buffer.is_empty());
     }
 
     #[test]
     fn process_sse_lines_mixed_content() {
-        let mut buffer = String::new();
+        let mut buffer = Vec::new();
         let mut acc = StreamingTokenAccumulator::new("test-model");
         process_sse_lines(
             &mut buffer,
-            "data: {\"choices\":[{\"delta\":{\"content\":\"A\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"B\"}}]}\nremaining",
+            b"data: {\"choices\":[{\"delta\":{\"content\":\"A\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"B\"}}]}\nremaining",
             &mut acc,
         );
-        assert_eq!(buffer, "remaining");
+        assert_eq!(buffer, b"remaining");
     }
 
     // --- forward_to_endpoint URL construction ---

@@ -348,6 +348,41 @@ async fn a_schedule_is_used_up_when_the_update_starts() {
     apply.abort();
 }
 
+/// 消せない予約のまま始めると、再起動のたびに同じ適用を繰り返す
+#[tokio::test(start_paused = true)]
+async fn an_update_does_not_start_while_its_schedule_cannot_be_removed() {
+    let (manager, mut request, tmp) = triggered_schedule().await;
+    #[cfg(windows)]
+    let _open = {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .open(tmp.path().join("update-schedule.json"))
+            .unwrap()
+    };
+    #[cfg(unix)]
+    let set_mode = |mode| {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(tmp.path(), fs::Permissions::from_mode(mode)).unwrap();
+    };
+    #[cfg(unix)]
+    set_mode(0o555);
+    // 始めてしまった場合に、実行ファイルを置き換えるところまで進ませない
+    let _guard = manager.inner.gate.begin_for_test();
+    let applied =
+        tokio::time::timeout(Duration::from_secs(30), manager.apply_flow(&mut request)).await;
+    #[cfg(unix)]
+    set_mode(0o755);
+
+    let error = applied.expect("the update should be refused").unwrap_err();
+    assert!(error.to_string().contains("schedule"), "{error:#}");
+    let state = manager.state().await;
+    assert!(matches!(state, UpdateState::Available { .. }), "{state:?}");
+    assert!(!manager.inner.gate.is_rejecting());
+}
+
 /// 要求を取り出す前でも後でも、取り消した予約は適用しない。その後に作った予約にも触れない
 #[tokio::test(start_paused = true)]
 async fn a_cancelled_schedule_is_not_applied() {

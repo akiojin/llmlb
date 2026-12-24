@@ -66,32 +66,40 @@ describe('UpdateChannelSettings', () => {
   })
 
   it.each([
-    ['keeps progress on the new candidate that arrived before the answer to the save', '2026-12-24T00:00:00Z', 'error'],
-    ['keeps the result of a check made after the answer to the save', '2026-12-24T00:00:01Z', 'error'],
-    ['drops an old download failure when the new channel offers the same version', '2026-12-23T00:00:00Z', 'not_ready'],
+    ['keeps progress fetched during the save if it is from the same check', '2026-12-24T00:00:00Z', 'ready'],
+    ['keeps progress fetched during the save if it is from a later check', '2026-12-24T00:00:01Z', 'ready'],
+    ['drops what an earlier check found, even if the version is the same', '2026-12-23T00:00:00Z', 'not_ready'],
   ])('%s', async (_name, fetchedCheck, shown) => {
     vi.spyOn(systemApi, 'getUpdateChannel').mockResolvedValue({ channel: 'stable' })
     const candidate = {
-      state: 'available', current: '6.8.0', latest: '6.9.0-rc.1', release_url: '', checked_at: '2026-12-24T00:00:00Z',
+      state: 'available', current: '6.8.0', latest: '6.9.0', release_url: '', checked_at: '2026-12-24T00:00:00Z',
     } as const
-    vi.spyOn(systemApi, 'setUpdateChannel').mockResolvedValue({
-      channel: 'release_candidates', update: { ...candidate, payload: { payload: 'not_ready' } },
-    })
-    const getSystem = vi.spyOn(systemApi, 'getSystem').mockResolvedValueOnce({
-      version: '6.8.0', pid: 1, in_flight: 0,
-      update: { ...candidate, checked_at: fetchedCheck, payload: { payload: 'error', message: 'fetched' } },
-    }).mockRejectedValue(new Error('offline'))
+    type Saved = Awaited<ReturnType<typeof systemApi.setUpdateChannel>>
+    let finishSave: (saved: Saved) => void = () => {}
+    const set = vi.spyOn(systemApi, 'setUpdateChannel')
+      .mockReturnValue(new Promise<Saved>(resolve => { finishSave = resolve }))
+    const system = { version: '6.8.0', pid: 1, in_flight: 0 }
+    const getSystem = vi.spyOn(systemApi, 'getSystem')
+      .mockResolvedValueOnce({ ...system, update: { state: 'up_to_date', checked_at: null } })
+      .mockResolvedValueOnce({
+        ...system, update: { ...candidate, checked_at: fetchedCheck, payload: { payload: 'ready', kind: null } },
+      })
+      .mockRejectedValue(new Error('offline'))
     function State() {
-      const { data } = useQuery({ queryKey: queryKeys.systemInfo(), queryFn: systemApi.getSystem })
-      return <p>payload: {data?.update.state === 'available' ? data.update.payload.payload : 'none'}</p>
+      const { data, refetch } = useQuery({ queryKey: queryKeys.systemInfo(), queryFn: systemApi.getSystem })
+      const payload = data?.update.state === 'available' ? data.update.payload.payload : 'none'
+      return <button onClick={() => refetch()}>payload: {payload}</button>
     }
     const user = userEvent.setup()
     renderWithProviders(<><State /><UpdateChannelSettings /></>)
-    expect(await screen.findByText('payload: error')).toBeInTheDocument()
-
     await user.click(await screen.findByRole('radio', { name: candidates }))
     await user.click(screen.getByRole('button', { name: 'Save update channel' }))
-    await waitFor(() => expect(getSystem).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(set).toHaveBeenCalledOnce())
+    await user.click(screen.getByText('payload: none'))
+    expect(await screen.findByText('payload: ready')).toBeInTheDocument()
+
+    finishSave({ channel: 'release_candidates', update: { ...candidate, payload: { payload: 'not_ready' } } })
+    await waitFor(() => expect(getSystem).toHaveBeenCalledTimes(3))
     expect(screen.getByText(`payload: ${shown}`)).toBeInTheDocument()
   })
 

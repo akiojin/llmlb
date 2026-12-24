@@ -1009,6 +1009,31 @@ async fn an_unnamed_approval_does_not_move_to_a_version_found_meanwhile() {
     }
 }
 
+/// 受け付ける前の確認が失敗しても、別の承認で始まった適用には触れない
+#[tokio::test]
+async fn a_refused_request_does_not_touch_the_update_in_progress() {
+    let (manager, _dir) = test_manager_with_gate(InferenceGate::default());
+    let applying = UpdateState::Applying {
+        latest: "4.5.1".into(),
+        method: ApplyMethod::WindowsSetup,
+        phase: ApplyPhase::Starting,
+        phase_message: ApplyPhase::Starting.message().into(),
+        started_at: Utc::now(),
+        timeout_at: None,
+    };
+    *manager.inner.state.write().await = applying;
+    manager.inner.gate.start_rejecting();
+    let refused = manager.approval(ApplyRequestMode::Normal, Some("4.5.1".into()));
+    manager
+        .record_request_failure(&refused, &anyhow::anyhow!("elevation is required"))
+        .await;
+
+    let state = manager.state().await;
+    assert!(state.is_in_progress(), "{state:?}");
+    assert!(manager.inner.gate.is_rejecting());
+    assert!(manager.get_history().is_empty());
+}
+
 /// 承認していない版は、試してもいないため失敗と示さない
 #[tokio::test]
 async fn an_outdated_approval_is_not_a_failure_of_the_new_version() {

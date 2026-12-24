@@ -7,9 +7,12 @@ use serde_json::{Map, Value};
 use std::{
     collections::VecDeque,
     fs::File,
-    io::{self, BufRead, BufReader, ErrorKind, Read, Seek},
+    io::{self, ErrorKind, Read, Seek, SeekFrom},
     path::Path,
 };
+
+/// 末尾から 1 回に読む量
+const TAIL_BLOCK_BYTES: u64 = 64 * 1024;
 
 /// 構造化ログエントリ
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -48,25 +51,50 @@ pub fn tail_json_logs(path: &Path, limit: usize) -> io::Result<Vec<LogEntry>> {
     tail_json_entries(file, limit)
 }
 
-fn tail_json_entries<R: Read + Seek>(reader: R, limit: usize) -> io::Result<Vec<LogEntry>> {
-    let reader = BufReader::new(reader);
-    let mut buffer = VecDeque::with_capacity(limit);
+/// 末尾から一定量ずつさかのぼって読み、最新 `limit` 件を古い順に返す。
+///
+/// 必要な件数がそろった時点で止めるため、ファイル全体は読まない。
+fn tail_json_entries<R: Read + Seek>(mut reader: R, limit: usize) -> io::Result<Vec<LogEntry>> {
+    let mut position = reader.seek(SeekFrom::End(0))?;
+    let mut entries = VecDeque::with_capacity(limit);
+    // まだ行頭が見つかっていない、読み取り済み範囲の先頭側の断片
+    let mut partial: Vec<u8> = Vec::new();
 
-    for line in reader.lines() {
-        let line = line?;
-        if let Some(entry) = parse_log_line(&line) {
-            if buffer.len() == limit {
-                buffer.pop_front();
+    while position > 0 && entries.len() < limit {
+        let size = position.min(TAIL_BLOCK_BYTES);
+        position -= size;
+        reader.seek(SeekFrom::Start(position))?;
+
+        let mut block = Vec::with_capacity(size as usize + partial.len());
+        reader.by_ref().take(size).read_to_end(&mut block)?;
+        block.append(&mut partial);
+
+        // 改行で区切れた行だけを後ろから解析する。行の区切りはバイト単位で探すので、
+        // 複数バイト文字が読み取り範囲の境目にかかっても壊れない
+        while entries.len() < limit {
+            let Some(newline) = block.iter().rposition(|&byte| byte == b'\n') else {
+                break;
+            };
+            if let Some(entry) = parse_log_line(&block[newline + 1..]) {
+                entries.push_front(entry);
             }
-            buffer.push_back(entry);
+            block.truncate(newline);
+        }
+        partial = block;
+    }
+
+    // ファイルの先頭まで読んだときは、残りが 1 行目になる
+    if position == 0 && entries.len() < limit {
+        if let Some(entry) = parse_log_line(&partial) {
+            entries.push_front(entry);
         }
     }
 
-    Ok(buffer.into_iter().collect())
+    Ok(entries.into())
 }
 
-fn parse_log_line(line: &str) -> Option<LogEntry> {
-    let value: Value = serde_json::from_str(line).ok()?;
+fn parse_log_line(line: &[u8]) -> Option<LogEntry> {
+    let value: Value = serde_json::from_slice(line).ok()?;
 
     let timestamp = value
         .get("timestamp")
@@ -116,7 +144,7 @@ fn parse_log_line(line: &str) -> Option<LogEntry> {
 mod tests {
     use super::*;
     use std::fs::OpenOptions;
-    use std::io::{Cursor, SeekFrom, Write};
+    use std::io::{Cursor, Write};
     use tempfile::tempdir;
 
     /// 読み取ったバイト数を数えるリーダー

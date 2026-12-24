@@ -2,15 +2,18 @@
 //!
 //! `tracing` による構造化ロギングを標準出力とJSONライン形式ファイルへ出力する。
 
-use chrono::Local;
+use chrono::Utc;
 use std::{
-    env,
-    fs::{self, OpenOptions},
+    env, fs,
     io::{self, Error, ErrorKind},
     path::{Path, PathBuf},
     sync::OnceLock,
 };
-use tracing_appender::{non_blocking, non_blocking::WorkerGuard, rolling::Rotation};
+use tracing_appender::{
+    non_blocking,
+    non_blocking::WorkerGuard,
+    rolling::{RollingFileAppender, Rotation},
+};
 use tracing_subscriber::{fmt, layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
 
 /// ログファイルベース名（JSON Lines）
@@ -87,13 +90,14 @@ const DAILY: RollingSchedule = RollingSchedule {
     date_format: "%Y-%m-%d",
 };
 
-/// 今日のログファイルのパスを返す。
+/// 今日（UTC）のログファイルのパスを返す。
 pub fn log_file_path() -> io::Result<PathBuf> {
     Ok(current_log_file(&log_dir()?, &DAILY))
 }
 
 fn current_log_file(log_dir: &Path, schedule: &RollingSchedule) -> PathBuf {
-    let date = Local::now().format(schedule.date_format);
+    // `tracing-appender` は UTC で切り替えるため、読む側も UTC で日付を求める
+    let date = Utc::now().format(schedule.date_format);
     log_dir.join(format!("{LOG_FILE_BASE}.{date}"))
 }
 
@@ -117,43 +121,27 @@ fn get_retention_days() -> u32 {
     DEFAULT_RETENTION_DAYS
 }
 
-/// 古いログファイルを削除する。
-fn cleanup_old_logs(log_dir: &PathBuf, retention_days: u32) -> io::Result<()> {
-    if !log_dir.exists() {
-        return Ok(());
-    }
-
-    let cutoff = Local::now() - chrono::Duration::days(retention_days as i64);
-    let cutoff_str = cutoff.format("%Y-%m-%d").to_string();
-
-    for entry in fs::read_dir(log_dir)? {
-        let entry = entry?;
-        let path = entry.path();
-        if let Some(filename) = path.file_name().and_then(|n| n.to_str()) {
-            // llmlb.jsonl.YYYY-MM-DD 形式をチェック
-            if filename.starts_with(LOG_FILE_BASE) {
-                if let Some(date_part) = filename.strip_prefix(&format!("{}.", LOG_FILE_BASE)) {
-                    if date_part < cutoff_str.as_str() {
-                        let _ = fs::remove_file(&path);
-                    }
-                }
-            }
-        }
-    }
-    Ok(())
+/// 保持日数に相当するファイル数を返す（現在のファイル + その前の `retention_days` 日分）。
+///
+/// `tracing-appender` は起動時にも「上限 - 1」件まで減らしてからファイルを開く。
+/// 上限が 1 だと再起動のたびに今日のログまで消えるため、最低 2 件とする。
+fn max_log_files(retention_days: u32) -> usize {
+    (retention_days as usize).max(1).saturating_add(1)
 }
 
+/// 日付が変わると次のファイルへ切り替え、上限を超えた古いファイルを消す書き込み先を開く。
 fn open_log_writer(
     log_dir: &Path,
     schedule: RollingSchedule,
     retention_days: u32,
-) -> io::Result<impl io::Write + Send + 'static> {
+) -> io::Result<RollingFileAppender> {
     fs::create_dir_all(log_dir)?;
-    cleanup_old_logs(&log_dir.to_path_buf(), retention_days)?;
-    OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(current_log_file(log_dir, &schedule))
+    RollingFileAppender::builder()
+        .rotation(schedule.rotation)
+        .filename_prefix(LOG_FILE_BASE)
+        .max_log_files(max_log_files(retention_days))
+        .build(log_dir)
+        .map_err(Error::other)
 }
 
 fn configure_logger() -> io::Result<LoggerGuard> {
@@ -204,7 +192,7 @@ fn configure_logger() -> io::Result<LoggerGuard> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::{Timelike, Utc};
+    use chrono::Timelike;
     use serial_test::serial;
     use std::io::Write;
 
@@ -276,16 +264,21 @@ mod tests {
     /// `previous` より後の作成日時を持つファイルを作る。
     ///
     /// 古いファイルは作成日時の順に消えるため、時刻の刻みが粗いファイルシステムでも
-    /// 同じ日時にならないよう、差が付くまで作り直す。
+    /// 同じ日時にならないよう、確認用ファイルの日時が進んでから作る。確認用には毎回
+    /// 別の名前を使う（NTFS は同名で作り直すと、前の作成日時を引き継ぐ）。
     fn write_file_with_distinct_creation_time(path: &Path, previous: Option<&Path>) {
         let created = |path: &Path| fs::metadata(path).unwrap().created().ok();
-        loop {
-            fs::write(path, "old\n").unwrap();
-            match previous.and_then(created) {
-                Some(previous) if created(path) <= Some(previous) => fs::remove_file(path).unwrap(),
-                _ => return,
+        if let Some(previous) = previous.and_then(created) {
+            let probes = tempfile::tempdir_in(path.parent().unwrap()).unwrap();
+            for i in 0.. {
+                let probe = probes.path().join(i.to_string());
+                fs::write(&probe, "").unwrap();
+                if created(&probe) > Some(previous) {
+                    break;
+                }
             }
         }
+        fs::write(path, "old\n").unwrap();
     }
 
     // Issue #1068: 起動したまま切り替えの境界をまたいでも、書き込み先と閲覧側のファイルが一致し、

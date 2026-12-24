@@ -528,3 +528,63 @@ async fn openai_v1_models_not_found() {
     lb.stop().await;
     node_stub.stop().await;
 }
+
+/// Issue #1071: 圧縮はダッシュボードの静的ファイルだけに掛け、推論の応答には掛けない。
+/// 圧縮すると、ストリーミングの応答が溜まって遅れるおそれがある
+#[tokio::test]
+async fn inference_responses_are_not_compressed() {
+    let text = "long enough to be worth compressing ".repeat(20);
+    let stream_payload = format!(
+        "data: {}\n\ndata: [DONE]\n\n",
+        json!({"choices": [{"delta": {"content": text}}]})
+    );
+    let node_stub = spawn_node_stub(NodeStubState {
+        chat_response: json!({
+            "id": "chatcmpl-1",
+            "object": "chat.completion",
+            "model": "gpt-oss-20b",
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}
+        }),
+        chat_stream_payload: stream_payload.clone(),
+        generate_response: json!({}),
+        generate_stream_payload: String::new(),
+    })
+    .await;
+    let (lb, db_pool) = spawn_test_lb_with_db().await;
+    register_endpoint_and_sync(&lb, &node_stub).await;
+    let api_key = create_test_api_key(lb.addr(), &db_pool).await;
+
+    for path in ["/v1/chat/completions", "/v1/messages"] {
+        for stream in [true, false] {
+            let response = Client::new()
+                .post(format!("http://{}{path}", lb.addr()))
+                .header("x-api-key", &api_key)
+                .header("anthropic-version", "2023-06-01")
+                .header(header::ACCEPT_ENCODING, "gzip, deflate, br")
+                .json(&json!({
+                    "model": "gpt-oss-20b",
+                    "max_tokens": 16,
+                    "messages": [{"role": "user", "content": "hi"}],
+                    "stream": stream
+                }))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(
+                response.status(),
+                reqwest::StatusCode::OK,
+                "{path} {stream}"
+            );
+            assert!(
+                !response.headers().contains_key(header::CONTENT_ENCODING),
+                "{path} stream={stream}: {:?}",
+                response.headers()
+            );
+            assert!(
+                response.text().await.unwrap().contains(&text),
+                "{path} stream={stream}: 本文がそのまま読める"
+            );
+        }
+    }
+}

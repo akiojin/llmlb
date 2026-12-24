@@ -9,7 +9,6 @@ use regex::Regex;
 use reqwest::Url;
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::collections::HashSet;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -25,7 +24,42 @@ const MIN_TIMEOUT_SECS: u64 = 1;
 
 const LOCALHOST_HOSTNAMES: [&str; 3] = ["localhost", "127.0.0.1", "::1"];
 
-static FORBIDDEN_OPTIONS: [&str; 21] = [
+/// 値を取る `curl` の短いオプション（禁止しているものを除く）
+const CURL_SHORT_OPTIONS_WITH_VALUE: &str = "ACDEFHPQTUXYbcdemrtwxyz";
+
+/// 値を取る `curl` の長いオプション（禁止しているものと `--url` を除く）
+///
+/// ここにないオプションの次の引数は URL とみなす。漏れがあっても、URL の数が合わずに
+/// 拒否されるだけで、検査していない URL が実行されることはない。
+#[rustfmt::skip]
+static CURL_LONG_OPTIONS_WITH_VALUE: &[&str] = &[
+    "abstract-unix-socket", "alt-svc", "aws-sigv4", "cacert", "capath", "cert", "cert-type",
+    "ciphers", "connect-timeout", "connect-to", "continue-at", "cookie", "cookie-jar",
+    "create-file-mode", "crlfile", "curves", "data", "data-ascii", "data-binary", "data-raw",
+    "data-urlencode", "dns-interface", "dns-ipv4-addr", "dns-ipv6-addr", "dns-servers",
+    "doh-url", "dump-header", "egd-file", "engine", "etag-compare", "etag-save",
+    "expect100-timeout", "form", "form-string", "ftp-account", "ftp-alternative-to-user",
+    "ftp-method", "ftp-port", "ftp-ssl-ccc-mode", "happy-eyeballs-timeout-ms",
+    "haproxy-clientip", "header", "hostpubmd5", "hostpubsha256", "hsts", "interface",
+    "ipfs-gateway", "json", "keepalive-time", "key", "key-type", "krb", "limit-rate",
+    "local-port", "login-options", "mail-auth", "mail-from", "mail-rcpt", "max-filesize",
+    "max-redirs", "max-time", "noproxy", "oauth2-bearer", "output-dir", "parallel-max", "pass",
+    "pinnedpubkey", "preproxy", "proxy", "proxy-cacert", "proxy-capath", "proxy-cert",
+    "proxy-cert-type", "proxy-ciphers", "proxy-crlfile", "proxy-header", "proxy-key",
+    "proxy-key-type", "proxy-pass", "proxy-pinnedpubkey", "proxy-service-name",
+    "proxy-tls13-ciphers", "proxy-tlsauthtype", "proxy-tlspassword", "proxy-tlsuser",
+    "proxy-user", "proxy1.0", "pubkey", "quote", "random-file", "range", "rate", "referer",
+    "request", "request-target", "resolve", "retry", "retry-delay", "retry-max-time",
+    "sasl-authzid", "service-name", "socks4", "socks4a", "socks5", "socks5-gssapi-service",
+    "socks5-hostname", "speed-limit", "speed-time", "stderr", "telnet-option", "tftp-blksize",
+    "time-cond", "tls-max", "tls13-ciphers", "tlsauthtype", "tlspassword", "tlsuser",
+    "trace-config", "unix-socket", "upload-file", "url-query", "user-agent", "variable",
+    "write-out",
+];
+
+static FORBIDDEN_OPTIONS: [&str; 23] = [
+    // 以降の引数は、実行時に足すオプションまで URL として扱われる
+    "--",
     "-o",
     "--output",
     "-O",
@@ -36,6 +70,7 @@ static FORBIDDEN_OPTIONS: [&str; 21] = [
     "--disable",
     "-u",
     "--user",
+    "-n",
     "--netrc",
     "--netrc-file",
     "--netrc-optional",
@@ -47,6 +82,25 @@ static FORBIDDEN_OPTIONS: [&str; 21] = [
     "--proto",
     "--proto-default",
     "--proto-redir",
+];
+
+/// 検査した URL とは別の宛先へ、リクエストを届けうるオプション
+static REROUTING_OPTIONS: [&str; 15] = [
+    "-L",
+    "--location",
+    "--location-trusted",
+    "-x",
+    "--proxy",
+    "--proxy1.0",
+    "--preproxy",
+    "--socks4",
+    "--socks4a",
+    "--socks5",
+    "--socks5-hostname",
+    "--connect-to",
+    "--resolve",
+    "--unix-socket",
+    "--abstract-unix-socket",
 ];
 
 static FORBIDDEN_PATTERNS: Lazy<Vec<Regex>> = Lazy::new(|| {
@@ -223,7 +277,10 @@ async fn execute_curl(args: &CurlArgs, config: &AssistantConfig) -> Result<()> {
             success: false,
             status_code: None,
             body: None,
-            error: Some("Could not extract URL from curl command".to_string()),
+            error: Some(
+                "Could not extract URL from curl command (exactly one http/https URL is required)"
+                    .to_string(),
+            ),
             duration_ms: start.elapsed().as_millis(),
             executed_command: mask_sensitive(&args.command),
         };
@@ -249,6 +306,25 @@ async fn execute_curl(args: &CurlArgs, config: &AssistantConfig) -> Result<()> {
     } else {
         inject_auth_headers(&args.command, &url, config)
     };
+
+    // 自動で付けた認証情報は、検査した宛先にだけ送る
+    if command != args.command {
+        if let Some(option) = find_rerouting_option(&args.command) {
+            let result = CurlResult {
+                success: false,
+                status_code: None,
+                body: None,
+                error: Some(format!(
+                    "{option} can send the automatically added credentials to another host. \
+                     Remove it or use --no-auto-auth"
+                )),
+                duration_ms: start.elapsed().as_millis(),
+                executed_command: mask_sensitive(&args.command),
+            };
+            print_curl_result(&result, args.json)?;
+            return Err(curl_failure_error(&result));
+        }
+    }
 
     let exec_result = execute_curl_command(&command, timeout_secs).await;
     let duration_ms = start.elapsed().as_millis();
@@ -353,18 +429,10 @@ fn sanitize_command(command: &str) -> std::result::Result<(), String> {
         }
     }
 
-    let tokens = tokenize(trimmed);
-    for token in tokens {
-        for opt in FORBIDDEN_OPTIONS {
-            if token == opt {
-                return Err(format!("Forbidden option: {opt}"));
-            }
-
-            if opt.starts_with('-') && !opt.starts_with("--") && token.starts_with(opt) {
-                return Err(format!("Forbidden option: {opt}"));
-            }
-
-            if opt.starts_with("--") && token.starts_with(&format!("{opt}=")) {
+    let tokens = tokenize(trimmed)?;
+    for arg in classify_curl_args(&tokens) {
+        if let CurlArg::Option { name, .. } = arg {
+            if let Some(opt) = find_option(&FORBIDDEN_OPTIONS, &name) {
                 return Err(format!("Forbidden option: {opt}"));
             }
         }
@@ -373,52 +441,101 @@ fn sanitize_command(command: &str) -> std::result::Result<(), String> {
     Ok(())
 }
 
-fn extract_url(command: &str) -> Option<String> {
-    let tokens = tokenize(command);
-    let no_value_long_options: HashSet<&str> = [
-        "--compressed",
-        "--silent",
-        "-s",
-        "-S",
-        "-i",
-        "--include",
-        "-v",
-        "--verbose",
-        "-L",
-        "--location",
-    ]
-    .into_iter()
-    .collect();
+/// `curl` の引数の役割
+enum CurlArg<'a> {
+    /// `-H value`、`--header value` など。まとめて書いた短いオプションは 1 つずつに分ける
+    Option {
+        name: String,
+        value: Option<&'a str>,
+    },
+    Url(&'a str),
+}
 
-    let mut skip_next = false;
-    for token in tokens {
-        if skip_next {
-            skip_next = false;
-            continue;
-        }
+/// `curl` と同じ規則で、引数をオプション、その値、URL に分ける。`tokens` の先頭は `curl`
+fn classify_curl_args(tokens: &[String]) -> Vec<CurlArg<'_>> {
+    let mut args = Vec::new();
+    let mut tokens = tokens.iter().skip(1).map(String::as_str);
 
-        if token.starts_with('-') && !token.starts_with("--") && token.len() == 2 {
-            skip_next = true;
-            continue;
-        }
-
-        if token.starts_with("--")
-            && !token.contains('=')
-            && !no_value_long_options.contains(token.as_str())
-        {
-            skip_next = true;
-            continue;
-        }
-
-        if !token.starts_with('-')
-            && token != "curl"
-            && (token.starts_with("http://") || token.starts_with("https://"))
-        {
-            return Some(token);
+    while let Some(token) = tokens.next() {
+        if let Some(long) = token.strip_prefix("--") {
+            let (name, inline) = match long.split_once('=') {
+                Some((name, value)) => (name, Some(value)),
+                None => (long, None),
+            };
+            // `--expand-url` などは、変数を展開してから元のオプションとして扱われる
+            let name = name.strip_prefix("expand-").unwrap_or(name);
+            // 古い curl は、長いオプションの省略形も受け付ける
+            if !name.is_empty() && "url".starts_with(name) {
+                args.extend(inline.or_else(|| tokens.next()).map(CurlArg::Url));
+                continue;
+            }
+            let value = inline.or_else(|| {
+                CURL_LONG_OPTIONS_WITH_VALUE
+                    .contains(&name)
+                    .then(|| tokens.next())
+                    .flatten()
+            });
+            args.push(CurlArg::Option {
+                name: format!("--{name}"),
+                value,
+            });
+        } else if let Some(flags) = token.strip_prefix('-').filter(|flags| !flags.is_empty()) {
+            for (index, flag) in flags.char_indices() {
+                let takes_value = CURL_SHORT_OPTIONS_WITH_VALUE.contains(flag);
+                let value = takes_value
+                    .then(|| match &flags[index + flag.len_utf8()..] {
+                        "" => tokens.next(),
+                        rest => Some(rest),
+                    })
+                    .flatten();
+                args.push(CurlArg::Option {
+                    name: format!("-{flag}"),
+                    value,
+                });
+                if takes_value {
+                    break;
+                }
+            }
+        } else {
+            args.push(CurlArg::Url(token));
         }
     }
+    args
+}
 
-    None
+/// `options` に含まれるオプションであれば、その名前を返す。長いオプションは省略形も調べる
+fn find_option(options: &[&'static str], name: &str) -> Option<&'static str> {
+    options.iter().copied().find(|opt| {
+        *opt == name || (name.len() > 2 && name.starts_with("--") && opt.starts_with(name))
+    })
+}
+
+/// 検査した URL とは別の宛先へ届けうるオプションがあれば、その名前を返す
+fn find_rerouting_option(command: &str) -> Option<&'static str> {
+    let tokens = tokenize(command).ok()?;
+    classify_curl_args(&tokens)
+        .iter()
+        .find_map(|arg| match arg {
+            CurlArg::Option { name, .. } => find_option(&REROUTING_OPTIONS, name),
+            CurlArg::Url(_) => None,
+        })
+}
+
+/// 送信先の URL を返す。
+///
+/// 検査と認証ヘッダーの付与は 1 つの URL を前提にするため、複数あれば `None` にする。
+/// 許可した URL に外部の URL を添えて、認証情報を外部へ送らせないため。
+fn extract_url(command: &str) -> Option<String> {
+    let tokens = tokenize(command).ok()?;
+    let mut urls = classify_curl_args(&tokens)
+        .into_iter()
+        .filter_map(|arg| match arg {
+            CurlArg::Url(url) => Some(url),
+            CurlArg::Option { .. } => None,
+        });
+    let url = urls.next()?;
+    let is_http = url.starts_with("http://") || url.starts_with("https://");
+    (is_http && urls.next().is_none()).then(|| url.to_string())
 }
 
 fn validate_host(target_url: &str, router_url: &Url) -> std::result::Result<(), String> {
@@ -469,11 +586,25 @@ fn safe_pathname(url: &str) -> String {
         .unwrap_or_else(|_| url.to_string())
 }
 
+/// 認証ヘッダーが、実際に送るヘッダーとして指定されているか
+fn has_auth_header(command: &str) -> bool {
+    let tokens = tokenize(command).unwrap_or_default();
+    classify_curl_args(&tokens).iter().any(|arg| match arg {
+        CurlArg::Option {
+            name,
+            value: Some(value),
+        } if name == "-H" || name == "--header" => {
+            let header = value.split(':').next().unwrap_or_default().trim();
+            ["Authorization", "X-API-Key", "X-Node-Token"]
+                .iter()
+                .any(|auth| auth.eq_ignore_ascii_case(header))
+        }
+        _ => false,
+    })
+}
+
 fn inject_auth_headers(command: &str, url: &str, config: &AssistantConfig) -> String {
-    if command.contains("Authorization:")
-        || command.contains("X-API-Key:")
-        || command.contains("X-Node-Token:")
-    {
+    if has_auth_header(command) {
         return command.to_string();
     }
 
@@ -589,60 +720,68 @@ fn split_status_and_body(stdout: &str) -> (Option<u16>, String) {
 }
 
 fn parse_curl_args(command: &str) -> Result<Vec<String>> {
-    let tokens = tokenize(command);
+    let tokens = tokenize(command).map_err(|reason| anyhow!(reason))?;
     if tokens.is_empty() || tokens[0] != "curl" {
         return Err(anyhow!("command must start with curl"));
     }
     Ok(tokens.into_iter().skip(1).collect())
 }
 
-fn tokenize(command: &str) -> Vec<String> {
-    let mut tokens = Vec::new();
-    let mut current = String::new();
-    let mut in_quote = false;
-    let mut quote_char = '\0';
-
-    for ch in command.chars() {
-        if (ch == '"' || ch == '\'') && !in_quote {
-            in_quote = true;
-            quote_char = ch;
-            continue;
+/// コマンド文字列を、シェルと同じ規則で引数に分ける。
+///
+/// 検査（`sanitize_command`、`extract_url`）と実行（`parse_curl_args`）の両方で使い、
+/// 検査した内容と `curl` に渡す内容がずれないようにする。
+fn tokenize(command: &str) -> std::result::Result<Vec<String>, String> {
+    // `shlex` は、空白に続く行末の `\` を空の引数として残す。`curl` は空の URL として
+    // 扱って失敗するため、先に取り除く。コメントも、中の引用符が後の行に影響しないよう
+    // 取り除く。引用符の中とほかのエスケープは、そのまま残す
+    static LEXEMES: Lazy<Regex> = Lazy::new(|| {
+        Regex::new(concat!(
+            r#"(?s)'[^']*'|"(?:\\.|[^"\\])*""#,
+            r"|(?P<comment>[ \t\n](?:\\\r?\n)*#[^\n]*)",
+            r"|(?P<continuation>\\\r?\n)|\\.",
+        ))
+        .expect("valid regex")
+    });
+    let command = LEXEMES.replace_all(command, |found: &regex::Captures| {
+        if found.name("comment").is_some() {
+            " ".to_string()
+        } else if found.name("continuation").is_some() {
+            String::new()
+        } else {
+            found[0].to_string()
         }
+    });
 
-        if in_quote && ch == quote_char {
-            in_quote = false;
-            quote_char = '\0';
-            continue;
-        }
-
-        if ch.is_whitespace() && !in_quote {
-            if !current.is_empty() {
-                tokens.push(std::mem::take(&mut current));
-            }
-            continue;
-        }
-
-        current.push(ch);
-    }
-
-    if !current.is_empty() {
-        tokens.push(current);
-    }
-
-    tokens
+    shlex::split(&command).ok_or_else(|| "Unclosed quote or trailing backslash".to_string())
 }
 
+/// 表示用に、コマンド文字列の認証情報を伏せる
 fn mask_sensitive(command: &str) -> String {
+    let masked = mask_secrets(command);
+    let Ok(tokens) = tokenize(command) else {
+        return masked;
+    };
+
+    // `'X-API''-Key: ...'` のように分けて書いた認証情報は、解釈した後の引数で見つける
+    let masked_tokens: Vec<String> = tokens.iter().map(|token| mask_secrets(token)).collect();
+    if tokenize(&masked).is_ok_and(|tokens| tokens == masked_tokens) {
+        return masked;
+    }
+    shlex::try_join(masked_tokens.iter().map(String::as_str)).unwrap_or_else(|_| "***".to_string())
+}
+
+fn mask_secrets(text: &str) -> String {
     static BEARER_RE: Lazy<Regex> =
-        Lazy::new(|| Regex::new(r#"Bearer\s+[^\s"']+"#).expect("valid regex"));
+        Lazy::new(|| Regex::new(r#"(?i)Bearer\s+[^\s"']+"#).expect("valid regex"));
     static API_KEY_HEADER_RE: Lazy<Regex> =
-        Lazy::new(|| Regex::new(r#"X-API-Key:\s*[^\s"']+"#).expect("valid regex"));
+        Lazy::new(|| Regex::new(r#"(?i)X-API-Key:\s*[^\s"']+"#).expect("valid regex"));
     static NODE_TOKEN_HEADER_RE: Lazy<Regex> =
-        Lazy::new(|| Regex::new(r#"X-Node-Token:\s*[^\s"']+"#).expect("valid regex"));
+        Lazy::new(|| Regex::new(r#"(?i)X-Node-Token:\s*[^\s"']+"#).expect("valid regex"));
     static SK_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"sk_[A-Za-z0-9]+").expect("valid regex"));
     static NT_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"nt_[A-Za-z0-9-]+").expect("valid regex"));
 
-    let masked = BEARER_RE.replace_all(command, "Bearer ***");
+    let masked = BEARER_RE.replace_all(text, "Bearer ***");
     let masked = API_KEY_HEADER_RE.replace_all(&masked, "X-API-Key: ***");
     let masked = NODE_TOKEN_HEADER_RE.replace_all(&masked, "X-Node-Token: ***");
     let masked = SK_RE.replace_all(&masked, "sk_***");
@@ -865,634 +1004,4 @@ fn dashboard_guide(router_url: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn test_config(overrides: impl FnOnce(&mut AssistantConfig)) -> AssistantConfig {
-        let mut config = AssistantConfig {
-            router_url: Url::parse(DEFAULT_ROUTER_URL).expect("valid url"),
-            api_key: None,
-            admin_api_key: None,
-            jwt_token: None,
-            openapi_path: None,
-            default_timeout: DEFAULT_TIMEOUT_SECS,
-        };
-        overrides(&mut config);
-        config
-    }
-
-    #[test]
-    fn sanitize_accepts_valid_command() {
-        assert!(sanitize_command("curl http://localhost:32768/v1/models").is_ok());
-    }
-
-    #[test]
-    fn sanitize_rejects_non_curl() {
-        let error = sanitize_command("wget http://localhost").expect_err("must reject");
-        assert!(error.contains("must start"));
-    }
-
-    #[test]
-    fn sanitize_rejects_forbidden_option() {
-        let error = sanitize_command("curl --output=/tmp/file http://localhost:32768")
-            .expect_err("must reject");
-        assert!(error.contains("Forbidden option"));
-    }
-
-    #[test]
-    fn sanitize_rejects_shell_injection() {
-        let error =
-            sanitize_command("curl http://localhost:32768; rm -rf /").expect_err("must reject");
-        assert!(error.contains("shell injection"));
-    }
-
-    #[test]
-    fn extract_url_reads_url_from_command() {
-        let url = extract_url("curl -X POST http://localhost:32768/api/endpoints");
-        assert_eq!(url.as_deref(), Some("http://localhost:32768/api/endpoints"));
-    }
-
-    #[test]
-    fn validate_host_accepts_localhost_any_port() {
-        let router = Url::parse("http://localhost:32768").expect("valid");
-        assert!(validate_host("http://localhost:3000/api", &router).is_ok());
-        assert!(validate_host("http://127.0.0.1:9999/api", &router).is_ok());
-    }
-
-    #[test]
-    fn validate_host_rejects_external() {
-        let router = Url::parse("http://localhost:32768").expect("valid");
-        let error = validate_host("http://example.com/api", &router).expect_err("must reject");
-        assert!(error.contains("Host not allowed"));
-    }
-
-    #[test]
-    fn validate_host_requires_exact_external_host_port() {
-        let router = Url::parse("https://api.example.com:9000").expect("valid");
-        assert!(validate_host("https://api.example.com:9000/v1/models", &router).is_ok());
-        let error = validate_host("https://api.example.com:443/v1/models", &router)
-            .expect_err("must reject");
-        assert!(error.contains("Host not allowed"));
-    }
-
-    #[test]
-    fn inject_auth_for_v1_uses_api_key() {
-        let cfg = test_config(|c| c.api_key = Some("sk_api".to_string()));
-        let out = inject_auth_headers(
-            "curl http://localhost:32768/v1/models",
-            "http://localhost:32768/v1/models",
-            &cfg,
-        );
-        assert_eq!(
-            out,
-            "curl -H \"X-API-Key: sk_api\" http://localhost:32768/v1/models"
-        );
-    }
-
-    #[test]
-    fn inject_auth_for_v1_falls_back_to_admin_key() {
-        let cfg = test_config(|c| c.admin_api_key = Some("sk_admin".to_string()));
-        let out = inject_auth_headers(
-            "curl http://localhost:32768/v1/models",
-            "http://localhost:32768/v1/models",
-            &cfg,
-        );
-        assert_eq!(
-            out,
-            "curl -H \"X-API-Key: sk_admin\" http://localhost:32768/v1/models"
-        );
-    }
-
-    #[test]
-    fn inject_auth_for_api_uses_admin_key() {
-        let cfg = test_config(|c| c.admin_api_key = Some("sk_admin".to_string()));
-        let out = inject_auth_headers(
-            "curl http://localhost:32768/api/dashboard/overview",
-            "http://localhost:32768/api/dashboard/overview",
-            &cfg,
-        );
-        assert_eq!(
-            out,
-            "curl -H \"X-API-Key: sk_admin\" http://localhost:32768/api/dashboard/overview"
-        );
-    }
-
-    #[test]
-    fn inject_auth_for_api_falls_back_to_jwt() {
-        let cfg = test_config(|c| c.jwt_token = Some("jwt_legacy".to_string()));
-        let out = inject_auth_headers(
-            "curl http://localhost:32768/api/dashboard/overview",
-            "http://localhost:32768/api/dashboard/overview",
-            &cfg,
-        );
-        assert_eq!(
-            out,
-            "curl -H \"Authorization: Bearer jwt_legacy\" http://localhost:32768/api/dashboard/overview"
-        );
-    }
-
-    #[test]
-    fn inject_auth_for_api_auth_prefers_jwt() {
-        let cfg = test_config(|c| {
-            c.admin_api_key = Some("sk_admin".to_string());
-            c.jwt_token = Some("jwt_legacy".to_string());
-        });
-        let out = inject_auth_headers(
-            "curl http://localhost:32768/api/auth/me",
-            "http://localhost:32768/api/auth/me",
-            &cfg,
-        );
-        assert_eq!(
-            out,
-            "curl -H \"Authorization: Bearer jwt_legacy\" http://localhost:32768/api/auth/me"
-        );
-    }
-
-    #[test]
-    fn inject_auth_skips_if_header_exists() {
-        let cfg = test_config(|c| c.api_key = Some("sk_api".to_string()));
-        let cmd = "curl -H \"X-API-Key: already\" http://localhost:32768/v1/models";
-        let out = inject_auth_headers(cmd, "http://localhost:32768/v1/models", &cfg);
-        assert_eq!(out, cmd);
-    }
-
-    #[test]
-    fn mask_sensitive_replaces_tokens() {
-        let cmd =
-            "curl -H \"Authorization: Bearer abc\" -H \"X-API-Key: sk_123\" http://localhost:32768";
-        let masked = mask_sensitive(cmd);
-        assert!(masked.contains("Bearer ***"));
-        assert!(masked.contains("X-API-Key: ***"));
-        assert!(!masked.contains("sk_123"));
-    }
-
-    #[test]
-    fn split_status_and_body_parses_marker() {
-        let (status, body) = split_status_and_body("{\"ok\":true}\n__STATUS_CODE__:200");
-        assert_eq!(status, Some(200));
-        assert_eq!(body, "{\"ok\":true}");
-    }
-
-    #[test]
-    fn load_openapi_falls_back_to_default() {
-        let value = load_openapi_value(Some(&PathBuf::from("/tmp/not-found-openapi.yaml")), None);
-        assert_eq!(value["openapi"], "3.1.0");
-        assert!(value["paths"].is_object());
-    }
-
-    #[test]
-    fn find_openapi_in_ancestors_discovers_docs_file() {
-        let tmp = tempfile::tempdir().expect("tempdir");
-        let nested = tmp.path().join("nested").join("deeper");
-        std::fs::create_dir_all(&nested).expect("create nested");
-
-        let docs_dir = tmp.path().join("docs");
-        std::fs::create_dir_all(&docs_dir).expect("create docs");
-        let openapi_path = docs_dir.join("openapi.yaml");
-        std::fs::write(
-            &openapi_path,
-            r#"
-openapi: 3.1.0
-info:
-  title: Test OpenAPI
-  version: 1.0.0
-paths: {}
-"#,
-        )
-        .expect("write openapi");
-
-        let found = find_openapi_in_ancestors(&nested).expect("must find docs/openapi.yaml");
-        assert_eq!(found, openapi_path);
-    }
-
-    #[tokio::test]
-    async fn execute_curl_returns_err_for_invalid_command() {
-        let cfg = test_config(|_| {});
-        let args = CurlArgs {
-            command: "wget http://localhost:32768/v1/models".to_string(),
-            no_auto_auth: false,
-            timeout: None,
-            json: true,
-        };
-
-        let result = execute_curl(&args, &cfg).await;
-        assert!(result.is_err());
-    }
-
-    #[tokio::test]
-    async fn execute_curl_returns_err_for_disallowed_host() {
-        let cfg = test_config(|_| {});
-        let args = CurlArgs {
-            command: "curl http://example.com/v1/models".to_string(),
-            no_auto_auth: false,
-            timeout: None,
-            json: true,
-        };
-
-        let result = execute_curl(&args, &cfg).await;
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn guide_contains_base_url() {
-        let text = overview_guide("http://localhost:32768");
-        assert!(text.contains("http://localhost:32768"));
-        assert!(text.contains("API Categories"));
-    }
-
-    // --- additional coverage tests ---
-
-    #[test]
-    fn tokenize_simple() {
-        let tokens = tokenize("curl http://localhost:32768/v1/models");
-        assert_eq!(tokens, vec!["curl", "http://localhost:32768/v1/models"]);
-    }
-
-    #[test]
-    fn tokenize_with_single_quotes() {
-        let tokens = tokenize("curl -d '{\"key\":\"value\"}' http://localhost:32768");
-        assert_eq!(
-            tokens,
-            vec![
-                "curl",
-                "-d",
-                "{\"key\":\"value\"}",
-                "http://localhost:32768"
-            ]
-        );
-    }
-
-    #[test]
-    fn tokenize_with_double_quotes() {
-        let tokens = tokenize("curl -H \"Content-Type: application/json\" http://localhost:32768");
-        assert_eq!(
-            tokens,
-            vec![
-                "curl",
-                "-H",
-                "Content-Type: application/json",
-                "http://localhost:32768"
-            ]
-        );
-    }
-
-    #[test]
-    fn tokenize_empty_string() {
-        let tokens = tokenize("");
-        assert!(tokens.is_empty());
-    }
-
-    #[test]
-    fn tokenize_multiple_spaces() {
-        let tokens = tokenize("curl    -s    http://localhost:32768");
-        assert_eq!(tokens, vec!["curl", "-s", "http://localhost:32768"]);
-    }
-
-    #[test]
-    fn sanitize_rejects_pipe_pattern() {
-        let err =
-            sanitize_command("curl http://localhost:32768 | grep ok").expect_err("must reject");
-        assert!(err.contains("shell injection"));
-    }
-
-    #[test]
-    fn sanitize_rejects_backtick() {
-        let err = sanitize_command("curl http://localhost:32768`id`").expect_err("must reject");
-        assert!(err.contains("shell injection"));
-    }
-
-    #[test]
-    fn sanitize_rejects_dollar_paren() {
-        let err =
-            sanitize_command("curl http://localhost:32768$(whoami)").expect_err("must reject");
-        assert!(err.contains("shell injection"));
-    }
-
-    #[test]
-    fn sanitize_rejects_output_option_short() {
-        let err =
-            sanitize_command("curl -o /tmp/file http://localhost:32768").expect_err("must reject");
-        assert!(err.contains("Forbidden option"));
-    }
-
-    #[test]
-    fn sanitize_rejects_remote_name() {
-        let err = sanitize_command("curl -O http://localhost:32768/file").expect_err("must reject");
-        assert!(err.contains("Forbidden option"));
-    }
-
-    #[test]
-    fn sanitize_rejects_config_option() {
-        let err = sanitize_command("curl -K /etc/curlrc http://localhost:32768")
-            .expect_err("must reject");
-        assert!(err.contains("Forbidden option"));
-    }
-
-    #[test]
-    fn sanitize_rejects_redirect_pattern() {
-        let err =
-            sanitize_command("curl http://localhost:32768 >> /tmp/log").expect_err("must reject");
-        assert!(err.contains("shell injection"));
-    }
-
-    #[test]
-    fn sanitize_accepts_curl_alone() {
-        // "curl" alone (no URL) should still pass sanitization
-        assert!(sanitize_command("curl").is_ok());
-    }
-
-    #[test]
-    fn extract_url_returns_none_for_no_url() {
-        let url = extract_url("curl -X POST -d '{}'");
-        assert!(url.is_none());
-    }
-
-    #[test]
-    fn extract_url_skips_flag_arguments() {
-        let url = extract_url(
-            "curl -X POST -H \"Content-Type: application/json\" http://localhost:32768/api/test",
-        );
-        assert_eq!(url.as_deref(), Some("http://localhost:32768/api/test"));
-    }
-
-    #[test]
-    fn extract_url_handles_https() {
-        let url = extract_url("curl https://api.example.com/v1/models");
-        assert_eq!(url.as_deref(), Some("https://api.example.com/v1/models"));
-    }
-
-    #[test]
-    fn extract_url_ignores_non_http_tokens() {
-        let url = extract_url("curl ftp://example.com/file");
-        assert!(url.is_none());
-    }
-
-    #[test]
-    fn validate_host_accepts_ipv6_localhost() {
-        // IPv6 bracket notation matches via host_with_optional_port fallback
-        let router = Url::parse("http://[::1]:32768").expect("valid");
-        assert!(validate_host("http://[::1]:32768/api", &router).is_ok());
-    }
-
-    #[test]
-    fn validate_host_rejects_invalid_url() {
-        let router = Url::parse("http://localhost:32768").expect("valid");
-        let err = validate_host("not-a-url", &router).expect_err("must reject");
-        assert!(err.contains("Invalid URL"));
-    }
-
-    #[test]
-    fn validate_host_rejects_invalid_scheme() {
-        let router = Url::parse("http://localhost:32768").expect("valid");
-        let err = validate_host("ftp://localhost:32768/api", &router).expect_err("must reject");
-        assert!(err.contains("Invalid protocol"));
-    }
-
-    #[test]
-    fn host_with_optional_port_no_port() {
-        let url = Url::parse("http://example.com").expect("valid");
-        // http has default port 80 which is implicit
-        let result = host_with_optional_port(&url);
-        assert!(result.is_some());
-        assert_eq!(result.unwrap(), "example.com");
-    }
-
-    #[test]
-    fn host_with_optional_port_explicit_port() {
-        let url = Url::parse("http://example.com:9090").expect("valid");
-        let result = host_with_optional_port(&url);
-        assert_eq!(result.unwrap(), "example.com:9090");
-    }
-
-    #[test]
-    fn safe_pathname_valid_url() {
-        let path = safe_pathname("http://localhost:32768/v1/chat/completions");
-        assert_eq!(path, "/v1/chat/completions");
-    }
-
-    #[test]
-    fn safe_pathname_invalid_url_returns_input() {
-        let path = safe_pathname("not-a-url");
-        assert_eq!(path, "not-a-url");
-    }
-
-    #[test]
-    fn inject_auth_no_keys_configured() {
-        let cfg = test_config(|_| {});
-        let out = inject_auth_headers(
-            "curl http://localhost:32768/v1/models",
-            "http://localhost:32768/v1/models",
-            &cfg,
-        );
-        // No keys configured, command unchanged
-        assert_eq!(out, "curl http://localhost:32768/v1/models");
-    }
-
-    #[test]
-    fn inject_auth_skips_for_non_api_non_v1_path() {
-        let cfg = test_config(|c| {
-            c.api_key = Some("sk_api".to_string());
-            c.admin_api_key = Some("sk_admin".to_string());
-        });
-        let out = inject_auth_headers(
-            "curl http://localhost:32768/health",
-            "http://localhost:32768/health",
-            &cfg,
-        );
-        // Path is neither /api/ nor /v1/, no auth injection
-        assert_eq!(out, "curl http://localhost:32768/health");
-    }
-
-    #[test]
-    fn inject_auth_for_api_falls_back_to_api_key() {
-        let cfg = test_config(|c| c.api_key = Some("sk_api".to_string()));
-        let out = inject_auth_headers(
-            "curl http://localhost:32768/api/endpoints",
-            "http://localhost:32768/api/endpoints",
-            &cfg,
-        );
-        // No admin key or jwt, falls back to api_key for /api/ path
-        assert_eq!(
-            out,
-            "curl -H \"X-API-Key: sk_api\" http://localhost:32768/api/endpoints"
-        );
-    }
-
-    #[test]
-    fn inject_auth_skips_if_authorization_header_present() {
-        let cfg = test_config(|c| c.api_key = Some("sk_api".to_string()));
-        let cmd = "curl -H \"Authorization: Bearer my_token\" http://localhost:32768/v1/models";
-        let out = inject_auth_headers(cmd, "http://localhost:32768/v1/models", &cfg);
-        assert_eq!(out, cmd);
-    }
-
-    #[test]
-    fn inject_auth_skips_if_node_token_header_present() {
-        let cfg = test_config(|c| c.api_key = Some("sk_api".to_string()));
-        let cmd = "curl -H \"X-Node-Token: nt_abc\" http://localhost:32768/v1/models";
-        let out = inject_auth_headers(cmd, "http://localhost:32768/v1/models", &cfg);
-        assert_eq!(out, cmd);
-    }
-
-    #[test]
-    fn mask_sensitive_replaces_node_token() {
-        let cmd = "curl -H \"X-Node-Token: nt_abc-123\" http://localhost:32768";
-        let masked = mask_sensitive(cmd);
-        // NODE_TOKEN_HEADER_RE replaces the whole header value first
-        assert!(masked.contains("X-Node-Token: ***"));
-        assert!(!masked.contains("nt_abc-123"));
-    }
-
-    #[test]
-    fn mask_sensitive_no_sensitive_data() {
-        let cmd = "curl http://localhost:32768/v1/models";
-        let masked = mask_sensitive(cmd);
-        assert_eq!(masked, cmd);
-    }
-
-    #[test]
-    fn split_status_and_body_no_marker() {
-        let (status, body) = split_status_and_body("just some text");
-        assert!(status.is_none());
-        assert_eq!(body, "just some text");
-    }
-
-    #[test]
-    fn split_status_and_body_invalid_status() {
-        let (status, body) = split_status_and_body("body\n__STATUS_CODE__:abc");
-        assert!(status.is_none()); // "abc" can't be parsed as u16
-        assert_eq!(body, "body");
-    }
-
-    #[test]
-    fn split_status_and_body_empty_body() {
-        let (status, body) = split_status_and_body("__STATUS_CODE__:404");
-        assert_eq!(status, Some(404));
-        assert_eq!(body, "");
-    }
-
-    #[test]
-    fn parse_curl_args_valid() {
-        let args = parse_curl_args("curl -X POST http://localhost:32768").unwrap();
-        assert_eq!(args, vec!["-X", "POST", "http://localhost:32768"]);
-    }
-
-    #[test]
-    fn parse_curl_args_not_curl() {
-        let result = parse_curl_args("wget http://localhost");
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn parse_curl_args_empty() {
-        let result = parse_curl_args("");
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn default_openapi_spec_structure() {
-        let spec = default_openapi_spec();
-        assert_eq!(spec["openapi"], "3.1.0");
-        assert!(spec["info"]["title"].as_str().is_some());
-        assert!(spec["paths"].is_object());
-        assert!(spec["components"]["schemas"].is_object());
-    }
-
-    #[test]
-    fn curl_failure_error_with_error_message() {
-        let result = CurlResult {
-            success: false,
-            status_code: Some(500),
-            body: None,
-            error: Some("server error".to_string()),
-            duration_ms: 100,
-            executed_command: "curl ...".to_string(),
-        };
-        let err = curl_failure_error(&result);
-        assert!(err.to_string().contains("server error"));
-    }
-
-    #[test]
-    fn curl_failure_error_with_status_code() {
-        let result = CurlResult {
-            success: false,
-            status_code: Some(404),
-            body: None,
-            error: None,
-            duration_ms: 50,
-            executed_command: "curl ...".to_string(),
-        };
-        let err = curl_failure_error(&result);
-        assert!(err.to_string().contains("404"));
-    }
-
-    #[test]
-    fn curl_failure_error_generic() {
-        let result = CurlResult {
-            success: false,
-            status_code: None,
-            body: None,
-            error: None,
-            duration_ms: 10,
-            executed_command: "curl ...".to_string(),
-        };
-        let err = curl_failure_error(&result);
-        assert!(err.to_string().contains("failed"));
-    }
-
-    #[test]
-    fn openai_guide_contains_endpoints() {
-        let text = openai_guide("http://localhost:32768");
-        assert!(text.contains("/v1/chat/completions"));
-        assert!(text.contains("/v1/models"));
-        assert!(text.contains("/v1/embeddings"));
-    }
-
-    #[test]
-    fn endpoint_management_guide_contains_crud() {
-        let text = endpoint_management_guide("http://localhost:32768");
-        assert!(text.contains("/api/endpoints"));
-        assert!(text.contains("POST"));
-        assert!(text.contains("GET"));
-    }
-
-    #[test]
-    fn model_management_guide_contains_register() {
-        let text = model_management_guide("http://localhost:32768");
-        assert!(text.contains("/api/models/register"));
-        assert!(text.contains("DELETE"));
-    }
-
-    #[test]
-    fn dashboard_guide_contains_overview() {
-        let text = dashboard_guide("http://localhost:32768");
-        assert!(text.contains("/api/dashboard/overview"));
-        assert!(text.contains("/api/dashboard/stats"));
-    }
-
-    #[test]
-    fn sanitize_rejects_dollar_brace() {
-        let err = sanitize_command("curl http://localhost:32768${HOME}").expect_err("must reject");
-        assert!(err.contains("shell injection"));
-    }
-
-    #[test]
-    fn sanitize_rejects_forbidden_option_with_equals() {
-        let err = sanitize_command("curl --output=/tmp/file http://localhost:32768")
-            .expect_err("must reject");
-        assert!(err.contains("Forbidden option"));
-    }
-
-    #[test]
-    fn sanitize_rejects_user_option() {
-        let err = sanitize_command("curl --user admin:pass http://localhost:32768")
-            .expect_err("must reject");
-        assert!(err.contains("Forbidden option"));
-    }
-
-    #[test]
-    fn extract_url_skips_compressed_flag() {
-        let url = extract_url("curl --compressed http://localhost:32768/v1/models");
-        assert_eq!(url.as_deref(), Some("http://localhost:32768/v1/models"));
-    }
-}
+mod tests;

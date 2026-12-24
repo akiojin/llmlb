@@ -662,6 +662,7 @@ async fn nothing_started_before_the_switch_touches_the_new_candidate() {
             selection: before,
             version: Some("4.5.1".into()),
             schedule: None,
+            started: false,
         };
         let error = w.manager.apply_flow(&mut request).await.unwrap_err();
         w.manager.record_request_failure(&request, &error).await;

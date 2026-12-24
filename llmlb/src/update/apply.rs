@@ -27,6 +27,10 @@ impl UpdateManager {
         if self.selection() != request.selection {
             return;
         }
+        // 受け付ける前に失敗した要求は、別の承認で始まった適用に触れない
+        if !request.started && state.is_in_progress() {
+            return;
+        }
         if self.check_request(request, &state).is_err() {
             drop(state);
             // 予約は、取り消されたか、対象の版を示したまま残っている
@@ -44,7 +48,10 @@ impl UpdateManager {
             }
             return;
         }
-        self.finish_schedule(|stored| Some(stored) == request.schedule.as_ref());
+        let finished = self.finish_schedule(|stored| Some(stored) == request.schedule.as_ref());
+        if let Err(error) = finished {
+            tracing::warn!("{error:#}");
+        }
         self.fail(state, error).await;
     }
 
@@ -162,7 +169,7 @@ impl UpdateManager {
 
     /// Apply the update that `request` approved.
     ///
-    /// Once the update starts, its schedule is used up and no longer part of `request`.
+    /// Marks `request` as started once the update is in progress and its schedule is used up.
     pub(super) async fn apply_flow(&self, request: &mut ApplyRequest) -> Result<()> {
         let mode = request.mode;
         // 承認されていない版は、取得もしない
@@ -197,6 +204,9 @@ impl UpdateManager {
                 } if *kind == payload => latest.clone(),
                 _ => return Err(anyhow!("No update is available")),
             };
+            // 残ると、再起動のたびに同じ適用を繰り返す
+            self.finish_schedule(|stored| stored.target_version == latest)?;
+            request.started = true;
             *st = UpdateState::Applying {
                 latest: latest.clone(),
                 method: apply_method.clone(),
@@ -205,8 +215,6 @@ impl UpdateManager {
                 started_at: applying_started_at,
                 timeout_at: None,
             };
-            self.finish_schedule(|stored| stored.target_version == latest);
-            request.schedule = None;
             latest
         };
 

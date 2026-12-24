@@ -98,6 +98,8 @@ pub(super) struct ApplyRequest {
     pub(super) version: Option<String>,
     /// 予約による適用なら、その予約。取り消されたら適用しない
     pub(super) schedule: Option<schedule::UpdateSchedule>,
+    /// 適用を始めたか。始めたら、予約はもう残っていない
+    pub(super) started: bool,
 }
 
 /// 見つかっている版が、承認された版かを確かめる。まだ見つかっていなければ、見つけた後に確かめる
@@ -670,6 +672,7 @@ impl UpdateManager {
             selection: self.selection(),
             version,
             schedule: None,
+            started: false,
         }
     }
 
@@ -708,7 +711,8 @@ impl UpdateManager {
     }
 
     fn is_still_scheduled(&self, request: &ApplyRequest) -> bool {
-        request.schedule.is_none()
+        request.started
+            || request.schedule.is_none()
             || matches!(self.get_schedule(), Ok(stored) if stored == request.schedule)
     }
 
@@ -724,15 +728,20 @@ impl UpdateManager {
     }
 
     /// 適用を始めたか失敗した予約なら消し、同じ予約で繰り返さないようにする
-    pub(super) fn finish_schedule(&self, finished: impl FnOnce(&schedule::UpdateSchedule) -> bool) {
+    pub(super) fn finish_schedule(
+        &self,
+        finished: impl FnOnce(&schedule::UpdateSchedule) -> bool,
+    ) -> Result<()> {
         if !matches!(self.get_schedule(), Ok(Some(stored)) if finished(&stored)) {
-            return;
+            return Ok(());
         }
-        if let Err(error) = self.inner.schedule_store.remove() {
-            tracing::warn!("Failed to remove the finished update schedule: {error:#}");
-        }
+        self.inner
+            .schedule_store
+            .remove()
+            .context("Failed to remove the finished update schedule")?;
         #[cfg(any(target_os = "windows", target_os = "macos"))]
         self.notify_tray_schedule(self.get_schedule().ok().flatten());
+        Ok(())
     }
 
     /// 応答用に、同じ時点のチャンネルと状態を返す

@@ -144,6 +144,38 @@ mod tests {
         assert!(!store.remove().unwrap());
     }
 
+    /// 読み込みと取消しが、同じ予約を対象にする
+    #[test]
+    fn removing_skips_a_blank_file_as_loading_does() {
+        for blank in ["", " \n"] {
+            let dir = tempfile::tempdir().unwrap();
+            let store = ScheduleStore::new(dir.path());
+            let schedule = UpdateSchedule {
+                mode: ScheduleMode::Idle,
+                scheduled_at: None,
+                scheduled_by: "admin".to_string(),
+                target_version: "5.1.0".to_string(),
+                created_at: Utc::now(),
+            };
+            store.save(&schedule).unwrap();
+            fs::write(&store.candidate, blank).unwrap();
+            assert_eq!(store.load().unwrap(), Some(schedule));
+            assert!(store.remove().unwrap());
+            assert_eq!(store.load().unwrap(), None);
+        }
+    }
+
+    /// 読めない予約も、取り消せば先へ進める
+    #[test]
+    fn an_unreadable_schedule_can_be_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ScheduleStore::new(dir.path());
+        fs::write(&store.candidate, [0xff, 0xfe]).unwrap();
+        assert!(store.load().is_err());
+        assert!(store.remove().unwrap());
+        assert_eq!(store.load().unwrap(), None);
+    }
+
     #[test]
     fn schedule_immediate_mode() {
         let dir = tempfile::tempdir().unwrap();

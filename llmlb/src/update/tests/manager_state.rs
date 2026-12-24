@@ -308,6 +308,10 @@ async fn drain_completes_before_timeout() {
     time::advance(Duration::from_millis(100)).await;
     tokio::task::yield_now().await;
 
+    let UpdateState::Draining { requested_at, .. } = manager.state().await else {
+        panic!("the update should wait for the request");
+    };
+
     // Complete the request before timeout.
     drop(guard);
     time::advance(Duration::from_millis(100)).await;
@@ -332,6 +336,11 @@ async fn drain_completes_before_timeout() {
             UpdateState::Failed { message, .. } if message.contains("timed out")
         ),
         "should not be in timeout-failed state: {state:?}"
+    );
+    // 画面は、この時刻で状態の新旧と適用の待ち時間を決める
+    assert!(
+        matches!(&state, UpdateState::Applying { started_at, .. } if *started_at > requested_at),
+        "applying should start after the drain: {state:?}"
     );
 }
 
@@ -1045,7 +1054,11 @@ async fn an_outdated_approval_is_not_a_failure_of_the_new_version() {
 
     let state = manager.state().await;
     assert!(
-        matches!(&state, UpdateState::Available { latest, .. } if latest == "4.5.1"),
+        matches!(
+            &state,
+            UpdateState::Available { latest, payload: PayloadState::NotReady, .. }
+                if latest == "4.5.1"
+        ),
         "{state:?}"
     );
     let entries = manager.get_history();

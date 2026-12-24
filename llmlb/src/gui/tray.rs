@@ -269,21 +269,22 @@ struct Candidate {
 enum Answered {
     Apply,
     Offer { enabled: bool },
+    Ignore,
 }
 
 impl Candidate {
     /// 尋ねている間に候補が変わっていたら、その答えでは何もしない
-    fn answered(&self, version: &str, approved: bool) -> Option<Answered> {
+    fn answered(&self, version: &str, approved: bool) -> Answered {
         if self.version != version {
-            return None;
+            return Answered::Ignore;
         }
-        Some(if approved {
+        if approved {
             Answered::Apply
         } else {
             Answered::Offer {
                 enabled: self.ready,
             }
-        })
+        }
     }
 }
 
@@ -413,11 +414,11 @@ impl TrayController {
         let answered = self
             .candidate
             .as_ref()
-            .and_then(|candidate| candidate.answered(version, approved));
+            .map(|candidate| candidate.answered(version, approved));
         match answered {
             Some(Answered::Apply) => self.request_apply_update(),
             Some(Answered::Offer { enabled }) => self.menu.restart_to_update.set_enabled(enabled),
-            None => {}
+            Some(Answered::Ignore) | None => {}
         }
     }
 
@@ -648,7 +649,7 @@ mod tests {
         for ready in [true, false] {
             assert_eq!(
                 candidate(ready).answered("6.8.0-rc.5", false),
-                Some(Answered::Offer { enabled: ready })
+                Answered::Offer { enabled: ready }
             );
         }
     }
@@ -657,10 +658,13 @@ mod tests {
     fn an_answer_counts_only_for_the_version_that_was_asked_about() {
         assert_eq!(
             candidate(true).answered("6.8.0-rc.5", true),
-            Some(Answered::Apply)
+            Answered::Apply
         );
-        for approved in [true, false] {
-            assert_eq!(candidate(true).answered("6.8.0-rc.4", approved), None);
+        for (ready, approved) in [(true, true), (true, false), (false, true), (false, false)] {
+            assert_eq!(
+                candidate(ready).answered("6.8.0-rc.4", approved),
+                Answered::Offer { enabled: ready }
+            );
         }
     }
 }

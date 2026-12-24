@@ -25,7 +25,10 @@ const MIN_TIMEOUT_SECS: u64 = 1;
 
 const LOCALHOST_HOSTNAMES: [&str; 3] = ["localhost", "127.0.0.1", "::1"];
 
-static FORBIDDEN_OPTIONS: [&str; 21] = [
+/// 値を取る `curl` の短いオプション（禁止しているものを除く）
+const CURL_SHORT_OPTIONS_WITH_VALUE: &str = "ACDEFHPQTUXYbcdemrtwxyz";
+
+static FORBIDDEN_OPTIONS: [&str; 22] = [
     "-o",
     "--output",
     "-O",
@@ -36,6 +39,7 @@ static FORBIDDEN_OPTIONS: [&str; 21] = [
     "--disable",
     "-u",
     "--user",
+    "-n",
     "--netrc",
     "--netrc-file",
     "--netrc-optional",
@@ -354,23 +358,43 @@ fn sanitize_command(command: &str) -> std::result::Result<(), String> {
     }
 
     let tokens = tokenize(trimmed)?;
-    for token in tokens {
-        for opt in FORBIDDEN_OPTIONS {
-            if token == opt {
-                return Err(format!("Forbidden option: {opt}"));
-            }
-
-            if opt.starts_with('-') && !opt.starts_with("--") && token.starts_with(opt) {
-                return Err(format!("Forbidden option: {opt}"));
-            }
-
-            if opt.starts_with("--") && token.starts_with(&format!("{opt}=")) {
-                return Err(format!("Forbidden option: {opt}"));
-            }
+    for token in &tokens {
+        if let Some(opt) = find_forbidden_option(token) {
+            return Err(format!("Forbidden option: {opt}"));
         }
     }
 
     Ok(())
+}
+
+/// 引数が禁止オプションの指定になっていれば、そのオプションを返す。
+///
+/// どの引数が直前のオプションの値かは判別せず、全ての引数を調べる。
+fn find_forbidden_option(token: &str) -> Option<&'static str> {
+    if let Some(long) = token.strip_prefix("--") {
+        // 古い curl は、一意に決まる長いオプションの省略形（`--outpu` など）も受け付ける
+        let name = long.split('=').next().unwrap_or_default();
+        return FORBIDDEN_OPTIONS.into_iter().find(|opt| {
+            opt.strip_prefix("--")
+                .is_some_and(|opt| !name.is_empty() && opt.starts_with(name))
+        });
+    }
+
+    // 短いオプションは `-so file` のようにまとめて書ける。値を取るものに当たったら、
+    // 残りはその値なので調べない
+    for flag in token.strip_prefix('-')?.chars() {
+        let forbidden = FORBIDDEN_OPTIONS.into_iter().find(|opt| {
+            opt.strip_prefix('-')
+                .is_some_and(|opt| opt.chars().eq([flag]))
+        });
+        if forbidden.is_some() {
+            return forbidden;
+        }
+        if CURL_SHORT_OPTIONS_WITH_VALUE.contains(flag) {
+            break;
+        }
+    }
+    None
 }
 
 fn extract_url(command: &str) -> Option<String> {
@@ -596,40 +620,18 @@ fn parse_curl_args(command: &str) -> Result<Vec<String>> {
     Ok(tokens.into_iter().skip(1).collect())
 }
 
+/// コマンド文字列を、シェルと同じ規則で引数に分ける。
+///
+/// 検査（`sanitize_command`、`extract_url`）と実行（`parse_curl_args`）の両方で使い、
+/// 検査した内容と `curl` に渡す内容がずれないようにする。
 fn tokenize(command: &str) -> std::result::Result<Vec<String>, String> {
-    let mut tokens = Vec::new();
-    let mut current = String::new();
-    let mut in_quote = false;
-    let mut quote_char = '\0';
+    // `shlex` は、空白に続く行末の `\` を空の引数として残す。`curl` は空の URL として
+    // 扱って失敗するため、複数行に分けたコマンドは先に 1 行へつなぐ
+    static LINE_CONTINUATION: Lazy<Regex> =
+        Lazy::new(|| Regex::new(r"(\s)\\\r?\n").expect("valid regex"));
+    let command = LINE_CONTINUATION.replace_all(command, "$1");
 
-    for ch in command.chars() {
-        if (ch == '"' || ch == '\'') && !in_quote {
-            in_quote = true;
-            quote_char = ch;
-            continue;
-        }
-
-        if in_quote && ch == quote_char {
-            in_quote = false;
-            quote_char = '\0';
-            continue;
-        }
-
-        if ch.is_whitespace() && !in_quote {
-            if !current.is_empty() {
-                tokens.push(std::mem::take(&mut current));
-            }
-            continue;
-        }
-
-        current.push(ch);
-    }
-
-    if !current.is_empty() {
-        tokens.push(current);
-    }
-
-    Ok(tokens)
+    shlex::split(&command).ok_or_else(|| "Unclosed quote or trailing backslash".to_string())
 }
 
 fn mask_sensitive(command: &str) -> String {

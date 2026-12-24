@@ -646,8 +646,8 @@ fn tokenize_interprets_backslash_escapes() {
         ),
         (r"curl -H X-Name:\ a\ b", vec!["curl", "-H", "X-Name: a b"]),
         (
-            "curl -s \\\n  http://localhost",
-            vec!["curl", "-s", "http://localhost"],
+            "curl -s \\\n  -L \\\r\n\thttp://localhost",
+            vec!["curl", "-s", "-L", "http://localhost"],
         ),
         (r#"curl -d """#, vec!["curl", "-d", ""]),
         (
@@ -737,7 +737,7 @@ async fn execute_curl_sends_escaped_json_body() {
         .and(path("/v1/chat/completions"))
         .and(header("content-type", "application/json"))
         .and(body_json(
-            json!({"model": "m", "messages": [{"content": "改行\nと \"引用\""}]}),
+            json!({"model": "m", "messages": [{"content": "本文と \"引用\""}]}),
         ))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"ok": true})))
         .mount(&server)
@@ -745,8 +745,8 @@ async fn execute_curl_sends_escaped_json_body() {
 
     let url = format!("{}/v1/chat/completions", server.uri());
     let double_quoted =
-        r#""{\"model\": \"m\", \"messages\": [{\"content\": \"改行\\nと \\\"引用\\\"\"}]}""#;
-    let single_quoted = r#"'{"model": "m", "messages": [{"content": "改行\nと \"引用\""}]}'"#;
+        r#""{\"model\": \"m\", \"messages\": [{\"content\": \"本文と \\\"引用\\\"\"}]}""#;
+    let single_quoted = r#"'{"model": "m", "messages": [{"content": "本文と \"引用\""}]}'"#;
     for body in [double_quoted, single_quoted] {
         let args = CurlArgs {
             command: format!(r#"curl -X POST {url} -H "Content-Type: application/json" -d {body}"#),

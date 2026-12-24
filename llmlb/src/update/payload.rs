@@ -50,20 +50,20 @@ impl UpdateManager {
 
         let mut switched = self.inner.selection.subscribe();
         let prepared = tokio::select! {
-            prepared = self.prepare_payload(selection, &latest, &release_url, portable, installer) => prepared,
-            _ = switched.wait_for(|now| *now != selection) => {
-                // 切替の側の削除は、書込み中のファイルを消せないことがあるため、ここでも消す
-                self.discard_excluded_downloads();
-                return Err(anyhow!("The update channel was changed"));
-            }
+            prepared = self.prepare_payload(selection, &latest, &release_url, portable, installer) => Some(prepared),
+            _ = switched.wait_for(|now| *now != selection) => None,
+        };
+        let Some(prepared) = prepared else {
+            // 切替の側の削除は、書込み中のファイルを消せないことがあるため、ここでも消す
+            self.discard_excluded_downloads(&*self.inner.state.read().await);
+            return Err(anyhow!("The update channel was changed"));
         };
         match prepared {
             Ok(kind) => {
                 {
                     let mut st = self.inner.state.write().await;
                     let Some(payload) = self.payload_of(&mut st, selection, &latest) else {
-                        drop(st);
-                        self.discard_excluded_downloads();
+                        self.discard_excluded_downloads(&st);
                         return Err(anyhow!("The available update is no longer v{latest}"));
                     };
                     *payload = PayloadState::Ready { kind: kind.clone() };

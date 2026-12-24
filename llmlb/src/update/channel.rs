@@ -149,11 +149,12 @@ impl UpdateManager {
     }
 
     /// 起動時に、保存されているチャンネルを反映する
-    pub fn restore_channel(&self, channel: UpdateChannel) {
+    pub async fn restore_channel(&self, channel: UpdateChannel) {
+        let state = self.inner.state.write().await;
         self.inner
             .selection
             .send_modify(|selection| selection.channel = channel);
-        self.discard_excluded_downloads();
+        self.discard_excluded_downloads(&state);
     }
 
     /// チャンネルを切り替え、切替前の候補を破棄する
@@ -216,8 +217,8 @@ impl UpdateManager {
         // 前の候補の通知が後から届かないよう、ロックの中で知らせる
         #[cfg(any(target_os = "windows", target_os = "macos"))]
         notify_tray_up_to_date(&self.inner.tray_proxy).await;
+        self.discard_excluded_downloads(&state);
         drop(state);
-        self.discard_excluded_downloads();
         self.notify_state_changed();
         Ok(true)
     }
@@ -238,8 +239,9 @@ impl UpdateManager {
 
     /// 取得済みの配布物のうち、チャンネルの範囲から外れたものを消す
     ///
-    /// 実行中の版のフォルダーには、更新時の記録があるため残す。
-    pub(super) fn discard_excluded_downloads(&self) {
+    /// 実行中の版のフォルダーには、更新時の記録があるため残す。消す間にチャンネルが切り替わって
+    /// 必要な配布物まで消すことがないよう、状態のロックを持って呼ぶ。
+    pub(super) fn discard_excluded_downloads(&self, _locked: &UpdateState) {
         let channel = self.channel();
         let Ok(entries) = fs::read_dir(&self.inner.updates_dir) else {
             return;

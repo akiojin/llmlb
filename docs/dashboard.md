@@ -70,9 +70,10 @@ Both dialogs are opened from the user menu in the header.
   stable release available at that time; a release candidate is refused. If
   `/apply` finds the first update only after the request, it installs that
   stable release.
-- A schedule stays listed until its update starts. Until then it can be
-  cancelled, and a schedule for a release candidate blocks the switch to
-  stable releases.
+- A schedule stays listed until its update starts or fails, and is not
+  retried after that. Until then it can be cancelled, and a schedule for a
+  release candidate blocks the switch to stable releases. Installing the same
+  version without waiting for the schedule also uses it up.
 
 ## Dashboard APIs used by UI
 

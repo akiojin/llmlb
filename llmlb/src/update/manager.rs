@@ -732,7 +732,10 @@ impl UpdateManager {
         &self,
         finished: impl FnOnce(&schedule::UpdateSchedule) -> bool,
     ) -> Result<()> {
-        if !matches!(self.get_schedule(), Ok(Some(stored)) if finished(&stored)) {
+        let stored = self
+            .get_schedule()
+            .context("Failed to read the update schedule")?;
+        if !stored.is_some_and(|stored| finished(&stored)) {
             return Ok(());
         }
         self.inner

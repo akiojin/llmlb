@@ -7,10 +7,19 @@ import { toast } from '@/hooks/use-toast'
 const QUERY_KEY = queryKeys.updateChannel()
 const SYSTEM_INFO_QUERY_KEY = queryKeys.systemInfo()
 
-// Whether `current` shows the same candidate as `saved`, found by the same check or a later one.
-function isUpToDateWith(current: UpdateState, saved: UpdateState) {
-  return current.state === 'available' && saved.state === 'available' && current.latest === saved.latest
-    && Date.parse(current.checked_at) >= Date.parse(saved.checked_at)
+// When the check, drain, install or failure that `update` shows happened; `NaN` if unknown.
+function timeOf(update: UpdateState) {
+  switch (update.state) {
+    case 'up_to_date':
+    case 'available':
+      return Date.parse(update.checked_at ?? '')
+    case 'draining':
+      return Date.parse(update.requested_at)
+    case 'applying':
+      return Date.parse(update.started_at ?? '')
+    case 'failed':
+      return Date.parse(update.failed_at)
+  }
 }
 
 export function useUpdateChannelSettingsViewModel() {
@@ -25,10 +34,10 @@ export function useUpdateChannelSettingsViewModel() {
       // A refresh that started before the save would bring the old channel or candidate back.
       await Promise.all([QUERY_KEY, SYSTEM_INFO_QUERY_KEY].map(queryKey => queryClient.cancelQueries({ queryKey })))
       queryClient.setQueryData(QUERY_KEY, { channel })
-      // Drops the discarded candidate even if the refresh below fails. Progress on the new candidate may
-      // have been fetched before this answer, so that is kept.
+      // Drops the discarded candidate even if the refresh below fails. What was fetched before this
+      // answer but happened after the switch is kept.
       queryClient.setQueryData<SystemInfo>(SYSTEM_INFO_QUERY_KEY, (current) =>
-        current && !isUpToDateWith(current.update, update) ? { ...current, update } : current)
+        current && !(timeOf(current.update) >= timeOf(update)) ? { ...current, update } : current)
       setDraft(null)
       toast({ title: 'Update channel saved' })
       await queryClient.invalidateQueries({ queryKey: SYSTEM_INFO_QUERY_KEY })

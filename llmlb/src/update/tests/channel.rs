@@ -173,7 +173,9 @@ impl World {
     /// 再起動する。保存した設定を読み直す
     async fn restart(&mut self) {
         self.manager = Self::start(&self.github, &self.data);
-        self.manager.restore_channel(load_channel(&self.pool).await);
+        self.manager
+            .restore_channel(load_channel(&self.pool).await)
+            .await;
     }
 
     fn release_json(&self, tag: &str) -> Value {

@@ -181,7 +181,9 @@ async fn initialize_inner(
         shutdown.clone(),
     )
     .expect("Failed to initialize update manager");
-    update_manager.restore_channel(crate::update::load_channel(&db_pool).await);
+    update_manager
+        .restore_channel(crate::update::load_channel(&db_pool).await)
+        .await;
 
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     {

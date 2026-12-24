@@ -4,7 +4,8 @@
 import { createApiErrorFromResponse, fetchWithAuth, getCsrfToken, API_BASE } from './client'
 import type { ImageGenerationRequest, ImageGenerationResponse } from './chat'
 import type { TpsApiKind, TpsSource } from './dashboard'
-import { splitAssistantDelta, type AssistantTextParts } from '../reasoning'
+import { readChatStream } from './chat-stream'
+import type { AssistantTextParts } from '../reasoning'
 
 /**
  * SPEC-e8e9326e: Router-Driven Endpoint Registration System
@@ -294,37 +295,7 @@ export const endpointsApi = {
     }
 
     if (request.stream && onDelta) {
-      const reader = response.body?.getReader()
-      if (!reader) throw new Error('No response body')
-
-      const decoder = new TextDecoder()
-      let buffer = ''
-
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-
-        buffer += decoder.decode(value, { stream: true })
-        const lines = buffer.split('\n')
-        buffer = lines.pop() || ''
-
-        for (const line of lines) {
-          if (line.startsWith('data: ')) {
-            const data = line.slice(6)
-            if (data === '[DONE]') continue
-            try {
-              const parsed = JSON.parse(data)
-              const delta = splitAssistantDelta(parsed)
-              if (delta.content || delta.reasoning) {
-                onDelta(delta)
-              }
-            } catch {
-              // Ignore parse errors
-            }
-          }
-        }
-      }
-
+      await readChatStream(response, onDelta)
       return null
     }
 

@@ -119,6 +119,8 @@ pub(super) fn transform_openai_streaming_response_to_anthropic(
                 }
                 None => {
                     if !state.sent_message_stop {
+                        // 上流が最後の改行を送らずに閉じた場合に備え、改行を補って残りの行を処理する
+                        state.process_upstream_chunk(b"\n");
                         state.finish_stream();
                         continue;
                     }

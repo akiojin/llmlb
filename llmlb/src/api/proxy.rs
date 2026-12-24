@@ -288,23 +288,26 @@ fn forward_streaming_response_inner(
 /// 流し続けた場合にバッファが無制限に成長してメモリを圧迫するのを防ぐ。
 pub(crate) const SSE_LINE_BUFFER_MAX_BYTES: usize = 1024 * 1024;
 
-/// チャンクを行バッファへ追加し、完成した行を取り出す（Issue #981）
+/// チャンクを行バッファへ追加し、完成した行を取り出す（Issue #981、#1069）
+///
+/// 複数バイト文字はチャンクの境目で分かれることがあるため、行が完成するまで
+/// バイト列のまま溜め、完成した行だけを文字列に変換する。
 ///
 /// 改行のない部分行が `SSE_LINE_BUFFER_MAX_BYTES` を超えたら、その行は
 /// 異常に長いためパースを諦めてバッファを破棄する。中継自体はチャンクを
 /// そのままクライアントへ流すため、破棄しても配信内容には影響せず、
 /// トークン集計・変換の対象から外れるだけである。
 pub(crate) fn drain_sse_lines(buffer: &mut Vec<u8>, chunk: &[u8]) -> Vec<String> {
-    buffer.extend_from_slice(String::from_utf8_lossy(chunk).as_bytes());
+    buffer.extend_from_slice(chunk);
 
     let mut lines = Vec::new();
-    while let Some(newline_idx) = buffer.iter().position(|&byte| byte == b'\n') {
-        let line = String::from_utf8_lossy(&buffer[..newline_idx])
-            .trim_end_matches('\r')
-            .to_string();
-        lines.push(line);
-        buffer.drain(..=newline_idx);
+    let mut line_start = 0;
+    while let Some(length) = buffer[line_start..].iter().position(|&byte| byte == b'\n') {
+        let line = String::from_utf8_lossy(&buffer[line_start..line_start + length]);
+        lines.push(line.trim_end_matches('\r').to_string());
+        line_start += length + 1;
     }
+    buffer.drain(..line_start);
 
     if buffer.len() > SSE_LINE_BUFFER_MAX_BYTES {
         buffer.clear();

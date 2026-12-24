@@ -57,7 +57,9 @@ static CURL_LONG_OPTIONS_WITH_VALUE: &[&str] = &[
     "write-out",
 ];
 
-static FORBIDDEN_OPTIONS: [&str; 22] = [
+static FORBIDDEN_OPTIONS: [&str; 23] = [
+    // 以降の引数は、実行時に足すオプションまで URL として扱われる
+    "--",
     "-o",
     "--output",
     "-O",
@@ -80,6 +82,25 @@ static FORBIDDEN_OPTIONS: [&str; 22] = [
     "--proto",
     "--proto-default",
     "--proto-redir",
+];
+
+/// 検査した URL とは別の宛先へ、リクエストを届けうるオプション
+static REROUTING_OPTIONS: [&str; 15] = [
+    "-L",
+    "--location",
+    "--location-trusted",
+    "-x",
+    "--proxy",
+    "--proxy1.0",
+    "--preproxy",
+    "--socks4",
+    "--socks4a",
+    "--socks5",
+    "--socks5-hostname",
+    "--connect-to",
+    "--resolve",
+    "--unix-socket",
+    "--abstract-unix-socket",
 ];
 
 static FORBIDDEN_PATTERNS: Lazy<Vec<Regex>> = Lazy::new(|| {
@@ -286,6 +307,25 @@ async fn execute_curl(args: &CurlArgs, config: &AssistantConfig) -> Result<()> {
         inject_auth_headers(&args.command, &url, config)
     };
 
+    // 自動で付けた認証情報は、検査した宛先にだけ送る
+    if command != args.command {
+        if let Some(option) = find_rerouting_option(&args.command) {
+            let result = CurlResult {
+                success: false,
+                status_code: None,
+                body: None,
+                error: Some(format!(
+                    "{option} can send the automatically added credentials to another host. \
+                     Remove it or use --no-auto-auth"
+                )),
+                duration_ms: start.elapsed().as_millis(),
+                executed_command: mask_sensitive(&args.command),
+            };
+            print_curl_result(&result, args.json)?;
+            return Err(curl_failure_error(&result));
+        }
+    }
+
     let exec_result = execute_curl_command(&command, timeout_secs).await;
     let duration_ms = start.elapsed().as_millis();
 
@@ -392,7 +432,7 @@ fn sanitize_command(command: &str) -> std::result::Result<(), String> {
     let tokens = tokenize(trimmed)?;
     for arg in classify_curl_args(&tokens) {
         if let CurlArg::Option { name, .. } = arg {
-            if let Some(opt) = find_forbidden_option(&name) {
+            if let Some(opt) = find_option(&FORBIDDEN_OPTIONS, &name) {
                 return Err(format!("Forbidden option: {opt}"));
             }
         }
@@ -417,10 +457,7 @@ fn classify_curl_args(tokens: &[String]) -> Vec<CurlArg<'_>> {
     let mut tokens = tokens.iter().skip(1).map(String::as_str);
 
     while let Some(token) = tokens.next() {
-        if token == "--" {
-            // 以降は `-` で始まっていても URL になる
-            args.extend(tokens.by_ref().map(CurlArg::Url));
-        } else if let Some(long) = token.strip_prefix("--") {
+        if let Some(long) = token.strip_prefix("--") {
             let (name, inline) = match long.split_once('=') {
                 Some((name, value)) => (name, Some(value)),
                 None => (long, None),
@@ -466,11 +503,22 @@ fn classify_curl_args(tokens: &[String]) -> Vec<CurlArg<'_>> {
     args
 }
 
-/// 禁止しているオプションであれば、その名前を返す。長いオプションは省略形も調べる
-fn find_forbidden_option(name: &str) -> Option<&'static str> {
-    FORBIDDEN_OPTIONS.into_iter().find(|opt| {
+/// `options` に含まれるオプションであれば、その名前を返す。長いオプションは省略形も調べる
+fn find_option(options: &[&'static str], name: &str) -> Option<&'static str> {
+    options.iter().copied().find(|opt| {
         *opt == name || (name.len() > 2 && name.starts_with("--") && opt.starts_with(name))
     })
+}
+
+/// 検査した URL とは別の宛先へ届けうるオプションがあれば、その名前を返す
+fn find_rerouting_option(command: &str) -> Option<&'static str> {
+    let tokens = tokenize(command).ok()?;
+    classify_curl_args(&tokens)
+        .iter()
+        .find_map(|arg| match arg {
+            CurlArg::Option { name, .. } => find_option(&REROUTING_OPTIONS, name),
+            CurlArg::Url(_) => None,
+        })
 }
 
 /// 送信先の URL を返す。
@@ -685,33 +733,55 @@ fn parse_curl_args(command: &str) -> Result<Vec<String>> {
 /// 検査した内容と `curl` に渡す内容がずれないようにする。
 fn tokenize(command: &str) -> std::result::Result<Vec<String>, String> {
     // `shlex` は、空白に続く行末の `\` を空の引数として残す。`curl` は空の URL として
-    // 扱って失敗するため、先に取り除く。引用符の中とほかのエスケープは、そのまま残す
-    static QUOTED_OR_CONTINUATION: Lazy<Regex> = Lazy::new(|| {
-        Regex::new(r#"(?s)'[^']*'|"(?:\\.|[^"\\])*"|(?P<continuation>\\\r?\n)|\\."#)
-            .expect("valid regex")
+    // 扱って失敗するため、先に取り除く。コメントも、中の引用符が後の行に影響しないよう
+    // 取り除く。引用符の中とほかのエスケープは、そのまま残す
+    static LEXEMES: Lazy<Regex> = Lazy::new(|| {
+        Regex::new(concat!(
+            r#"(?s)'[^']*'|"(?:\\.|[^"\\])*""#,
+            r"|(?P<comment>[ \t\n](?:\\\r?\n)*#[^\n]*)",
+            r"|(?P<continuation>\\\r?\n)|\\.",
+        ))
+        .expect("valid regex")
     });
-    let command =
-        QUOTED_OR_CONTINUATION.replace_all(command, |found: &regex::Captures| {
-            match found.name("continuation") {
-                Some(_) => String::new(),
-                None => found[0].to_string(),
-            }
-        });
+    let command = LEXEMES.replace_all(command, |found: &regex::Captures| {
+        if found.name("comment").is_some() {
+            " ".to_string()
+        } else if found.name("continuation").is_some() {
+            String::new()
+        } else {
+            found[0].to_string()
+        }
+    });
 
     shlex::split(&command).ok_or_else(|| "Unclosed quote or trailing backslash".to_string())
 }
 
+/// 表示用に、コマンド文字列の認証情報を伏せる
 fn mask_sensitive(command: &str) -> String {
+    let masked = mask_secrets(command);
+    let Ok(tokens) = tokenize(command) else {
+        return masked;
+    };
+
+    // `'X-API''-Key: ...'` のように分けて書いた認証情報は、解釈した後の引数で見つける
+    let masked_tokens: Vec<String> = tokens.iter().map(|token| mask_secrets(token)).collect();
+    if tokenize(&masked).is_ok_and(|tokens| tokens == masked_tokens) {
+        return masked;
+    }
+    shlex::try_join(masked_tokens.iter().map(String::as_str)).unwrap_or_else(|_| "***".to_string())
+}
+
+fn mask_secrets(text: &str) -> String {
     static BEARER_RE: Lazy<Regex> =
-        Lazy::new(|| Regex::new(r#"Bearer\s+[^\s"']+"#).expect("valid regex"));
+        Lazy::new(|| Regex::new(r#"(?i)Bearer\s+[^\s"']+"#).expect("valid regex"));
     static API_KEY_HEADER_RE: Lazy<Regex> =
-        Lazy::new(|| Regex::new(r#"X-API-Key:\s*[^\s"']+"#).expect("valid regex"));
+        Lazy::new(|| Regex::new(r#"(?i)X-API-Key:\s*[^\s"']+"#).expect("valid regex"));
     static NODE_TOKEN_HEADER_RE: Lazy<Regex> =
-        Lazy::new(|| Regex::new(r#"X-Node-Token:\s*[^\s"']+"#).expect("valid regex"));
+        Lazy::new(|| Regex::new(r#"(?i)X-Node-Token:\s*[^\s"']+"#).expect("valid regex"));
     static SK_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"sk_[A-Za-z0-9]+").expect("valid regex"));
     static NT_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"nt_[A-Za-z0-9-]+").expect("valid regex"));
 
-    let masked = BEARER_RE.replace_all(command, "Bearer ***");
+    let masked = BEARER_RE.replace_all(text, "Bearer ***");
     let masked = API_KEY_HEADER_RE.replace_all(&masked, "X-API-Key: ***");
     let masked = NODE_TOKEN_HEADER_RE.replace_all(&masked, "X-Node-Token: ***");
     let masked = SK_RE.replace_all(&masked, "sk_***");

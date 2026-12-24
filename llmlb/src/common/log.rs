@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 use std::{
     collections::VecDeque,
     fs::File,
-    io::{self, BufRead, BufReader, ErrorKind},
+    io::{self, BufRead, BufReader, ErrorKind, Read, Seek},
     path::Path,
 };
 
@@ -45,7 +45,11 @@ pub fn tail_json_logs(path: &Path, limit: usize) -> io::Result<Vec<LogEntry>> {
         Err(err) => return Err(err),
     };
 
-    let reader = BufReader::new(file);
+    tail_json_entries(file, limit)
+}
+
+fn tail_json_entries<R: Read + Seek>(reader: R, limit: usize) -> io::Result<Vec<LogEntry>> {
+    let reader = BufReader::new(reader);
     let mut buffer = VecDeque::with_capacity(limit);
 
     for line in reader.lines() {
@@ -112,8 +116,108 @@ fn parse_log_line(line: &str) -> Option<LogEntry> {
 mod tests {
     use super::*;
     use std::fs::OpenOptions;
-    use std::io::Write;
+    use std::io::{Cursor, SeekFrom, Write};
     use tempfile::tempdir;
+
+    /// 読み取ったバイト数を数えるリーダー
+    struct CountingReader {
+        inner: Cursor<Vec<u8>>,
+        bytes_read: usize,
+    }
+
+    impl CountingReader {
+        fn new(data: impl Into<Vec<u8>>) -> Self {
+            Self {
+                inner: Cursor::new(data.into()),
+                bytes_read: 0,
+            }
+        }
+    }
+
+    impl Read for CountingReader {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            let n = self.inner.read(buf)?;
+            self.bytes_read += n;
+            Ok(n)
+        }
+    }
+
+    impl Seek for CountingReader {
+        fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
+            self.inner.seek(pos)
+        }
+    }
+
+    fn log_line(message: &str) -> String {
+        format!(r#"{{"level":"INFO","fields":{{"message":"{message}"}}}}"#)
+    }
+
+    fn messages(entries: &[LogEntry]) -> Vec<&str> {
+        entries
+            .iter()
+            .map(|entry| entry.message.as_deref().unwrap())
+            .collect()
+    }
+
+    // Issue #1068: 大きなファイルでも、末尾の必要な分だけを読むこと
+    #[test]
+    fn tail_reads_only_the_end_of_a_large_file() {
+        let data: String = (0..100_000)
+            .map(|i| log_line(&format!("entry {i}")) + "\n")
+            .collect();
+        let total = data.len();
+        let mut reader = CountingReader::new(data);
+
+        let entries = tail_json_entries(&mut reader, 200).unwrap();
+
+        let expected: Vec<String> = (99_800..100_000).map(|i| format!("entry {i}")).collect();
+        assert_eq!(messages(&entries), expected);
+        assert!(
+            reader.bytes_read * 10 < total,
+            "{total} バイト中 {} バイトを読んでいる",
+            reader.bytes_read
+        );
+    }
+
+    // Issue #1068: 末尾に不正な行が続いても、有効な行が件数分そろうまでさかのぼること
+    #[test]
+    fn tail_looks_past_invalid_lines_to_fill_the_limit() {
+        let mut data = format!("{}\n{}\n", log_line("first"), log_line("second"));
+        data.push_str(&"not-json\n".repeat(50_000));
+        data.push_str(&log_line("last"));
+
+        let entries = tail_json_entries(CountingReader::new(data), 2).unwrap();
+
+        assert_eq!(messages(&entries), ["second", "last"]);
+    }
+
+    // Issue #1068: 読み取り単位より長い行や、単位の境目にかかる複数バイト文字が壊れないこと
+    #[test]
+    fn tail_keeps_lines_longer_than_a_read_block() {
+        let long = "長い本文".repeat(50_000);
+        let data = format!(
+            "{}\n{}\r\n{}\n",
+            log_line("前の行"),
+            log_line(&long),
+            log_line("次の行")
+        );
+
+        let entries = tail_json_entries(CountingReader::new(data), 10).unwrap();
+
+        assert_eq!(messages(&entries), ["前の行", long.as_str(), "次の行"]);
+    }
+
+    // Issue #1068: 壊れた文字コードの行は読み飛ばし、他の行は返すこと
+    #[test]
+    fn tail_skips_lines_with_invalid_utf8() {
+        let mut data = log_line("before").into_bytes();
+        data.extend_from_slice(b"\n\xff\xfe\n");
+        data.extend_from_slice(log_line("after").as_bytes());
+
+        let entries = tail_json_entries(CountingReader::new(data), 10).unwrap();
+
+        assert_eq!(messages(&entries), ["before", "after"]);
+    }
 
     #[test]
     fn tail_returns_latest_entries() {

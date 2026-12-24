@@ -7,10 +7,10 @@ use std::{
     env,
     fs::{self, OpenOptions},
     io::{self, Error, ErrorKind},
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::OnceLock,
 };
-use tracing_appender::{non_blocking, non_blocking::WorkerGuard};
+use tracing_appender::{non_blocking, non_blocking::WorkerGuard, rolling::Rotation};
 use tracing_subscriber::{fmt, layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
 
 /// ログファイルベース名（JSON Lines）
@@ -75,11 +75,26 @@ pub fn log_dir() -> io::Result<PathBuf> {
     Ok(PathBuf::from(home).join(DEFAULT_DATA_DIR).join(LOG_SUBDIR))
 }
 
+/// ログファイルを切り替える間隔と、ファイル名に付ける日付の形式。
+struct RollingSchedule {
+    rotation: Rotation,
+    date_format: &'static str,
+}
+
+/// 日次の切り替え（`llmlb.jsonl.YYYY-MM-DD`）
+const DAILY: RollingSchedule = RollingSchedule {
+    rotation: Rotation::DAILY,
+    date_format: "%Y-%m-%d",
+};
+
 /// 今日のログファイルのパスを返す。
 pub fn log_file_path() -> io::Result<PathBuf> {
-    let today = Local::now().format("%Y-%m-%d").to_string();
-    let filename = format!("{}.{}", LOG_FILE_BASE, today);
-    Ok(log_dir()?.join(filename))
+    Ok(current_log_file(&log_dir()?, &DAILY))
+}
+
+fn current_log_file(log_dir: &Path, schedule: &RollingSchedule) -> PathBuf {
+    let date = Local::now().format(schedule.date_format);
+    log_dir.join(format!("{LOG_FILE_BASE}.{date}"))
 }
 
 /// 保持日数を取得する。
@@ -128,20 +143,23 @@ fn cleanup_old_logs(log_dir: &PathBuf, retention_days: u32) -> io::Result<()> {
     Ok(())
 }
 
-fn configure_logger() -> io::Result<LoggerGuard> {
-    let log_directory = log_dir()?;
-    fs::create_dir_all(&log_directory)?;
-
-    // 古いログを削除
-    let retention_days = get_retention_days();
-    cleanup_old_logs(&log_directory, retention_days)?;
-
-    let log_path = log_file_path()?;
-    let file = OpenOptions::new()
+fn open_log_writer(
+    log_dir: &Path,
+    schedule: RollingSchedule,
+    retention_days: u32,
+) -> io::Result<impl io::Write + Send + 'static> {
+    fs::create_dir_all(log_dir)?;
+    cleanup_old_logs(&log_dir.to_path_buf(), retention_days)?;
+    OpenOptions::new()
         .create(true)
         .append(true)
-        .open(&log_path)?;
-    let (file_writer, file_guard) = non_blocking(file);
+        .open(current_log_file(log_dir, &schedule))
+}
+
+fn configure_logger() -> io::Result<LoggerGuard> {
+    let log_path = log_file_path()?;
+    let writer = open_log_writer(&log_dir()?, DAILY, get_retention_days())?;
+    let (file_writer, file_guard) = non_blocking(writer);
 
     // 環境変数からログレベルを取得（優先順位: LLMLB_LOG_LEVEL > LLM_LOG_LEVEL > RUST_LOG）
     let env_filter = EnvFilter::try_from_env(LLMLB_LOG_LEVEL_ENV)
@@ -186,7 +204,9 @@ fn configure_logger() -> io::Result<LoggerGuard> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::{Timelike, Utc};
     use serial_test::serial;
+    use std::io::Write;
 
     #[test]
     #[serial]
@@ -227,36 +247,134 @@ mod tests {
             LOG_FILE_BASE,
             filename
         );
-        // 日付形式をチェック (llmlb.jsonl.YYYY-MM-DD)
-        let today = Local::now().format("%Y-%m-%d").to_string();
+        // 書き込み側（tracing-appender）は UTC で日付を切り替えるため、閲覧側も UTC に合わせる
+        let today = Utc::now().format("%Y-%m-%d").to_string();
         assert!(
             filename.ends_with(&today),
-            "filename should end with today's date: got {}",
+            "filename should end with today's UTC date: got {}",
             filename
         );
         env::remove_var(LLMLB_LOG_DIR_ENV);
     }
 
+    fn log_file_names(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// 条件が成り立つまで待つ。待つ時間は条件だけで決まり、間隔は結果に影響しない。
+    fn poll_until(condition: impl Fn() -> bool) {
+        while !condition() {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    }
+
+    /// `previous` より後の作成日時を持つファイルを作る。
+    ///
+    /// 古いファイルは作成日時の順に消えるため、時刻の刻みが粗いファイルシステムでも
+    /// 同じ日時にならないよう、差が付くまで作り直す。
+    fn write_file_with_distinct_creation_time(path: &Path, previous: Option<&Path>) {
+        let created = |path: &Path| fs::metadata(path).unwrap().created().ok();
+        loop {
+            fs::write(path, "old\n").unwrap();
+            match previous.and_then(created) {
+                Some(previous) if created(path) <= Some(previous) => fs::remove_file(path).unwrap(),
+                _ => return,
+            }
+        }
+    }
+
+    // Issue #1068: 起動したまま切り替えの境界をまたいでも、書き込み先と閲覧側のファイルが一致し、
+    // 上限を超えた古いファイルが消えること。
+    //
+    // 日付の変わり目は待てないため、本番と同じ処理を 1 分間隔で動かして境界をまたぐ（最長 1 分）。
     #[test]
-    fn test_cleanup_old_logs() {
+    fn test_writer_and_reader_follow_the_rolling_boundary() {
+        const MINUTELY: RollingSchedule = RollingSchedule {
+            rotation: Rotation::MINUTELY,
+            date_format: "%Y-%m-%d-%H-%M",
+        };
+        let entry = |message: &str| format!("{{\"fields\":{{\"message\":\"{message}\"}}}}\n");
+        let read = |path: &Path| -> Vec<String> {
+            crate::common::log::tail_json_logs(path, 10)
+                .unwrap()
+                .into_iter()
+                .filter_map(|entry| entry.message)
+                .collect()
+        };
+
         let temp_dir = tempfile::tempdir().unwrap();
-        let log_path = temp_dir.path();
+        let dir = temp_dir.path();
+        let expired = dir.join(format!("{LOG_FILE_BASE}.2020-01-01-00-00"));
+        write_file_with_distinct_creation_time(&expired, None);
 
-        // 古いログファイルを作成
-        let old_file = log_path.join(format!("{}.2020-01-01", LOG_FILE_BASE));
-        fs::write(&old_file, "old log").unwrap();
+        // 境界の直前に始めると、書き込みと確認の間に分が変わるため避ける
+        poll_until(|| Utc::now().second() < 58);
+        // 保持 1 日 = 現在のファイルと、その前の 1 つ
+        let mut writer = open_log_writer(dir, MINUTELY, 1).unwrap();
+        writer.write_all(entry("before").as_bytes()).unwrap();
+        writer.flush().unwrap();
+        let before = current_log_file(dir, &MINUTELY);
+        assert_eq!(read(&before), ["before"]);
+        assert!(expired.exists(), "上限以内のファイルは残る");
 
-        // 新しいログファイルを作成
-        let today = Local::now().format("%Y-%m-%d").to_string();
-        let new_file = log_path.join(format!("{}.{}", LOG_FILE_BASE, today));
-        fs::write(&new_file, "new log").unwrap();
+        poll_until(|| current_log_file(dir, &MINUTELY) != before);
+        writer.write_all(entry("after").as_bytes()).unwrap();
+        writer.flush().unwrap();
 
-        // クリーンアップ実行
-        cleanup_old_logs(&log_path.to_path_buf(), 7).unwrap();
+        let after = current_log_file(dir, &MINUTELY);
+        assert_eq!(read(&after), ["after"]);
+        assert_eq!(read(&before), ["before"]);
+        assert!(!expired.exists(), "上限を超えた古いファイルは消える");
+    }
 
-        // 古いファイルは削除され、新しいファイルは残る
-        assert!(!old_file.exists(), "old log file should be deleted");
-        assert!(new_file.exists(), "new log file should remain");
+    // Issue #1068: 保持数の上限を超えたら、古いものから消えること
+    #[test]
+    fn test_oldest_log_files_are_removed_beyond_the_limit() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let dir = temp_dir.path();
+        let mut previous = None;
+        for day in 1..=5 {
+            let path = dir.join(format!("{LOG_FILE_BASE}.2020-01-0{day}"));
+            write_file_with_distinct_creation_time(&path, previous.as_deref());
+            previous = Some(path);
+        }
+        fs::write(dir.join("unrelated.txt"), "keep").unwrap();
+
+        // 保持 3 日 = 今日のファイルと、その前の 3 つ
+        let _writer = open_log_writer(dir, DAILY, 3).unwrap();
+
+        let today = current_log_file(dir, &DAILY);
+        assert_eq!(
+            log_file_names(dir),
+            [
+                format!("{LOG_FILE_BASE}.2020-01-03"),
+                format!("{LOG_FILE_BASE}.2020-01-04"),
+                format!("{LOG_FILE_BASE}.2020-01-05"),
+                today.file_name().unwrap().to_str().unwrap().to_string(),
+                "unrelated.txt".to_string(),
+            ]
+        );
+    }
+
+    // Issue #1068: 保持日数を 0 にしても、再起動で今日のログが消えないこと
+    #[test]
+    fn test_restart_keeps_todays_log_with_zero_retention() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let dir = temp_dir.path();
+        for line in ["first\n", "second\n"] {
+            let mut writer = open_log_writer(dir, DAILY, 0).unwrap();
+            writer.write_all(line.as_bytes()).unwrap();
+            writer.flush().unwrap();
+        }
+        assert_eq!(
+            fs::read_to_string(current_log_file(dir, &DAILY)).unwrap(),
+            "first\nsecond\n"
+        );
     }
 
     #[test]

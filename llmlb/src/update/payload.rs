@@ -7,6 +7,7 @@ use super::channel::Selection;
 use super::download::{
     asset_name_from_url, download_to_path, extract_archive, find_extracted_binary, ProgressCallback,
 };
+use super::manager::ApplyRequest;
 use super::platform::{choose_apply_plan, is_dir_writable, ApplyPlan, Platform};
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 use super::tray::notify_tray_ready;
@@ -17,9 +18,25 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 impl UpdateManager {
+    /// 見つかっている版の配布物を準備する
     pub(super) async fn ensure_payload_ready(&self) -> Result<PayloadKind> {
+        self.prepare_offered(None).await
+    }
+
+    /// 承認された版の配布物を準備する。見つかっている版が承認と違えば、取得もしない
+    pub(super) async fn ensure_approved_payload_ready(
+        &self,
+        request: &ApplyRequest,
+    ) -> Result<PayloadKind> {
+        self.prepare_offered(Some(request)).await
+    }
+
+    async fn prepare_offered(&self, request: Option<&ApplyRequest>) -> Result<PayloadKind> {
         let (selection, latest, release_url, portable, installer) = {
             let mut st = self.inner.state.write().await;
+            if let Some(request) = request {
+                self.check_request(request, &st)?;
+            }
             let UpdateState::Available {
                 latest,
                 release_url,

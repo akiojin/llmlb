@@ -97,13 +97,14 @@ impl ScheduleStore {
     /// 旧版へ戻している間に作られた正式版の予約があれば、RC版の予約を消した後に現れる。
     pub fn remove(&self) -> Result<bool> {
         for path in [&self.candidate, &self.stable] {
-            // 空のファイルは予約とみなさない（`load` と同じ）
-            let Ok(size) = fs::metadata(path).map(|metadata| metadata.len()) else {
+            if !path.exists() {
                 continue;
-            };
+            }
+            // 空白だけのファイルは予約とみなさない（`load` と同じ）。読めないものは消せるようにする
+            let is_blank = fs::read_to_string(path).is_ok_and(|content| content.trim().is_empty());
             fs::remove_file(path)
                 .with_context(|| format!("Failed to remove {}", path.display()))?;
-            if size > 0 {
+            if !is_blank {
                 return Ok(true);
             }
         }

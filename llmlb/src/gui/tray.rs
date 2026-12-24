@@ -269,16 +269,12 @@ struct Candidate {
 enum Answered {
     Apply,
     Offer { enabled: bool },
-    Ignore,
 }
 
 impl Candidate {
-    /// 尋ねている間に候補が変わっていたら、その答えでは何もしない
+    /// 尋ねている間に候補が変わっていたら、その答えでは適用しない
     fn answered(&self, version: &str, approved: bool) -> Answered {
-        if self.version != version {
-            return Answered::Ignore;
-        }
-        if approved {
+        if approved && self.version == version {
             Answered::Apply
         } else {
             Answered::Offer {
@@ -294,6 +290,8 @@ struct TrayController {
     tray_icon: Option<TrayIcon>,
     menu: TrayMenu,
     candidate: Option<Candidate>,
+    /// RC版の確認の答えを待っているか。その間はメニューを有効にしない
+    confirming: bool,
     #[cfg(target_os = "macos")]
     last_click: Option<Instant>,
 }
@@ -306,6 +304,7 @@ impl TrayController {
             tray_icon: None,
             menu: TrayMenu::new()?,
             candidate: None,
+            confirming: false,
             #[cfg(target_os = "macos")]
             last_click: None,
         })
@@ -401,6 +400,7 @@ impl TrayController {
             self.request_apply_update();
             return;
         };
+        self.confirming = true;
         self.menu.restart_to_update.set_enabled(false);
         let events = self.events.clone();
         // 答えを待つ間も、通知領域の表示を止めない
@@ -411,6 +411,7 @@ impl TrayController {
     }
 
     fn on_candidate_answered(&mut self, version: &str, approved: bool) {
+        self.confirming = false;
         let answered = self
             .candidate
             .as_ref()
@@ -418,7 +419,7 @@ impl TrayController {
         match answered {
             Some(Answered::Apply) => self.request_apply_update(),
             Some(Answered::Offer { enabled }) => self.menu.restart_to_update.set_enabled(enabled),
-            Some(Answered::Ignore) | None => {}
+            None => {}
         }
     }
 
@@ -467,7 +468,7 @@ impl TrayController {
             None => "Update ready".to_string(),
         };
         self.menu.update_status.set_text(text);
-        self.menu.restart_to_update.set_enabled(true);
+        self.menu.restart_to_update.set_enabled(!self.confirming);
         self.menu.open_releases.set_enabled(true);
     }
 

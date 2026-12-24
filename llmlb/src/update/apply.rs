@@ -177,11 +177,9 @@ impl UpdateManager {
     /// Marks `request` as started once the update is in progress and its schedule is used up.
     pub(super) async fn apply_flow(&self, request: &mut ApplyRequest) -> Result<()> {
         let mode = request.mode;
-        // 承認されていない版は、取得もしない
-        self.check_request(request, &*self.inner.state.read().await)?;
         let payload = match mode {
             ApplyRequestMode::Normal | ApplyRequestMode::InteractiveNormal => {
-                self.ensure_payload_ready().await?
+                self.ensure_approved_payload_ready(request).await?
             }
             ApplyRequestMode::Force => self.require_ready_payload().await?,
         };
@@ -195,7 +193,7 @@ impl UpdateManager {
                 InstallerKind::WindowsSetup => ApplyMethod::WindowsSetup,
             },
         };
-        let applying_started_at = Utc::now();
+        let mut applying_started_at = Utc::now();
         // Claim the prepared payload and mark the update as in progress in one step, so that
         // neither a duplicate apply, a channel switch nor a newer version can slip in between.
         let latest = {
@@ -288,6 +286,8 @@ impl UpdateManager {
                     ));
                 }
             }
+            // 適用の待ち時間に、処理中の要求を待った時間を含めない
+            applying_started_at = Utc::now();
             self.set_applying_state(
                 &latest,
                 apply_method.clone(),

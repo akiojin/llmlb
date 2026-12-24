@@ -971,6 +971,44 @@ async fn an_unnamed_approval_covers_the_version_offered_at_that_time() {
     assert_eq!(request.version.as_deref(), Some("4.5.1"));
 }
 
+/// 受け付ける間に別の版が見つかったら、その版の承認とはみなさない
+#[tokio::test]
+async fn an_unnamed_approval_does_not_move_to_a_version_found_meanwhile() {
+    for force in [false, true] {
+        let (manager, _dir) = test_manager_with_gate(InferenceGate::default());
+        let kind = PayloadKind::Portable {
+            binary_path: "new".into(),
+        };
+        let mut found = available_state_with_payload(PayloadState::Ready { kind });
+        let mut state = manager.inner.state.write().await;
+        *state = found.clone();
+
+        // ロックは待った順に渡るため、最初の読取りの直後に新しい版が見つかる
+        let requesting = manager.clone();
+        let request = tokio::spawn(async move {
+            if force {
+                requesting.request_apply_force(None).await.map(|_| ())
+            } else {
+                requesting.request_apply_normal(None).await.map(|_| ())
+            }
+        });
+        tokio::task::yield_now().await;
+        let UpdateState::Available { latest, .. } = &mut found else {
+            unreachable!()
+        };
+        *latest = "4.5.2".into();
+        let checking = manager.clone();
+        let check = tokio::spawn(async move { *checking.inner.state.write().await = found });
+        tokio::task::yield_now().await;
+        drop(state);
+
+        let error = request.await.unwrap().unwrap_err();
+        assert!(error.to_string().contains("v4.5.2"), "{error}");
+        check.await.unwrap();
+        assert_eq!(manager.take_apply_request(), None);
+    }
+}
+
 /// 承認していない版は、試してもいないため失敗と示さない
 #[tokio::test]
 async fn an_outdated_approval_is_not_a_failure_of_the_new_version() {

@@ -372,6 +372,17 @@ async fn a_cancelled_schedule_is_not_applied() {
     manager.record_request_failure(&request, &error).await;
     let state = manager.state().await;
     assert!(matches!(state, UpdateState::UpToDate { .. }), "{state:?}");
+
+    // その後の確認が失敗していても、確認の失敗を別の理由で置き換えない
+    manager
+        .record_check_failure(manager.selection(), "check failed".into())
+        .await;
+    manager.record_request_failure(&request, &error).await;
+    let state = manager.state().await;
+    assert!(
+        matches!(&state, UpdateState::Failed { message, .. } if message == "check failed"),
+        "{state:?}"
+    );
     assert!(manager.get_history().is_empty());
     assert_eq!(manager.get_schedule().unwrap(), Some(later));
 }

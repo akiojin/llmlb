@@ -65,7 +65,11 @@ describe('UpdateChannelSettings', () => {
     expect(screen.getByText('state: up_to_date')).toBeInTheDocument()
   })
 
-  it('keeps progress on the new candidate that arrived before the answer to the save', async () => {
+  it.each([
+    ['keeps progress on the new candidate that arrived before the answer to the save', '2026-12-24T00:00:00Z', 'error'],
+    ['keeps the result of a check made after the answer to the save', '2026-12-24T00:00:01Z', 'error'],
+    ['drops an old download failure when the new channel offers the same version', '2026-12-23T00:00:00Z', 'not_ready'],
+  ])('%s', async (_name, fetchedCheck, shown) => {
     vi.spyOn(systemApi, 'getUpdateChannel').mockResolvedValue({ channel: 'stable' })
     const candidate = {
       state: 'available', current: '6.8.0', latest: '6.9.0-rc.1', release_url: '', checked_at: '2026-12-24T00:00:00Z',
@@ -75,7 +79,7 @@ describe('UpdateChannelSettings', () => {
     })
     const getSystem = vi.spyOn(systemApi, 'getSystem').mockResolvedValueOnce({
       version: '6.8.0', pid: 1, in_flight: 0,
-      update: { ...candidate, payload: { payload: 'error', message: 'newer' } },
+      update: { ...candidate, checked_at: fetchedCheck, payload: { payload: 'error', message: 'fetched' } },
     }).mockRejectedValue(new Error('offline'))
     function State() {
       const { data } = useQuery({ queryKey: queryKeys.systemInfo(), queryFn: systemApi.getSystem })
@@ -88,7 +92,7 @@ describe('UpdateChannelSettings', () => {
     await user.click(await screen.findByRole('radio', { name: candidates }))
     await user.click(screen.getByRole('button', { name: 'Save update channel' }))
     await waitFor(() => expect(getSystem).toHaveBeenCalledTimes(2))
-    expect(screen.getByText('payload: error')).toBeInTheDocument()
+    expect(screen.getByText(`payload: ${shown}`)).toBeInTheDocument()
   })
 
   it('keeps the choice and shows why the server refused it', async () => {

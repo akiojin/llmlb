@@ -1,7 +1,7 @@
 //! トークン使用量の抽出・推定とストリーミング集計
 
 use serde_json::Value;
-use tiktoken_rs::cl100k_base;
+use tiktoken_rs::cl100k_base_singleton;
 
 /// トークン使用量
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -212,8 +212,8 @@ pub fn extract_usage_from_response(response_body: &Value) -> Option<TokenUsage> 
 pub fn estimate_tokens(text: &str, _model: &str) -> Option<u32> {
     // cl100k_base エンコーディングを使用（GPT-4, GPT-3.5-turbo互換）
     // llama系モデルも概ね近い値になるため、フォールバックとして使用
-    let bpe = cl100k_base().ok()?;
-    let tokens = bpe.encode_with_special_tokens(text);
+    // 辞書の組み立ては1回約20 msかかるため、初回に作ったものをプロセス終了まで使い回す
+    let tokens = cl100k_base_singleton().encode_with_special_tokens(text);
     Some(tokens.len() as u32)
 }
 

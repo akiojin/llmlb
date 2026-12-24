@@ -347,6 +347,42 @@ async fn a_failed_check_is_never_reported_as_up_to_date() {
     assert!(w.manager.check_only(true).await.is_err());
 }
 
+/// 前に見つけた候補は残すが、確認できたとは答えない
+#[tokio::test]
+async fn a_failed_check_keeps_the_candidate_and_is_reported() {
+    let w = World::new().await;
+    w.serve_both().await;
+    w.switch(ReleaseCandidates).await.unwrap();
+    w.manager.check_only(true).await.unwrap();
+    w.serve(ResponseTemplate::new(500), ResponseTemplate::new(500))
+        .await;
+    assert!(w.manager.check_only(true).await.is_err());
+    assert_eq!(w.latest().await.as_deref(), Some("99.0.0-rc.1"));
+
+    // 状態に候補がなく、保存済みの結果から戻した場合も同じ
+    *w.manager.inner.state.write().await = UpdateState::UpToDate { checked_at: None };
+    assert!(w.manager.check_only(true).await.is_err());
+    assert_eq!(w.latest().await.as_deref(), Some("99.0.0-rc.1"));
+}
+
+/// 更新に失敗したときの調査先として案内しているため、配布物と一緒に消さない
+#[tokio::test]
+async fn returning_to_stable_keeps_the_helper_log() {
+    let w = World::new().await;
+    w.switch(ReleaseCandidates).await.unwrap();
+    let dir = w.download_dir("99.0.0-rc.1");
+    fs::create_dir_all(dir.join("extracted")).unwrap();
+    fs::write(dir.join("extracted").join("llmlb"), "binary").unwrap();
+    fs::write(dir.join("package.tar.gz"), "package").unwrap();
+    fs::write(dir.join("helper.log"), "failed").unwrap();
+    w.switch(Stable).await.unwrap();
+    let left: Vec<_> = fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(left, ["helper.log"]);
+}
+
 #[tokio::test]
 async fn a_failed_check_after_a_switch_is_shown() {
     let w = World::new().await;

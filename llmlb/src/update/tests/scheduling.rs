@@ -490,6 +490,26 @@ async fn a_failure_after_the_candidate_is_gone_is_recorded_for_the_approved_vers
     }
 }
 
+/// 始めた後の失敗は、記録する前に別の版が見つかっても、試した版の失敗として残す
+#[tokio::test(start_paused = true)]
+async fn a_started_schedule_that_failed_is_recorded_even_if_another_version_was_found() {
+    let (manager, mut request, _tmp) = triggered_schedule().await;
+    manager.cancel_schedule().await.unwrap();
+    request.started = true;
+    let mut found = available_state_with_payload(PayloadState::NotReady);
+    if let UpdateState::Available { latest, .. } = &mut found {
+        *latest = "4.5.2".into();
+    }
+    *manager.inner.state.write().await = found;
+    let error = anyhow::anyhow!("Drain timed out");
+    manager.record_request_failure(&request, &error).await;
+    let state = manager.state().await;
+    assert_eq!(state.offered_version(), Some("4.5.2"), "{state:?}");
+    let entries = manager.get_history();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].version, "4.5.1");
+}
+
 /// 切戻した旧版は `update-schedule.json` だけを読み、対象の版を確かめずに即時の予約を適用する
 #[tokio::test]
 async fn a_scheduled_candidate_is_not_left_where_an_older_program_reads_it() {

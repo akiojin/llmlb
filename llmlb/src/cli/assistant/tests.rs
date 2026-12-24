@@ -758,3 +758,114 @@ async fn execute_curl_sends_escaped_json_body() {
         assert!(result.is_ok(), "{body}: {result:?}");
     }
 }
+
+// --- PR #1076 のレビュー: 引数の役割（オプション、その値、URL）の判別 ---
+
+#[test]
+fn sanitize_accepts_separate_option_value_starting_with_hyphen() {
+    for options in ["-A -foo", "--user-agent -foo", "-sA -o", "-d -n"] {
+        let command = format!("curl {options} http://localhost:32768/v1/models");
+        assert_eq!(sanitize_command(&command), Ok(()), "{command}");
+    }
+    for options in ["-A x -so /tmp/f", "-s -o /tmp/f", "--expand-output /tmp/f"] {
+        let command = format!("curl {options} http://localhost:32768/v1/models");
+        assert!(sanitize_command(&command).is_err(), "{command}");
+    }
+}
+
+#[test]
+fn extract_url_accepts_url_after_options_without_value() {
+    let expected = "http://localhost:32768/v1/models";
+    for options in ["-s", "-sSL", "-k", "--insecure", "-sX GET", "-XGET -i"] {
+        let command = format!("curl {options} {expected}");
+        assert_eq!(
+            extract_url(&command).as_deref(),
+            Some(expected),
+            "{command}"
+        );
+    }
+    let command = format!("curl -s --url {expected}");
+    assert_eq!(extract_url(&command).as_deref(), Some(expected));
+}
+
+// 許可先と外部の URL を並べると、許可先向けの API キーが外部にも送られてしまう
+#[tokio::test]
+async fn execute_curl_does_not_contact_any_host_when_command_has_multiple_urls() {
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let server = MockServer::start().await;
+    Mock::given(wiremock::matchers::any())
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&server)
+        .await;
+    let allowed = format!("{}/v1/models", server.uri());
+    let external = "http://external.invalid/";
+
+    for urls in [
+        format!("-s {external} {allowed}"),
+        format!("{allowed} {external}"),
+        format!("{allowed} --url {external}"),
+        format!("{allowed} --url={external}"),
+        format!("{allowed} --expand-url {external}"),
+        format!("--insecure {external} {allowed}"),
+        format!("--unknown-option {external} {allowed}"),
+        format!("{allowed} external.invalid"),
+        format!("{allowed} -- -external.invalid"),
+        format!("{allowed} -: {external}"),
+    ] {
+        let args = CurlArgs {
+            command: format!("curl {urls}"),
+            no_auto_auth: false,
+            timeout: Some(20),
+            json: true,
+        };
+        let config = test_config(|c| c.api_key = Some("sk_api".to_string()));
+        let error = execute_curl(&args, &config).await.expect_err(&urls);
+        assert!(
+            error.to_string().contains("Could not extract URL"),
+            "{urls}: {error}"
+        );
+    }
+    assert!(server.received_requests().await.unwrap().is_empty());
+}
+
+#[test]
+fn tokenize_joins_continued_lines_only_outside_quotes() {
+    let cases = [
+        ("curl \\\n\\\n  -s", vec!["curl", "-s"]),
+        ("curl -s \\\n\\\r\n \\\n  -L", vec!["curl", "-s", "-L"]),
+        ("curl -d 'a \\\n b'", vec!["curl", "-d", "a \\\n b"]),
+        (
+            "curl -d \"it's\" \\\n -H 'a: b'",
+            vec!["curl", "-d", "it's", "-H", "a: b"],
+        ),
+        (
+            "curl -A it\\'s \\\n -H 'a: b'",
+            vec!["curl", "-A", "it's", "-H", "a: b"],
+        ),
+    ];
+    for (command, expected) in cases {
+        assert_eq!(tokenize(command).unwrap(), expected, "{command:?}");
+    }
+}
+
+#[test]
+fn inject_auth_checks_only_headers_that_are_sent() {
+    let cfg = test_config(|c| c.api_key = Some("sk_api".to_string()));
+    let url = "http://localhost:32768/v1/models";
+    for command in [
+        format!("curl {url} # X-API-Key: x"),
+        format!("curl {url} -d 'Authorization: x'"),
+    ] {
+        let out = inject_auth_headers(&command, url, &cfg);
+        assert!(out.contains("-H \"X-API-Key: sk_api\""), "{command}: {out}");
+    }
+    for header in [
+        "-H 'x-api-key: x'",
+        "-sH'X-API-Key: x'",
+        "--header 'Authorization: x'",
+    ] {
+        let command = format!("curl {header} {url}");
+        assert_eq!(inject_auth_headers(&command, url, &cfg), command);
+    }
+}

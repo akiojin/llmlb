@@ -657,13 +657,13 @@ async fn nothing_started_before_the_switch_touches_the_new_candidate() {
         ApplyRequestMode::InteractiveNormal,
         ApplyRequestMode::Force,
     ] {
-        let request = ApplyRequest {
+        let mut request = ApplyRequest {
             mode,
             selection: before,
             version: Some("4.5.1".into()),
             schedule: None,
         };
-        let error = w.manager.apply_flow(&request).await.unwrap_err();
+        let error = w.manager.apply_flow(&mut request).await.unwrap_err();
         w.manager.record_request_failure(&request, &error).await;
     }
     assert!(!w.manager.inner.gate.is_rejecting());

@@ -229,7 +229,7 @@ async fn drain_timeout_cancels_and_transitions_to_failed() {
     // Start apply_flow in a task — it will try to drain.
     let mgr = manager.clone();
     let apply_task = tokio::spawn(async move {
-        mgr.apply_flow(&mgr.approval(ApplyRequestMode::Normal, None))
+        mgr.apply_flow(&mut mgr.approval(ApplyRequestMode::Normal, None))
             .await
     });
 
@@ -300,7 +300,7 @@ async fn drain_completes_before_timeout() {
 
     let mgr = manager.clone();
     let apply_task = tokio::spawn(async move {
-        mgr.apply_flow(&mgr.approval(ApplyRequestMode::Normal, None))
+        mgr.apply_flow(&mut mgr.approval(ApplyRequestMode::Normal, None))
             .await
     });
 
@@ -1014,8 +1014,8 @@ async fn an_unnamed_approval_does_not_move_to_a_version_found_meanwhile() {
 async fn an_outdated_approval_is_not_a_failure_of_the_new_version() {
     let (manager, _dir) = test_manager_with_gate(InferenceGate::default());
     *manager.inner.state.write().await = available_state_with_payload(PayloadState::NotReady);
-    let request = manager.approval(ApplyRequestMode::Normal, Some("4.5.0".into()));
-    let error = manager.apply_flow(&request).await.unwrap_err();
+    let mut request = manager.approval(ApplyRequestMode::Normal, Some("4.5.0".into()));
+    let error = manager.apply_flow(&mut request).await.unwrap_err();
     manager.record_request_failure(&request, &error).await;
 
     let state = manager.state().await;

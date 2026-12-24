@@ -7,8 +7,10 @@ import { toast } from '@/hooks/use-toast'
 const QUERY_KEY = queryKeys.updateChannel()
 const SYSTEM_INFO_QUERY_KEY = queryKeys.systemInfo()
 
-function isSameCandidate(a: UpdateState, b: UpdateState) {
-  return a.state === 'available' && b.state === 'available' && a.latest === b.latest
+// Whether `current` shows the same candidate as `saved`, found by the same check or a later one.
+function isUpToDateWith(current: UpdateState, saved: UpdateState) {
+  return current.state === 'available' && saved.state === 'available' && current.latest === saved.latest
+    && Date.parse(current.checked_at) >= Date.parse(saved.checked_at)
 }
 
 export function useUpdateChannelSettingsViewModel() {
@@ -23,10 +25,10 @@ export function useUpdateChannelSettingsViewModel() {
       // A refresh that started before the save would bring the old channel or candidate back.
       await Promise.all([QUERY_KEY, SYSTEM_INFO_QUERY_KEY].map(queryKey => queryClient.cancelQueries({ queryKey })))
       queryClient.setQueryData(QUERY_KEY, { channel })
-      // Drops the discarded candidate even if the refresh below fails. If the candidate is the same,
-      // what was fetched may be newer than this answer.
+      // Drops the discarded candidate even if the refresh below fails. Progress on the new candidate may
+      // have been fetched before this answer, so that is kept.
       queryClient.setQueryData<SystemInfo>(SYSTEM_INFO_QUERY_KEY, (current) =>
-        current && !isSameCandidate(current.update, update) ? { ...current, update } : current)
+        current && !isUpToDateWith(current.update, update) ? { ...current, update } : current)
       setDraft(null)
       toast({ title: 'Update channel saved' })
       await queryClient.invalidateQueries({ queryKey: SYSTEM_INFO_QUERY_KEY })

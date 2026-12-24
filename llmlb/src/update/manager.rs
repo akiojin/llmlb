@@ -544,14 +544,11 @@ impl UpdateManager {
     /// Returns `true` when the request is expected to be queued (e.g. payload not ready,
     /// in-flight requests exist, or apply cannot start immediately).
     pub async fn request_apply_normal(&self, version: Option<String>) -> Result<bool> {
-        let approval = self.approval(ApplyRequestMode::Normal, version);
-        self.validate_approved_environment(&approval).await?;
+        let approval = self.accept(ApplyRequestMode::Normal, version).await?;
         let queued = self.will_normal_apply_be_queued().await;
         let state = self.inner.state.read().await;
         self.check_request(&approval, &state)?;
-        let version = approval.version;
-        let version = version.or_else(|| state.offered_version().map(str::to_string));
-        self.request_apply(ApplyRequestMode::Normal, version);
+        self.enqueue(approval);
         Ok(queued)
     }
 
@@ -560,25 +557,35 @@ impl UpdateManager {
     /// Force apply requires an update payload that is already prepared (`available` + `payload=ready`).
     /// Returns the number of currently in-flight inference requests that may be dropped.
     pub async fn request_apply_force(&self, version: Option<String>) -> Result<usize> {
-        let approval = self.approval(ApplyRequestMode::Force, version);
-        self.validate_approved_environment(&approval).await?;
+        let approval = self.accept(ApplyRequestMode::Force, version).await?;
         let state = self.inner.state.read().await;
         self.check_request(&approval, &state)?;
-        let version = approval.version;
         let dropped_in_flight = self.validate_force_apply_request(&state)?;
-        let version = version.or_else(|| state.offered_version().map(str::to_string));
-        self.request_apply(ApplyRequestMode::Force, version);
+        self.enqueue(approval);
         Ok(dropped_in_flight)
     }
 
-    /// 承認された版だけを対象に、この環境で適用できるかを確かめ、できなければ失敗を記録する
-    async fn validate_approved_environment(&self, approval: &ApplyRequest) -> Result<()> {
-        self.check_request(approval, &*self.inner.state.read().await)?;
-        let checked = self.validate_apply_environment().await;
-        if let Err(error) = &checked {
-            self.record_request_failure(approval, error).await;
+    /// 承認を受け付け、この環境で適用できるかを確かめる。できなければ失敗を記録する
+    ///
+    /// 版が示されていなければ、受け付けた時点で見つかっている正式版の承認とする。
+    async fn accept(
+        &self,
+        mode: ApplyRequestMode,
+        version: Option<String>,
+    ) -> Result<ApplyRequest> {
+        let approval = {
+            let state = self.inner.state.read().await;
+            check_approval(version.as_deref(), &state)?;
+            self.approval(
+                mode,
+                version.or_else(|| state.offered_version().map(str::to_string)),
+            )
+        };
+        if let Err(error) = self.validate_apply_environment().await {
+            self.record_request_failure(&approval, &error).await;
+            return Err(error);
         }
-        checked
+        Ok(approval)
     }
 
     /// Start background update check loop, apply loop, and schedule loop (idempotent).
@@ -606,7 +613,7 @@ impl UpdateManager {
                 tokio::select! {
                     _ = interval.tick() => mgr.background_check().await,
                     _ = mgr.inner.apply_notify.notified() => {
-                        let Some(request) = mgr.take_apply_request() else {
+                        let Some(mut request) = mgr.take_apply_request() else {
                             continue;
                         };
 
@@ -646,7 +653,7 @@ impl UpdateManager {
                             }
                         }
 
-                        if let Err(err) = mgr.apply_flow(&request).await {
+                        if let Err(err) = mgr.apply_flow(&mut request).await {
                             tracing::warn!("update apply failed: {err}");
                             mgr.record_request_failure(&request, &err).await;
                         }

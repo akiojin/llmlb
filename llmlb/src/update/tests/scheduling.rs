@@ -330,13 +330,13 @@ async fn triggered_schedule() -> (UpdateManager, ApplyRequest, tempfile::TempDir
 
 #[tokio::test(start_paused = true)]
 async fn a_schedule_is_used_up_when_the_update_starts() {
-    let (manager, request, _tmp) = triggered_schedule().await;
+    let (manager, mut request, _tmp) = triggered_schedule().await;
     let _guard = manager.inner.gate.begin_for_test();
     let events = crate::events::create_shared_event_bus();
     let mut changes = events.subscribe();
     manager.set_event_bus(events);
     let applying = manager.clone();
-    let apply = tokio::spawn(async move { applying.apply_flow(&request).await });
+    let apply = tokio::spawn(async move { applying.apply_flow(&mut request).await });
     tokio::time::timeout(Duration::from_secs(30), async {
         while !manager.state().await.is_in_progress() {
             changes.recv().await.unwrap();
@@ -351,7 +351,7 @@ async fn a_schedule_is_used_up_when_the_update_starts() {
 /// 要求を取り出す前でも後でも、取り消した予約は適用しない。その後に作った予約にも触れない
 #[tokio::test(start_paused = true)]
 async fn a_cancelled_schedule_is_not_applied() {
-    let (manager, request, _tmp) = triggered_schedule().await;
+    let (manager, mut request, _tmp) = triggered_schedule().await;
     let_schedule_loop_tick_three_times().await;
     manager.cancel_schedule().await.unwrap();
     assert_eq!(manager.take_apply_request(), None);
@@ -360,7 +360,7 @@ async fn a_cancelled_schedule_is_not_applied() {
     later.mode = schedule::ScheduleMode::Scheduled;
     later.scheduled_at = Some(Utc::now() + chrono::Duration::days(1));
     manager.create_schedule(later.clone()).unwrap();
-    let error = manager.apply_flow(&request).await.unwrap_err();
+    let error = manager.apply_flow(&mut request).await.unwrap_err();
     manager.record_request_failure(&request, &error).await;
 
     let state = manager.state().await;

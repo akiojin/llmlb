@@ -27,11 +27,7 @@ impl UpdateManager {
         if self.selection() != request.selection {
             return;
         }
-        let not_started = matches!(
-            &*state,
-            UpdateState::Available { .. } | UpdateState::UpToDate { .. }
-        );
-        if not_started && self.check_request(request, &state).is_err() {
+        if self.check_request(request, &state).is_err() {
             drop(state);
             // 予約は、取り消されたか、対象の版を示したまま残っている
             if request.schedule.is_none() {
@@ -165,7 +161,9 @@ impl UpdateManager {
     }
 
     /// Apply the update that `request` approved.
-    pub(super) async fn apply_flow(&self, request: &ApplyRequest) -> Result<()> {
+    ///
+    /// Once the update starts, its schedule is used up and no longer part of `request`.
+    pub(super) async fn apply_flow(&self, request: &mut ApplyRequest) -> Result<()> {
         let mode = request.mode;
         // 承認されていない版は、取得もしない
         self.check_request(request, &*self.inner.state.read().await)?;
@@ -208,6 +206,7 @@ impl UpdateManager {
                 timeout_at: None,
             };
             self.finish_schedule(|stored| stored.target_version == latest);
+            request.schedule = None;
             latest
         };
 

@@ -405,6 +405,59 @@ mod tests {
         assert_eq!(tokens.unwrap(), 0, "空文字は0トークン");
     }
 
+    // Issue #1067: 辞書を使い回しても推定結果が変わらないこと
+    #[test]
+    fn test_estimate_tokens_matches_freshly_built_dictionary() {
+        let fresh = tiktoken_rs::cl100k_base().unwrap();
+        let long_text = "吾輩は猫である。名前はまだ無い。The quick brown fox. ".repeat(100);
+        let samples = [
+            "",
+            "Hello, world!",
+            "こんにちは、世界！",
+            "絵文字 👨‍👩‍👧‍👦 と改行\n\tタブ",
+            "fn main() { println!(\"{}\", 1 + 2); }",
+            "{\"role\":\"user\",\"content\":\"日本語\"}",
+            "<|endoftext|> <|fim_prefix|>",
+            long_text.as_str(),
+        ];
+
+        for text in samples {
+            let expected = fresh.encode_with_special_tokens(text).len() as u32;
+            assert_eq!(estimate_tokens(text, "gpt-4"), Some(expected), "{text:?}");
+        }
+    }
+
+    // Issue #1067: 2回目以降の呼び出しで辞書を組み立て直さないこと
+    //
+    // 絶対時間ではなく、同じ環境で測った辞書1回分の構築時間と比べる。
+    // どちらも最小値を使い、他の処理の割り込みによる揺れを除く。
+    #[test]
+    fn test_estimate_tokens_does_not_rebuild_dictionary() {
+        fn fastest(runs: usize, mut f: impl FnMut()) -> std::time::Duration {
+            (0..runs)
+                .map(|_| {
+                    let started = std::time::Instant::now();
+                    f();
+                    started.elapsed()
+                })
+                .min()
+                .unwrap()
+        }
+
+        estimate_tokens("warm up", "gpt-4");
+        let build = fastest(3, || {
+            std::hint::black_box(tiktoken_rs::cl100k_base().unwrap());
+        });
+        let estimate = fastest(10, || {
+            std::hint::black_box(estimate_tokens("こんにちは", "gpt-4"));
+        });
+
+        assert!(
+            estimate * 10 < build,
+            "推定 {estimate:?} が辞書の構築 {build:?} に近く、毎回組み立て直している"
+        );
+    }
+
     // T-5: usageフィールド欠如時のフォールバックテスト
     #[test]
     fn test_extract_or_estimate_with_usage_field() {

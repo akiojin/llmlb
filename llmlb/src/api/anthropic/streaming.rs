@@ -27,7 +27,7 @@ pub(super) struct StreamingToolCall {
 
 pub(super) struct AnthropicStreamTracker {
     pub(super) upstream: Pin<Box<dyn Stream<Item = Result<Bytes, reqwest::Error>> + Send>>,
-    pub(super) upstream_line_buffer: String,
+    pub(super) upstream_line_buffer: Vec<u8>,
     pub(super) output_queue: VecDeque<Bytes>,
     pub(super) accumulator: StreamingTokenAccumulator,
     pub(super) endpoint_id: Uuid,
@@ -77,7 +77,7 @@ pub(super) fn transform_openai_streaming_response_to_anthropic(
 
     let state = AnthropicStreamTracker {
         upstream: Box::pin(response.bytes_stream()),
-        upstream_line_buffer: String::new(),
+        upstream_line_buffer: Vec::new(),
         output_queue: VecDeque::new(),
         accumulator,
         endpoint_id,
@@ -110,8 +110,7 @@ pub(super) fn transform_openai_streaming_response_to_anthropic(
 
             match state.upstream.next().await {
                 Some(Ok(chunk)) => {
-                    let chunk_text = String::from_utf8_lossy(chunk.as_ref());
-                    state.process_upstream_chunk(&chunk_text);
+                    state.process_upstream_chunk(&chunk);
                 }
                 Some(Err(err)) => {
                     state.record_stats_once(false, TokenUsage::new(None, Some(0), Some(0)));
@@ -120,6 +119,8 @@ pub(super) fn transform_openai_streaming_response_to_anthropic(
                 }
                 None => {
                     if !state.sent_message_stop {
+                        // 上流が最後の改行を送らずに閉じた場合に備え、改行を補って残りの行を処理する
+                        state.process_upstream_chunk(b"\n");
                         state.finish_stream();
                         continue;
                     }
@@ -173,9 +174,9 @@ impl AnthropicStreamTracker {
         }
     }
 
-    pub(super) fn process_upstream_chunk(&mut self, chunk_text: &str) {
+    pub(super) fn process_upstream_chunk(&mut self, chunk: &[u8]) {
         // 行バッファの上限と破棄の挙動は proxy 経路と共有する（Issue #981）
-        for line in drain_sse_lines(&mut self.upstream_line_buffer, chunk_text) {
+        for line in drain_sse_lines(&mut self.upstream_line_buffer, chunk) {
             self.process_upstream_line(&line);
         }
     }

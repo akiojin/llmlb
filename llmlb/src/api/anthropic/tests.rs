@@ -527,7 +527,7 @@ async fn streaming_tool_use_accumulates_fragmented_arguments() {
 
     let mut tracker = AnthropicStreamTracker {
         upstream: Box::pin(futures::stream::empty::<Result<Bytes, reqwest::Error>>()),
-        upstream_line_buffer: String::new(),
+        upstream_line_buffer: Vec::new(),
         output_queue: VecDeque::new(),
         accumulator: StreamingTokenAccumulator::new("test-model"),
         endpoint_id: Uuid::new_v4(),
@@ -603,7 +603,7 @@ async fn streaming_text_then_interleaved_parallel_tools() {
 
     let mut tracker = AnthropicStreamTracker {
         upstream: Box::pin(futures::stream::empty::<Result<Bytes, reqwest::Error>>()),
-        upstream_line_buffer: String::new(),
+        upstream_line_buffer: Vec::new(),
         output_queue: VecDeque::new(),
         accumulator: StreamingTokenAccumulator::new("test-model"),
         endpoint_id: Uuid::new_v4(),
@@ -1053,7 +1053,7 @@ async fn canonical_model_routes_to_lmstudio_endpoint_without_alias_rewrite() {
 fn build_test_tracker(state: &AppState, endpoint_id: Uuid) -> AnthropicStreamTracker {
     AnthropicStreamTracker {
         upstream: Box::pin(futures::stream::empty::<Result<Bytes, reqwest::Error>>()),
-        upstream_line_buffer: String::new(),
+        upstream_line_buffer: Vec::new(),
         output_queue: VecDeque::new(),
         accumulator: StreamingTokenAccumulator::new("test-model"),
         endpoint_id,
@@ -1088,7 +1088,7 @@ async fn streaming_tracker_line_buffer_stays_bounded() {
 
     // 改行なしで上限（1MiB）を超えるチャンクを流してもバッファは有界に保たれる
     let oversized = "x".repeat(2 * 1024 * 1024);
-    tracker.process_upstream_chunk(&oversized);
+    tracker.process_upstream_chunk(oversized.as_bytes());
     assert!(
         tracker.upstream_line_buffer.len() <= 1024 * 1024,
         "line buffer must stay bounded, len = {}",
@@ -1096,7 +1096,7 @@ async fn streaming_tracker_line_buffer_stays_bounded() {
     );
 
     // 上限超過の後でも通常の行は処理できる
-    tracker.process_upstream_chunk("data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n");
+    tracker.process_upstream_chunk(b"data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n");
     assert!(tracker.upstream_line_buffer.is_empty());
 }
 
@@ -1144,4 +1144,96 @@ async fn streaming_tracker_drop_records_failure_not_success() {
         "aborted stream must not be recorded as success"
     );
     assert_eq!(ep.failed_requests, 1);
+}
+
+// --- Issue #1069: 複数バイト文字とストリーム終端 ---
+
+/// 上流のチャンク列を `/v1/messages` の応答に変換し、本文のデルタを連結して返す
+async fn transformed_text(state: &AppState, endpoint_id: Uuid, chunks: Vec<Vec<u8>>) -> String {
+    let upstream = futures::stream::iter(chunks.into_iter().map(Ok::<_, std::io::Error>));
+    let lease = state
+        .balancer
+        .load_manager
+        .begin_request(endpoint_id)
+        .await
+        .expect("begin request");
+    let response = super::streaming::transform_openai_streaming_response_to_anthropic(
+        reqwest::Response::from(axum::http::Response::new(reqwest::Body::wrap_stream(
+            upstream,
+        ))),
+        endpoint_id,
+        "test-model".to_string(),
+        EndpointType::OpenaiCompatible,
+        Instant::now(),
+        Some(1),
+        state.balancer.endpoint_registry.clone(),
+        state.balancer.load_manager.clone(),
+        state.event_bus.clone(),
+        lease,
+    );
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    String::from_utf8(body.to_vec())
+        .unwrap()
+        .lines()
+        .filter_map(|line| line.strip_prefix("data: "))
+        .filter_map(|data| {
+            let json: Value = serde_json::from_str(data).unwrap();
+            json["delta"]["text"].as_str().map(str::to_string)
+        })
+        .collect()
+}
+
+async fn state_with_streaming_endpoint() -> (AppState, tempfile::TempDir, Uuid) {
+    let (state, dir) = create_state_with_tempdir().await;
+    let mut endpoint = Endpoint::new(
+        "sse-split-ep".to_string(),
+        "http://localhost:1".to_string(),
+        EndpointType::OpenaiCompatible,
+    );
+    endpoint.status = EndpointStatus::Online;
+    let endpoint_id = endpoint.id;
+    state
+        .balancer
+        .endpoint_registry
+        .add(endpoint)
+        .await
+        .expect("add endpoint");
+    (state, dir, endpoint_id)
+}
+
+#[tokio::test]
+#[serial]
+async fn streaming_messages_keep_multibyte_text_at_every_split_position() {
+    let _guard = TEST_LOCK.lock().await;
+    let (state, _dir, endpoint_id) = state_with_streaming_endpoint().await;
+    let text = "日本語の応答です👍é";
+    let event = format!("data: {{\"choices\":[{{\"delta\":{{\"content\":\"{text}\"}}}}]}}\n\n")
+        .into_bytes();
+
+    let mut broken = Vec::new();
+    for i in 1..event.len() {
+        let chunks = vec![
+            event[..i].to_vec(),
+            event[i..].to_vec(),
+            b"data: [DONE]\n\n".to_vec(),
+        ];
+        if transformed_text(&state, endpoint_id, chunks).await != text {
+            broken.push(i);
+        }
+    }
+    assert!(broken.is_empty(), "本文が壊れた分割位置: {broken:?}");
+}
+
+#[tokio::test]
+#[serial]
+async fn streaming_messages_keep_last_event_without_terminator() {
+    let _guard = TEST_LOCK.lock().await;
+    let (state, _dir, endpoint_id) = state_with_streaming_endpoint().await;
+    for ending in ["\n\n", "\n", ""] {
+        let body = format!(
+            "data: {{\"choices\":[{{\"delta\":{{\"content\":\"最初\"}}}}]}}\n\ndata: {{\"choices\":[{{\"delta\":{{\"content\":\"最後\"}}}}]}}{ending}"
+        );
+        let text = transformed_text(&state, endpoint_id, vec![body.into_bytes()]).await;
+        assert_eq!(text, "最初最後", "終端 {ending:?}");
+    }
 }

@@ -343,7 +343,7 @@ LM Studio / Ollama / vLLM / xLLM / OpenAI 互換サーバー側のセットア�
 | `LLMLB_ADMIN_PASSWORD` | - | 初期管理者パスワード |
 | `LLMLB_LOG_LEVEL` | `info` | ログレベル |
 | `LLMLB_LOG_DIR` | `~/.llmlb/logs` | ログ保存先 |
-| `LLMLB_LOG_RETENTION_DAYS` | `7` | ログ保持日数 |
+| `LLMLB_LOG_RETENTION_DAYS` | `7` | ログ保持日数。ファイルは UTC の 0 時に切り替わり、現在のファイルに加えて、過去の日次ファイルをこの数だけ残す（最小 1。再起動時はさらに 1 つ減ることがある） |
 | `LLMLB_HEALTH_CHECK_INTERVAL` | `30` | ヘルスチェック間隔（秒） |
 | `LLMLB_REQUEST_HISTORY_RETENTION_DAYS` | `7` | リクエスト履歴の保持日数（旧: `REQUEST_HISTORY_RETENTION_DAYS`） |
 | `LLMLB_REQUEST_HISTORY_CLEANUP_INTERVAL_SECS` | `3600` | リクエスト履歴のクリーンアップ間隔（秒、旧: `REQUEST_HISTORY_CLEANUP_INTERVAL_SECS`） |

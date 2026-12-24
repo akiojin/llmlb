@@ -158,6 +158,22 @@ pub enum ApplyPhase {
     Restarting,
 }
 
+impl UpdateState {
+    /// 承認を求めている版。適用に失敗した後も、同じ版をもう一度承認できる
+    pub(super) fn offered_version(&self) -> Option<&str> {
+        match self {
+            Self::Available { latest, .. } => Some(latest),
+            Self::Failed { latest, .. } => latest.as_deref(),
+            _ => None,
+        }
+    }
+
+    /// 更新の適用を始めてから、終わるか失敗するまで
+    pub(super) fn is_in_progress(&self) -> bool {
+        matches!(self, Self::Draining { .. } | Self::Applying { .. })
+    }
+}
+
 impl ApplyPhase {
     pub(crate) fn message(&self) -> &'static str {
         match self {

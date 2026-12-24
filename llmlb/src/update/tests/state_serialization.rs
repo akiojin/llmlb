@@ -23,22 +23,9 @@ fn applying_state_serializes_phase_metadata() {
 // ApplyRequestMode
 // =======================================================================
 #[test]
-fn apply_request_mode_from_u8_round_trip() {
-    assert_eq!(ApplyRequestMode::from_u8(0), ApplyRequestMode::None);
-    assert_eq!(ApplyRequestMode::from_u8(1), ApplyRequestMode::Normal);
-    assert_eq!(ApplyRequestMode::from_u8(2), ApplyRequestMode::Force);
-}
-
-#[test]
-fn apply_request_mode_from_u8_unknown_defaults_to_none() {
-    assert_eq!(ApplyRequestMode::from_u8(3), ApplyRequestMode::None);
-    assert_eq!(ApplyRequestMode::from_u8(255), ApplyRequestMode::None);
-}
-
-#[test]
 fn apply_request_mode_ordering() {
-    assert!(ApplyRequestMode::None < ApplyRequestMode::Normal);
-    assert!(ApplyRequestMode::Normal < ApplyRequestMode::Force);
+    assert!(ApplyRequestMode::Normal < ApplyRequestMode::InteractiveNormal);
+    assert!(ApplyRequestMode::InteractiveNormal < ApplyRequestMode::Force);
 }
 
 // =======================================================================

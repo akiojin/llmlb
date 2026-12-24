@@ -14,9 +14,10 @@ use tokio::sync::RwLock;
 pub(super) async fn notify_tray_available(
     tray: &RwLock<Option<Arc<dyn UpdateNotifier>>>,
     latest: String,
+    release_url: String,
 ) {
     if let Some(proxy) = tray.read().await.clone() {
-        proxy.notify_update_available(latest);
+        proxy.notify_update_available(latest, release_url);
     }
 }
 

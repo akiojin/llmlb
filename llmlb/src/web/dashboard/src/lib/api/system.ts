@@ -61,6 +61,8 @@ export interface ScheduleInfo {
   created_at: string
 }
 
+export type UpdateChannel = 'stable' | 'release_candidates'
+
 export interface HistoryEntry {
   kind: 'applied' | 'failed' | 'rollback'
   version: string
@@ -91,6 +93,7 @@ export interface ForceApplyUpdateResponse {
 export interface CreateScheduleRequest {
   mode: 'idle' | 'scheduled'
   scheduled_at?: string
+  version: string | null
 }
 
 export interface RollbackResponse {
@@ -115,15 +118,16 @@ export const systemApi = {
       method: 'POST',
       body: JSON.stringify({}),
     }),
-  applyUpdate: () =>
+  /** `version` is the one the user approved; the server refuses to apply any other. */
+  applyUpdate: (version: string | null) =>
     fetchWithAuth<ApplyUpdateResponse>('/api/system/update/apply', {
       method: 'POST',
-      body: JSON.stringify({}),
+      body: JSON.stringify({ version }),
     }),
-  applyForceUpdate: () =>
+  applyForceUpdate: (version: string | null) =>
     fetchWithAuth<ForceApplyUpdateResponse>('/api/system/update/apply/force', {
       method: 'POST',
-      body: JSON.stringify({}),
+      body: JSON.stringify({ version }),
     }),
   createSchedule: (req: CreateScheduleRequest) =>
     fetchWithAuth<{ schedule: ScheduleInfo }>('/api/system/update/schedule', {
@@ -133,6 +137,13 @@ export const systemApi = {
   cancelSchedule: () =>
     fetchWithAuth<{ cancelled: true }>('/api/system/update/schedule', {
       method: 'DELETE',
+    }),
+  getUpdateChannel: () => fetchWithAuth<{ channel: UpdateChannel }>('/api/system/update/channel'),
+  /** Saves the channel and answers with the result of a check on it. */
+  setUpdateChannel: (channel: UpdateChannel) =>
+    fetchWithAuth<{ channel: UpdateChannel; update: UpdateState }>('/api/system/update/channel', {
+      method: 'PUT',
+      body: JSON.stringify({ channel }),
     }),
   rollback: () =>
     fetchWithAuth<RollbackResponse>('/api/system/update/rollback', {

@@ -55,6 +55,26 @@ Both dialogs are opened from the user menu in the header.
   role), `POST /api/users`, `PUT /api/users/:id`. See
   [API.md](API.md) for the settings and the delivery behaviour.
 
+## Updates (admin only)
+
+- **Update channel** (Settings): chooses between stable releases only and
+  release candidates as well. Saving checks for updates on the new channel.
+  API: `GET` / `PUT /api/system/update/channel`.
+- A release candidate is labelled "Release candidate" in the update banner,
+  the apply confirmations and the tray menu. Installing or scheduling one
+  always asks for confirmation.
+- An approval covers only the version that was shown. If another version is
+  found before the update starts, nothing is installed and the new version
+  must be approved. `POST /api/system/update/apply`, `/apply/force` and
+  `/schedule` take it as `version`. Without it, the approval covers the
+  stable release available at that time; a release candidate is refused. If
+  `/apply` finds the first update only after the request, it installs that
+  stable release.
+- A schedule stays listed until its update starts or fails, and is not
+  retried after that. Until then it can be cancelled, and a schedule for a
+  release candidate blocks the switch to stable releases. Installing the same
+  version without waiting for the schedule also uses it up.
+
 ## Dashboard APIs used by UI
 
 - `GET /api/dashboard/overview`

@@ -117,6 +117,7 @@ pub async fn check_update(
 
     state.lifecycle.update_manager.record_manual_check();
 
+    let selection = state.lifecycle.update_manager.selection();
     match state.lifecycle.update_manager.check_only(true).await {
         Ok(update) => {
             // If an update is available, start background download.
@@ -132,7 +133,7 @@ pub async fn check_update(
             state
                 .lifecycle
                 .update_manager
-                .record_check_failure(err.to_string())
+                .record_check_failure(selection, err.to_string())
                 .await;
             state
                 .event_bus
@@ -142,40 +143,44 @@ pub async fn check_update(
     }
 }
 
+/// Request body for `POST /api/system/update/apply` and `/apply/force`.
+#[derive(Debug, Default, Deserialize)]
+pub struct ApplyUpdateRequest {
+    /// The version the administrator approved. A release candidate must be named; without a
+    /// name, the approval covers the stable release that is available now.
+    version: Option<String>,
+}
+
 /// POST /api/system/update/apply
 ///
 /// Admin only (JWT middleware applied in create_app).
 pub async fn apply_update(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>,
+    body: Option<Json<ApplyUpdateRequest>>,
 ) -> Response {
     if claims.role != UserRole::Admin {
         return AppError(LbError::Authorization("Admin access required".to_string()))
             .into_response();
     }
 
-    if let Err(error) = state
+    let version = body.unwrap_or_default().0.version;
+    match state
         .lifecycle
         .update_manager
-        .validate_apply_environment()
+        .request_apply_normal(version)
         .await
     {
-        state
-            .lifecycle
-            .update_manager
-            .record_apply_failure(&error)
-            .await;
-        return AppError(LbError::Conflict(format!("{error:#}"))).into_response();
+        Ok(queued) => (
+            StatusCode::ACCEPTED,
+            Json(ApplyUpdateResponse {
+                queued,
+                mode: "normal",
+            }),
+        )
+            .into_response(),
+        Err(err) => AppError(LbError::Conflict(format!("{err:#}"))).into_response(),
     }
-    let queued = state.lifecycle.update_manager.request_apply_normal().await;
-    (
-        StatusCode::ACCEPTED,
-        Json(ApplyUpdateResponse {
-            queued,
-            mode: "normal",
-        }),
-    )
-        .into_response()
 }
 
 /// POST /api/system/update/apply/force
@@ -184,26 +189,20 @@ pub async fn apply_update(
 pub async fn apply_force_update(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>,
+    body: Option<Json<ApplyUpdateRequest>>,
 ) -> Response {
     if claims.role != UserRole::Admin {
         return AppError(LbError::Authorization("Admin access required".to_string()))
             .into_response();
     }
 
-    if let Err(error) = state
+    let version = body.unwrap_or_default().0.version;
+    match state
         .lifecycle
         .update_manager
-        .validate_apply_environment()
+        .request_apply_force(version)
         .await
     {
-        state
-            .lifecycle
-            .update_manager
-            .record_apply_failure(&error)
-            .await;
-        return AppError(LbError::Conflict(format!("{error:#}"))).into_response();
-    }
-    match state.lifecycle.update_manager.request_apply_force().await {
         Ok(dropped_in_flight) => (
             StatusCode::ACCEPTED,
             Json(ForceApplyUpdateResponse {
@@ -213,7 +212,7 @@ pub async fn apply_force_update(
             }),
         )
             .into_response(),
-        Err(err) => AppError(LbError::Conflict(err.to_string())).into_response(),
+        Err(err) => AppError(LbError::Conflict(format!("{err:#}"))).into_response(),
     }
 }
 
@@ -223,6 +222,8 @@ pub struct CreateScheduleRequest {
     mode: String,
     #[serde(default)]
     scheduled_at: Option<String>,
+    /// The version the administrator approved. A release candidate must be named.
+    version: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -291,26 +292,12 @@ pub async fn create_schedule(
         None
     };
 
-    // Determine the target version from current update state.
-    let target_version = match state.lifecycle.update_manager.state().await {
-        crate::update::UpdateState::Available { latest, .. } => latest,
-        _ => {
-            return AppError(LbError::Conflict(
-                "No update is available to schedule".to_string(),
-            ))
-            .into_response();
-        }
-    };
-
-    let schedule = crate::update::schedule::UpdateSchedule {
-        mode,
-        scheduled_at,
-        scheduled_by: claims.sub,
-        target_version,
-        created_at: Utc::now(),
-    };
-
-    match state.lifecycle.update_manager.create_schedule(schedule) {
+    match state
+        .lifecycle
+        .update_manager
+        .schedule_update(mode, scheduled_at, claims.sub, body.version.as_deref())
+        .await
+    {
         Ok(sched) => {
             state
                 .event_bus
@@ -356,7 +343,7 @@ pub async fn cancel_schedule(
             .into_response();
     }
 
-    match state.lifecycle.update_manager.cancel_schedule() {
+    match state.lifecycle.update_manager.cancel_schedule().await {
         Ok(()) => {
             state
                 .event_bus
@@ -391,6 +378,63 @@ pub async fn rollback(
             (StatusCode::ACCEPTED, Json(json!({ "rolling_back": true }))).into_response()
         }
         Err(err) => AppError(LbError::Conflict(err.to_string())).into_response(),
+    }
+}
+
+/// Request body for `PUT /api/system/update/channel`.
+#[derive(Debug, Deserialize)]
+pub struct SetUpdateChannelRequest {
+    channel: crate::update::UpdateChannel,
+}
+
+/// GET /api/system/update/channel
+///
+/// Admin only.
+pub async fn get_update_channel(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+) -> Response {
+    if claims.role != UserRole::Admin {
+        return AppError(LbError::Authorization("Admin access required".to_string()))
+            .into_response();
+    }
+    Json(json!({ "channel": state.lifecycle.update_manager.channel() })).into_response()
+}
+
+/// PUT /api/system/update/channel
+///
+/// Admin only. Saves the channel with an audit record, then answers with the
+/// result of a check on it.
+pub async fn set_update_channel(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Json(body): Json<SetUpdateChannelRequest>,
+) -> Response {
+    if claims.role != UserRole::Admin {
+        return AppError(LbError::Authorization("Admin access required".to_string()))
+            .into_response();
+    }
+    let manager = state.lifecycle.update_manager;
+    let pool = state.db_pool;
+    // A client that disconnects must not leave the switch half done or the new channel unchecked.
+    let switch = tokio::spawn(async move {
+        if manager
+            .switch_channel(&pool, &claims.sub, body.channel)
+            .await?
+        {
+            manager.check_after_switch().await;
+        }
+        Ok::<_, LbError>(manager.channel_and_state().await)
+    });
+    match switch.await {
+        Ok(Ok((channel, update))) => {
+            Json(json!({ "channel": channel, "update": update })).into_response()
+        }
+        Ok(Err(err)) => AppError(err).into_response(),
+        Err(err) => AppError(LbError::Internal(format!(
+            "Failed to switch the update channel: {err}"
+        )))
+        .into_response(),
     }
 }
 

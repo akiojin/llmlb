@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { systemApi, type SystemInfo, type UpdateState, type ScheduleInfo, type HistoryEntry } from '@/lib/api/system'
+import { systemApi, type CreateScheduleRequest, type SystemInfo, type UpdateState, type ScheduleInfo, type HistoryEntry } from '@/lib/api/system'
 import { queryKeys } from '@/lib/queryKeys'
 import { toast } from '@/hooks/use-toast'
 
@@ -10,6 +10,12 @@ const APPLY_MAX_WAIT_MS = 5 * 60_000
 
 type ScheduleMode = 'immediate' | 'idle' | 'scheduled'
 
+/** What an open confirmation approves. Fixed when it opens, so an update found meanwhile is not approved with it. */
+interface Approval {
+  version: string | null
+  schedule?: CreateScheduleRequest
+}
+
 export interface SystemUpdateViewModel {
   isApplyingUpdate: boolean
   isApplyingForceUpdate: boolean
@@ -17,6 +23,11 @@ export interface SystemUpdateViewModel {
   setIsForceUpdateDialogOpen: (open: boolean) => void
   isCheckingUpdate: boolean
   isCooldown: boolean
+  isCandidateDialogOpen: boolean
+  setIsCandidateDialogOpen: (open: boolean) => void
+  approvalVersion: string | null
+  approvalIsCandidate: boolean
+  approvalIsForSchedule: boolean
   isRollbackDialogOpen: boolean
   setIsRollbackDialogOpen: (open: boolean) => void
   isRollingBack: boolean
@@ -32,6 +43,7 @@ export interface SystemUpdateViewModel {
   applyTimedOut: boolean
   updateState: UpdateState['state'] | undefined
   updateLatest: string | null
+  updateIsCandidate: boolean
   restartLabel: string
   applying: boolean
   showRestartButton: boolean
@@ -53,11 +65,20 @@ export interface SystemUpdateViewModel {
   isLoadingUpdateHistory: boolean
   updateHistoryError: string | null
   onCheck: () => Promise<void>
+  /** Applies a stable release; asks first when the update is a release candidate. */
   onApply: () => Promise<void>
+  /** Applies or schedules the release candidate that the open confirmation shows. */
+  onApproveCandidate: () => Promise<void>
   onForceApply: () => Promise<void>
   onRollback: () => Promise<void>
+  /** Asks first when the update is a release candidate. */
   onSchedule: () => Promise<void>
   onCancelSchedule: () => Promise<void>
+}
+
+/** `6.9.0-rc.1`. Shown in words, so that it does not rest on the version suffix alone. */
+function isReleaseCandidate(version: string | null | undefined): boolean {
+  return /-rc\.\d+$/.test(version ?? '')
 }
 
 function formatBytes(bytes: number): string {
@@ -98,6 +119,8 @@ export function useSystemUpdateViewModel(systemInfo: SystemInfo | undefined, isA
   const [isForceUpdateDialogOpen, setIsForceUpdateDialogOpen] = useState(false)
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false)
   const [isCooldown, setIsCooldown] = useState(false)
+  const [isCandidateDialogOpen, setIsCandidateDialogOpen] = useState(false)
+  const [approval, setApproval] = useState<Approval>({ version: null })
   const [isRollbackDialogOpen, setIsRollbackDialogOpen] = useState(false)
   const [isRollingBack, setIsRollingBack] = useState(false)
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
@@ -106,6 +129,7 @@ export function useSystemUpdateViewModel(systemInfo: SystemInfo | undefined, isA
     setPreviousTab(activeTab)
     setIsSettingsOpen(false)
     setIsForceUpdateDialogOpen(false)
+    setIsCandidateDialogOpen(false)
     setIsRollbackDialogOpen(false)
   }
 
@@ -206,6 +230,9 @@ export function useSystemUpdateViewModel(systemInfo: SystemInfo | undefined, isA
     const rollbackAvailable = systemInfo?.rollback_available === true
     const scheduleInfo = systemInfo?.schedule as ScheduleInfo | null | undefined
 
+    const updateLatest = update && 'latest' in update ? update.latest ?? null : null
+    const updateIsCandidate = isReleaseCandidate(updateLatest)
+
     let title = 'Update'
     let description = 'Update status unavailable'
     let link: string | null = null
@@ -294,10 +321,10 @@ export function useSystemUpdateViewModel(systemInfo: SystemInfo | undefined, isA
       }
     }
 
-    const onApply = async () => {
+    const applyNow = async (version: string | null) => {
       setIsApplyingUpdate(true)
       try {
-        const result = await systemApi.applyUpdate()
+        const result = await systemApi.applyUpdate(version)
         if (result.queued) {
           toast({
             title: 'Update queued',
@@ -320,10 +347,48 @@ export function useSystemUpdateViewModel(systemInfo: SystemInfo | undefined, isA
       }
     }
 
+    const createSchedule = async (request: CreateScheduleRequest) => {
+      setIsScheduling(true)
+      try {
+        await systemApi.createSchedule(request)
+        toast({ title: 'Schedule created' })
+        setIsSettingsOpen(false)
+      } catch (e) {
+        toast({
+          title: 'Failed to create schedule',
+          description: e instanceof Error ? e.message : String(e),
+          variant: 'destructive',
+        })
+      } finally {
+        setIsScheduling(false)
+      }
+    }
+
+    const approve = async ({ version, schedule }: Approval) => {
+      if (schedule) await createSchedule(schedule)
+      else await applyNow(version)
+    }
+
+    const requestApproval = async (requested: Approval) => {
+      if (updateIsCandidate) {
+        setApproval(requested)
+        setIsCandidateDialogOpen(true)
+      } else {
+        await approve(requested)
+      }
+    }
+
+    const onApply = () => requestApproval({ version: updateLatest })
+
+    const onApproveCandidate = async () => {
+      await approve(approval)
+      setIsCandidateDialogOpen(false)
+    }
+
     const onForceApply = async () => {
       setIsApplyingForceUpdate(true)
       try {
-        const result = await systemApi.applyForceUpdate()
+        const result = await systemApi.applyForceUpdate(approval.version)
         toast({
           title: 'Force update started',
           description:
@@ -364,26 +429,15 @@ export function useSystemUpdateViewModel(systemInfo: SystemInfo | undefined, isA
     }
 
     const onSchedule = async () => {
-      setIsScheduling(true)
-      try {
-        if (scheduleMode === 'immediate') {
-          await onApply()
-        } else {
-          await systemApi.createSchedule({
-            mode: scheduleMode,
-            scheduled_at: scheduleMode === 'scheduled' ? scheduledAt : undefined,
-          })
-          toast({ title: 'Schedule created' })
-        }
+      if (scheduleMode === 'immediate') {
+        await onApply()
         setIsSettingsOpen(false)
-      } catch (e) {
-        toast({
-          title: 'Failed to create schedule',
-          description: e instanceof Error ? e.message : String(e),
-          variant: 'destructive',
+      } else {
+        const scheduled_at = scheduleMode === 'scheduled' ? scheduledAt : undefined
+        await requestApproval({
+          version: updateLatest,
+          schedule: { mode: scheduleMode, scheduled_at, version: updateLatest },
         })
-      } finally {
-        setIsScheduling(false)
       }
     }
 
@@ -403,9 +457,10 @@ export function useSystemUpdateViewModel(systemInfo: SystemInfo | undefined, isA
     return {
       updateState, applying, showRestartButton, showForceButton, canApply, canForceApply,
       canCheck, forceUpdateTitle, rollbackAvailable, title, description, link, payloadHint,
-      downloadProgress, onCheck, onApply, onForceApply, onRollback, onSchedule, onCancelSchedule,
+      downloadProgress, onCheck, onApply, onApproveCandidate, onForceApply, onRollback, onSchedule, onCancelSchedule,
       scheduleInfo,
-      updateLatest: update && 'latest' in update ? update.latest ?? null : null,
+      updateLatest,
+      updateIsCandidate,
       restartLabel: update?.state === 'draining'
         ? `Waiting to update... (${update.in_flight})`
         : update?.state === 'applying' ? 'Applying update...' : 'Restart to update',
@@ -424,13 +479,22 @@ export function useSystemUpdateViewModel(systemInfo: SystemInfo | undefined, isA
     applyTimedOut,
     scheduleMode,
     scheduledAt,
+    approval,
     queryClient,
     isAdmin,
   ])
 
   return {
     ...updateBanner,
-    isApplyingUpdate, isApplyingForceUpdate, isForceUpdateDialogOpen, setIsForceUpdateDialogOpen,
+    isApplyingUpdate, isApplyingForceUpdate, isForceUpdateDialogOpen,
+    setIsForceUpdateDialogOpen: (open: boolean) => {
+      if (open) setApproval({ version: updateBanner.updateLatest })
+      setIsForceUpdateDialogOpen(open)
+    },
+    isCandidateDialogOpen, setIsCandidateDialogOpen,
+    approvalVersion: approval.version,
+    approvalIsCandidate: isReleaseCandidate(approval.version),
+    approvalIsForSchedule: approval.schedule !== undefined,
     isCheckingUpdate, isCooldown, isRollbackDialogOpen, setIsRollbackDialogOpen, isRollingBack,
     isSettingsOpen, setIsSettingsOpen, scheduleMode, setScheduleMode, scheduledAt, setScheduledAt,
     isScheduling, drainCountdown, applyTimeoutCountdown, applyTimedOut, updateHistory,

@@ -9,6 +9,7 @@ export const queryKeys = {
   dashboardEndpoints: () => ['dashboard-endpoints'] as const,
   systemInfo: () => ['system-info'] as const,
   systemUpdateHistory: () => ['system-update-history'] as const,
+  updateChannel: () => ['update-channel'] as const,
   version: () => ['version'] as const,
   requestResponses: () => ['request-responses'] as const,
   viewerModels: (view: ModelsView) => ['viewer-models', view] as const,

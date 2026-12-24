@@ -29,8 +29,10 @@ import {
   DialogTrigger,
   DialogDescription,
 } from '@/components/ui/dialog'
+import { Badge } from '@/components/ui/badge'
 import { Navigation } from '@/components/dashboard/Navigation'
 import { NotificationSettings } from '@/components/notifications/NotificationSettings'
+import { UpdateChannelSettings } from '@/components/dashboard/UpdateChannelSettings'
 import { PublicUrlSettings } from '@/components/notifications/PublicUrlSettings'
 import { ApiKeyModal } from '@/components/api-keys/ApiKeyModal'
 import { OrganizationKeys } from '@/components/api-keys/OrganizationKeys'
@@ -55,6 +57,9 @@ import {
   Settings,
 } from 'lucide-react'
 
+const ROLLBACK_LIMIT =
+  'Rollback restores the program only, not the database. The previous version does not start if the update changed the database, so back up the database before updating.'
+
 export default function Dashboard() {
   const {
     user, isViewer, isAdmin, hasKeys, data, isLoading, error, errorMessage, refetch,
@@ -65,11 +70,14 @@ export default function Dashboard() {
   } = useDashboardViewModel()
   const {
     isApplyingUpdate, isApplyingForceUpdate, isForceUpdateDialogOpen, setIsForceUpdateDialogOpen,
+    isCandidateDialogOpen, setIsCandidateDialogOpen,
+    approvalVersion, approvalIsCandidate, approvalIsForSchedule,
     isCheckingUpdate, isCooldown, isRollbackDialogOpen, setIsRollbackDialogOpen, isRollingBack,
     isSettingsOpen, setIsSettingsOpen, scheduleMode, setScheduleMode, scheduledAt, setScheduledAt,
     isScheduling, drainCountdown, applyTimeoutCountdown, applyTimedOut, updateHistory,
     isLoadingUpdateHistory, updateHistoryError,
     updateState, applying, showRestartButton, showForceButton, canApply, canForceApply,
+    updateIsCandidate, onApproveCandidate,
     canCheck, forceUpdateTitle, rollbackAvailable, title, description, link, payloadHint,
     downloadProgress, onCheck, onApply, onForceApply, onRollback, onSchedule, onCancelSchedule,
     scheduleInfo, scheduleDescription, downloadProgressPercent, restartLabel,
@@ -159,9 +167,9 @@ export default function Dashboard() {
         <Button
           className="w-full"
           onClick={() => void onSchedule()}
-          disabled={isScheduling || (scheduleMode === 'scheduled' && !scheduledAt)}
+          disabled={isScheduling || isApplyingUpdate || (scheduleMode === 'scheduled' && !scheduledAt)}
         >
-          {isScheduling && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+          {(isScheduling || isApplyingUpdate) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
           {scheduleMode === 'immediate' ? 'Apply now' : 'Schedule'}
         </Button>
       </TabsContent>
@@ -214,6 +222,7 @@ export default function Dashboard() {
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <p className="font-medium leading-6">{title}</p>
+                {updateIsCandidate && <Badge variant="warning">Release candidate</Badge>}
                 {payloadHint && (
                   <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
                     {payloadHint}
@@ -328,6 +337,31 @@ export default function Dashboard() {
                 {restartLabel}
               </Button>
             )}
+            <AlertDialog open={isCandidateDialogOpen} onOpenChange={setIsCandidateDialogOpen}>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>
+                    {`${approvalIsForSchedule ? 'Schedule' : 'Install'} release candidate v${approvalVersion}?`}
+                  </AlertDialogTitle>
+                  <AlertDialogDescription>
+                    {`Release candidates have not been fully tested. ${ROLLBACK_LIMIT}`}
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel disabled={isApplyingUpdate || isScheduling}>Cancel</AlertDialogCancel>
+                  <AlertDialogAction
+                    disabled={isApplyingUpdate || isScheduling}
+                    onClick={(event) => {
+                      event.preventDefault()
+                      void onApproveCandidate()
+                    }}
+                  >
+                    {(isApplyingUpdate || isScheduling) && <Loader2 className="h-4 w-4 animate-spin" />}
+                    {approvalIsForSchedule ? 'Schedule' : 'Restart to update'}
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
             {showForceButton && (
               <AlertDialog
                 open={isForceUpdateDialogOpen}
@@ -351,7 +385,9 @@ export default function Dashboard() {
                   <AlertDialogHeader>
                     <AlertDialogTitle>Force update now?</AlertDialogTitle>
                     <AlertDialogDescription>
+                      {approvalIsCandidate && `Release candidate v${approvalVersion} has not been fully tested. `}
                       In-flight inference requests will be terminated immediately and llmlb will restart. Use this only for urgent maintenance.
+                      {approvalIsCandidate && ` ${ROLLBACK_LIMIT}`}
                     </AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>
@@ -403,7 +439,7 @@ export default function Dashboard() {
                   <AlertDialogHeader>
                     <AlertDialogTitle>Rollback to previous version?</AlertDialogTitle>
                     <AlertDialogDescription>
-                      This will restore the previous binary and restart llmlb. In-flight requests will complete before the rollback is applied.
+                      This will restore the previous binary and restart llmlb. In-flight requests will complete before the rollback is applied. {ROLLBACK_LIMIT}
                     </AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>
@@ -580,6 +616,7 @@ export default function Dashboard() {
               {isAdmin && <NotificationSettings />}
               {isAdmin && <PublicUrlSettings />}
               {isAdmin && updateBanner}
+              {isAdmin && <UpdateChannelSettings />}
               {isAdmin && (
                 <section className="rounded-lg border bg-card p-5">
                   {settings}

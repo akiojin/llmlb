@@ -13,6 +13,7 @@ use chrono::Utc;
 use semver::Version;
 use std::{fs, sync::atomic::Ordering, time::Duration};
 
+mod channel;
 mod manager_state;
 mod payload_download;
 mod platform_assets;
@@ -31,6 +32,10 @@ fn available_state_with_payload(payload: PayloadState) -> UpdateState {
         payload,
         checked_at: Utc::now(),
     }
+}
+
+fn pending_mode(manager: &UpdateManager) -> Option<ApplyRequestMode> {
+    manager.take_apply_request().map(|request| request.mode)
 }
 
 /// Helper to create an UpdateManager with an isolated temp data dir for testing.

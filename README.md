@@ -154,6 +154,16 @@ Administrators can see failure reasons and recovery guidance in Settings → His
 in Applying, the dashboard asks you to check the server. Helper stage logs are saved
 at `<LLMLB_DATA_DIR>/updates/<version>/helper.log` (under `~/.llmlb/updates` by default).
 
+**Update channel:** Settings → Update channel decides which releases are offered.
+
+- **Stable** (default): stable releases only
+- **Release candidates**: the newest of the stable releases and the `-rc.N` builds, which have
+  not been fully tested
+
+Only global administrators can switch it (`GET/PUT /api/system/update/channel`), and each switch is
+audited. Returning to Stable discards the offered release candidate and its download, and never
+installs an older version. Cancel a scheduled release candidate update first.
+
 **Update scheduling:**
 
 - **Immediate**: Apply now (default) — drains in-flight requests, then restarts
@@ -161,7 +171,8 @@ at `<LLMLB_DATA_DIR>/updates/<version>/helper.log` (under `~/.llmlb/updates` by 
 - **Scheduled**: Specify a date/time; llmlb starts the drain at the scheduled time
 
 Configure via dashboard settings modal or the scheduling API
-(`POST/GET/DELETE /api/system/update/schedule`).
+(`POST/GET/DELETE /api/system/update/schedule`). Pass the approved version as `version`; it is
+required for a release candidate.
 
 **Rollback:**
 
@@ -169,6 +180,8 @@ Configure via dashboard settings modal or the scheduling API
   if the health check fails, it automatically restores from the `.bak` backup
 - **Manual**: Use the dashboard "Rollback" button or `POST /api/system/update/rollback`
   when a `.bak` backup exists
+- **Limit**: Only the program is restored, not the database. The previous version does not start
+  if the update changed the database, so back up the database before updating
 
 **Download progress:** The dashboard shows a real-time progress bar with bytes downloaded
 and percentage during update asset downloads.
@@ -1188,6 +1201,8 @@ mail does not prevent registration. The former registration codes removed in 6.4
 | PUT | `/api/dashboard/notifications` | Update operational notification settings | JWT+Admin |
 | GET | `/api/dashboard/public-url` | Public URL used in mailed links, and whether reset links can be mailed | JWT+Admin |
 | PUT | `/api/dashboard/public-url` | Update the public URL | JWT+Admin |
+| GET | `/api/system/update/channel` | Update channel (`stable` / `release_candidates`) | JWT+Admin |
+| PUT | `/api/system/update/channel` | Switch the update channel and check for updates | JWT+Admin |
 
 #### Log & Metrics Endpoints
 

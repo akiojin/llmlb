@@ -3,6 +3,7 @@
 //! Provides schedule persistence (JSON file) and the `UpdateSchedule` type used by
 //! the schedule API and the background scheduler loop.
 
+use super::channel::targets_release_candidate;
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -39,54 +40,75 @@ pub struct UpdateSchedule {
     pub created_at: DateTime<Utc>,
 }
 
-/// Manages the `update-schedule.json` file.
+/// 予約の保存先
+///
+/// 切戻した旧版は `update-schedule.json` を読み、対象の版を確かめずに即時の予約を適用する。
+/// そのため、RC版の予約は旧版が読まないファイルに置く。
 #[derive(Debug, Clone)]
 pub struct ScheduleStore {
-    path: PathBuf,
+    stable: PathBuf,
+    candidate: PathBuf,
 }
 
 impl ScheduleStore {
-    /// Create a new schedule store writing to `update-schedule.json` in `data_dir`.
+    /// Create a new schedule store writing to `data_dir`.
     pub fn new(data_dir: &Path) -> Self {
         Self {
-            path: data_dir.join("update-schedule.json"),
+            stable: data_dir.join("update-schedule.json"),
+            candidate: data_dir.join("update-schedule-rc.json"),
         }
     }
 
     /// Load the current schedule (if any).
     pub fn load(&self) -> Result<Option<UpdateSchedule>> {
-        if !self.path.exists() {
-            return Ok(None);
+        for path in [&self.candidate, &self.stable] {
+            if !path.exists() {
+                continue;
+            }
+            let content = fs::read_to_string(path)
+                .with_context(|| format!("Failed to read {}", path.display()))?;
+            if !content.trim().is_empty() {
+                return serde_json::from_str(&content)
+                    .map(Some)
+                    .with_context(|| format!("Failed to parse {}", path.display()));
+            }
         }
-        let content =
-            fs::read_to_string(&self.path).context("Failed to read update-schedule.json")?;
-        if content.trim().is_empty() {
-            return Ok(None);
-        }
-        let schedule: UpdateSchedule =
-            serde_json::from_str(&content).context("Failed to parse update-schedule.json")?;
-        Ok(Some(schedule))
+        Ok(None)
     }
 
-    /// Save a schedule (overwrites any existing one).
+    /// Save a schedule (overwrites any existing one for the same kind of release).
     pub fn save(&self, schedule: &UpdateSchedule) -> Result<()> {
-        if let Some(parent) = self.path.parent() {
+        let path = if targets_release_candidate(schedule) {
+            &self.candidate
+        } else {
+            &self.stable
+        };
+        if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).ok();
         }
-        let tmp = self.path.with_extension("tmp");
+        let tmp = path.with_extension("tmp");
         fs::write(&tmp, serde_json::to_vec_pretty(schedule)?)?;
-        fs::rename(tmp, &self.path)?;
+        fs::rename(tmp, path)?;
         Ok(())
     }
 
-    /// Remove the current schedule.
+    /// Remove the schedule that [`ScheduleStore::load`] returns.
+    ///
+    /// 旧版へ戻している間に作られた正式版の予約があれば、RC版の予約を消した後に現れる。
     pub fn remove(&self) -> Result<bool> {
-        if self.path.exists() {
-            fs::remove_file(&self.path).context("Failed to remove update-schedule.json")?;
-            Ok(true)
-        } else {
-            Ok(false)
+        for path in [&self.candidate, &self.stable] {
+            if !path.exists() {
+                continue;
+            }
+            // 空白だけのファイルは予約とみなさない（`load` と同じ）。読めないものは消せるようにする
+            let is_blank = fs::read_to_string(path).is_ok_and(|content| content.trim().is_empty());
+            fs::remove_file(path)
+                .with_context(|| format!("Failed to remove {}", path.display()))?;
+            if !is_blank {
+                return Ok(true);
+            }
         }
+        Ok(false)
     }
 }
 
@@ -121,6 +143,38 @@ mod tests {
         assert!(store.remove().unwrap());
         assert!(store.load().unwrap().is_none());
         assert!(!store.remove().unwrap());
+    }
+
+    /// 読み込みと取消しが、同じ予約を対象にする
+    #[test]
+    fn removing_skips_a_blank_file_as_loading_does() {
+        for blank in ["", " \n"] {
+            let dir = tempfile::tempdir().unwrap();
+            let store = ScheduleStore::new(dir.path());
+            let schedule = UpdateSchedule {
+                mode: ScheduleMode::Idle,
+                scheduled_at: None,
+                scheduled_by: "admin".to_string(),
+                target_version: "5.1.0".to_string(),
+                created_at: Utc::now(),
+            };
+            store.save(&schedule).unwrap();
+            fs::write(&store.candidate, blank).unwrap();
+            assert_eq!(store.load().unwrap(), Some(schedule));
+            assert!(store.remove().unwrap());
+            assert_eq!(store.load().unwrap(), None);
+        }
+    }
+
+    /// 読めない予約も、取り消せば先へ進める
+    #[test]
+    fn an_unreadable_schedule_can_be_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ScheduleStore::new(dir.path());
+        fs::write(&store.candidate, [0xff, 0xfe]).unwrap();
+        assert!(store.load().is_err());
+        assert!(store.remove().unwrap());
+        assert_eq!(store.load().unwrap(), None);
     }
 
     #[test]

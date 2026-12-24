@@ -80,6 +80,20 @@ pub(crate) fn select_assets(
     (portable_asset, installer_asset)
 }
 
+/// この環境に適用できる配布物が、公開済みかを判定する
+///
+/// 置き換えられない場所で動く環境はインストーラーが要る。インストーラーのない環境では、
+/// 手動で入れ直せるように候補には出し、準備の段階で理由を示す。
+pub(crate) fn has_applicable_asset(
+    release: &GitHubRelease,
+    platform: &Platform,
+    replaceable: bool,
+) -> bool {
+    let (portable, installer) = select_assets(release, platform);
+    installer.is_some()
+        || (portable.is_some() && (replaceable || platform.installer_asset_name().is_none()))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ApplyPlan {
     Portable { url: String },

@@ -14,6 +14,12 @@ use super::http::{spawn_lb, TestServer};
 /// 指定したDBプールからテスト用のRouterを構築する（複数ヘルパー共用）
 #[allow(dead_code)]
 pub async fn build_test_router(db_pool: SqlitePool) -> Router {
+    api::create_app(create_test_state(db_pool).await)
+}
+
+/// 指定したDBプールからテスト用のAppStateを構築する
+#[allow(dead_code)]
+pub async fn create_test_state(db_pool: SqlitePool) -> AppState {
     let request_history = std::sync::Arc::new(
         llmlb::db::request_history::RequestHistoryStorage::new(db_pool.clone()),
     );
@@ -37,7 +43,7 @@ pub async fn build_test_router(db_pool: SqlitePool) -> Router {
     )
     .expect("Failed to create update manager");
 
-    let state = AppState {
+    AppState {
         balancer: llmlb::BalancerState {
             load_manager,
             endpoint_registry,
@@ -62,9 +68,7 @@ pub async fn build_test_router(db_pool: SqlitePool) -> Router {
             )),
             archive_pool: None,
         },
-    };
-
-    api::create_app(state)
+    }
 }
 
 /// テスト用のload balancerを作成する（.oneshot()スタイルのテスト用）

@@ -258,6 +258,21 @@ pub fn stop_process(pid: u32) -> Result<(), std::io::Error> {
     }
 }
 
+/// ファイルの排他ロックを、待たずに取得する
+fn try_lock_file(file: &File) -> Result<(), LockError> {
+    file.try_lock_exclusive().map_err(|e| {
+        if e.kind() == std::io::ErrorKind::WouldBlock {
+            // 他プロセスがロック保持中（競合状態で発生する可能性）
+            LockError::AcquireFailed(std::io::Error::new(
+                std::io::ErrorKind::WouldBlock,
+                "Lock is held by another process",
+            ))
+        } else {
+            LockError::AcquireFailed(e)
+        }
+    })
+}
+
 /// サーバーのファイルロックを管理する構造体
 ///
 /// RAIIパターンでロック解除を保証します。
@@ -330,18 +345,8 @@ impl ServerLock {
         // ロックファイルを作成/オープン
         let mut file = File::create(&path).map_err(LockError::AcquireFailed)?;
 
-        // flockを取得（非ブロッキング）
-        file.try_lock_exclusive().map_err(|e| {
-            if e.kind() == std::io::ErrorKind::WouldBlock {
-                // 他プロセスがロック保持中（競合状態で発生する可能性）
-                LockError::AcquireFailed(std::io::Error::new(
-                    std::io::ErrorKind::WouldBlock,
-                    "Lock is held by another process",
-                ))
-            } else {
-                LockError::AcquireFailed(e)
-            }
-        })?;
+        // ロックを取得（非ブロッキング）
+        try_lock_file(&file)?;
 
         // LockInfoを作成
         let info = LockInfo {
@@ -625,6 +630,43 @@ mod tests {
                 err
             ),
         }
+    }
+
+    // Issue #1072: 起動処理が競合し、PID の確認をすり抜けた場合
+    #[test]
+    fn try_lock_file_reports_lock_held_by_another_handle() {
+        let temp = tempfile::NamedTempFile::new().unwrap();
+        let first = temp.reopen().unwrap();
+        let second = temp.reopen().unwrap();
+
+        try_lock_file(&first).unwrap();
+        match try_lock_file(&second).unwrap_err() {
+            LockError::AcquireFailed(error) => {
+                assert_eq!(error.kind(), std::io::ErrorKind::WouldBlock);
+                assert_eq!(error.to_string(), "Lock is held by another process");
+            }
+            error => panic!("Expected AcquireFailed, got: {error:?}"),
+        }
+
+        first.unlock().unwrap();
+        try_lock_file(&second).unwrap();
+    }
+
+    // Issue #1072: Windows のロックは強制で、他のハンドルからは読み取りもできない
+    #[cfg(windows)]
+    #[test]
+    fn read_lock_info_reports_file_locked_while_lock_is_held() {
+        let port = 57771;
+        std::fs::remove_file(lock_path(port)).ok();
+        let lock = ServerLock::acquire(port).unwrap();
+
+        assert!(matches!(
+            read_lock_info(port),
+            Err(LockError::FileLocked { port: 57771 })
+        ));
+
+        lock.release().unwrap();
+        assert!(matches!(read_lock_info(port), Ok(None)));
     }
 
     // T017: ServerLock::release() テスト

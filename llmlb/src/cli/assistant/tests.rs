@@ -810,7 +810,6 @@ async fn execute_curl_does_not_contact_any_host_when_command_has_multiple_urls()
         format!("--insecure {external} {allowed}"),
         format!("--unknown-option {external} {allowed}"),
         format!("{allowed} external.invalid"),
-        format!("{allowed} -- -external.invalid"),
         format!("{allowed} -: {external}"),
     ] {
         let args = CurlArgs {
@@ -868,4 +867,100 @@ fn inject_auth_checks_only_headers_that_are_sent() {
         let command = format!("curl {header} {url}");
         assert_eq!(inject_auth_headers(&command, url, &cfg), command);
     }
+}
+
+#[test]
+fn sanitize_rejects_end_of_options_marker() {
+    // 実行時に足すオプションまで URL として扱われるため、`--` は受け付けない
+    let error = sanitize_command("curl -- http://localhost:32768/v1/models").unwrap_err();
+    assert_eq!(error, "Forbidden option: --");
+    let command = "curl -d -- http://localhost:32768/v1/models";
+    assert_eq!(sanitize_command(command), Ok(()));
+}
+
+// リダイレクトやプロキシは、検査していない宛先へリクエストを届ける
+#[tokio::test]
+async fn execute_curl_does_not_attach_api_key_to_rerouted_request() {
+    use wiremock::{matchers, Mock, MockServer, ResponseTemplate};
+
+    let server = MockServer::start().await;
+    Mock::given(matchers::any())
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&server)
+        .await;
+    let url = format!("{}/v1/models", server.uri());
+    let config = test_config(|c| c.api_key = Some("sk_api".to_string()));
+    let run = |command: String, no_auto_auth: bool| {
+        let config = config.clone();
+        async move {
+            let args = CurlArgs {
+                command,
+                no_auto_auth,
+                timeout: Some(20),
+                json: true,
+            };
+            execute_curl(&args, &config).await
+        }
+    };
+
+    for option in [
+        "-L",
+        "-sL",
+        "--location",
+        "--loc",
+        "--location-trusted",
+        "-x http://external.invalid",
+        "--proxy http://external.invalid",
+        "--socks5 external.invalid",
+        "--connect-to ::external.invalid:80",
+        "--resolve localhost:80:192.0.2.1",
+    ] {
+        let error = run(format!("curl {option} {url}"), false)
+            .await
+            .expect_err(option);
+        assert!(
+            error.to_string().contains("--no-auto-auth"),
+            "{option}: {error}"
+        );
+    }
+    assert!(server.received_requests().await.unwrap().is_empty());
+
+    // 認証情報を自動で付けない場合は、従来どおり使える
+    run(format!("curl -L {url}"), true).await.unwrap();
+    run(format!("curl -L -H 'X-API-Key: own' {url}"), false)
+        .await
+        .unwrap();
+}
+
+#[test]
+fn mask_sensitive_hides_keys_regardless_of_quoting() {
+    for command in [
+        "curl -H 'X-API''-Key: secret' http://localhost",
+        "curl -H X-API-Key:\\ secret http://localhost",
+        "curl -H 'x-api-key: secret' http://localhost",
+        "curl -H 'X-Node-\"\"Token: x' -H X-Node\\-Token:secret http://localhost",
+        "curl -H 'Authorization: Bea''rer secret' http://localhost",
+    ] {
+        let masked = mask_sensitive(command);
+        assert!(!masked.contains("secret"), "{command}: {masked}");
+        assert!(masked.contains("http://localhost"), "{masked}");
+    }
+    // 秘密を含まない書き方は、そのまま表示する
+    let command = r#"curl -d "{\"a\": 'b'}" http://localhost"#;
+    assert_eq!(mask_sensitive(command), command);
+}
+
+#[test]
+fn tokenize_ignores_quotes_in_comments() {
+    let expected = vec!["curl", "http://localhost", "-s", "-H", "a: b"];
+    for command in [
+        "curl http://localhost # don't\n  -s \\\n  -H 'a: b'",
+        "curl http://localhost \\\n# don't\n  -s \\\n  -H 'a: b'",
+    ] {
+        assert_eq!(tokenize(command).unwrap(), expected, "{command:?}");
+    }
+    assert_eq!(
+        tokenize("curl http://localhost/#a -d ' # b' \\# c").unwrap(),
+        ["curl", "http://localhost/#a", "-d", " # b", "#", "c"]
+    );
 }

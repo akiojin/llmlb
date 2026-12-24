@@ -167,9 +167,9 @@ export default function Dashboard() {
         <Button
           className="w-full"
           onClick={() => void onSchedule()}
-          disabled={isScheduling || (scheduleMode === 'scheduled' && !scheduledAt)}
+          disabled={isScheduling || isApplyingUpdate || (scheduleMode === 'scheduled' && !scheduledAt)}
         >
-          {isScheduling && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+          {(isScheduling || isApplyingUpdate) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
           {scheduleMode === 'immediate' ? 'Apply now' : 'Schedule'}
         </Button>
       </TabsContent>

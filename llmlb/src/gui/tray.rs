@@ -280,7 +280,9 @@ impl Candidate {
         Some(if approved {
             Answered::Apply
         } else {
-            Answered::Offer { enabled: true }
+            Answered::Offer {
+                enabled: self.ready,
+            }
         })
     }
 }

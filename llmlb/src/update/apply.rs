@@ -16,8 +16,8 @@ use tokio::sync::RwLockWriteGuard;
 impl UpdateManager {
     /// 要求された適用の失敗を、ヘルパーが自分の結果を残せるようになる前に記録する
     ///
-    /// 適用を始める前に要求が無効になっていたら、見つかっている版は試していないため失敗とせず、
-    /// 承認した版が適用されなかったことだけを履歴に残す。
+    /// 適用を始める前に要求が無効になるか候補がなくなったら、見つかっている版は試していないため
+    /// 失敗とせず、承認した版が適用されなかったことだけを履歴に残す。
     pub(super) async fn record_request_failure(
         &self,
         request: &ApplyRequest,
@@ -31,28 +31,33 @@ impl UpdateManager {
         if !request.started && state.is_in_progress() {
             return;
         }
-        if self.check_request(request, &state).is_err() {
-            drop(state);
-            // 予約は、取り消されたか、対象の版を示したまま残っている
-            if request.schedule.is_none() {
-                self.record_history(super::history::HistoryEntry {
-                    kind: super::history::HistoryEventKind::Failed,
-                    version: request
-                        .version
-                        .clone()
-                        .unwrap_or_else(|| env!("CARGO_PKG_VERSION").into()),
-                    message: Some(format!("{error:#}")),
-                    timestamp: Utc::now(),
-                });
-                self.notify_state_changed();
-            }
+        let is_valid = self.check_request(request, &state).is_ok();
+        // 無効になった予約は、取り消されたか、対象の版を示したまま残っている
+        if !is_valid && request.schedule.is_some() {
             return;
         }
         let finished = self.finish_schedule(|stored| Some(stored) == request.schedule.as_ref());
         if let Err(error) = finished {
             tracing::warn!("{error:#}");
         }
-        self.fail(state, error).await;
+        let is_gone = request.version.is_some()
+            && !state.is_in_progress()
+            && state.offered_version().is_none();
+        if is_valid && !is_gone {
+            self.fail(state, error).await;
+            return;
+        }
+        drop(state);
+        self.record_history(super::history::HistoryEntry {
+            kind: super::history::HistoryEventKind::Failed,
+            version: request
+                .version
+                .clone()
+                .unwrap_or_else(|| env!("CARGO_PKG_VERSION").into()),
+            message: Some(format!("{error:#}")),
+            timestamp: Utc::now(),
+        });
+        self.notify_state_changed();
     }
 
     async fn fail(&self, mut state: RwLockWriteGuard<'_, UpdateState>, error: &anyhow::Error) {

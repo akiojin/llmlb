@@ -237,13 +237,13 @@ fn guide_contains_base_url() {
 
 #[test]
 fn tokenize_simple() {
-    let tokens = tokenize("curl http://localhost:32768/v1/models");
+    let tokens = tokenize("curl http://localhost:32768/v1/models").unwrap();
     assert_eq!(tokens, vec!["curl", "http://localhost:32768/v1/models"]);
 }
 
 #[test]
 fn tokenize_with_single_quotes() {
-    let tokens = tokenize("curl -d '{\"key\":\"value\"}' http://localhost:32768");
+    let tokens = tokenize("curl -d '{\"key\":\"value\"}' http://localhost:32768").unwrap();
     assert_eq!(
         tokens,
         vec![
@@ -257,7 +257,8 @@ fn tokenize_with_single_quotes() {
 
 #[test]
 fn tokenize_with_double_quotes() {
-    let tokens = tokenize("curl -H \"Content-Type: application/json\" http://localhost:32768");
+    let tokens =
+        tokenize("curl -H \"Content-Type: application/json\" http://localhost:32768").unwrap();
     assert_eq!(
         tokens,
         vec![
@@ -271,13 +272,13 @@ fn tokenize_with_double_quotes() {
 
 #[test]
 fn tokenize_empty_string() {
-    let tokens = tokenize("");
+    let tokens = tokenize("").unwrap();
     assert!(tokens.is_empty());
 }
 
 #[test]
 fn tokenize_multiple_spaces() {
-    let tokens = tokenize("curl    -s    http://localhost:32768");
+    let tokens = tokenize("curl    -s    http://localhost:32768").unwrap();
     assert_eq!(tokens, vec!["curl", "-s", "http://localhost:32768"]);
 }
 
@@ -624,4 +625,136 @@ fn sanitize_rejects_user_option() {
 fn extract_url_skips_compressed_flag() {
     let url = extract_url("curl --compressed http://localhost:32768/v1/models");
     assert_eq!(url.as_deref(), Some("http://localhost:32768/v1/models"));
+}
+
+// --- Issue #1070: エスケープ、閉じていない引用符、禁止オプションの別表記 ---
+
+#[test]
+fn tokenize_interprets_backslash_escapes() {
+    let cases = [
+        (
+            r#"curl -d "{\"model\": \"m\"}" http://localhost"#,
+            vec!["curl", "-d", r#"{"model": "m"}"#, "http://localhost"],
+        ),
+        (
+            r#"curl -d '{"text": "a\nb"}'"#,
+            vec!["curl", "-d", r#"{"text": "a\nb"}"#],
+        ),
+        (
+            r#"curl -d "{\"text\": \"a\\nb\"}""#,
+            vec!["curl", "-d", r#"{"text": "a\nb"}"#],
+        ),
+        (r"curl -H X-Name:\ a\ b", vec!["curl", "-H", "X-Name: a b"]),
+        (
+            "curl -s \\\n  http://localhost",
+            vec!["curl", "-s", "http://localhost"],
+        ),
+        (r#"curl -d """#, vec!["curl", "-d", ""]),
+        (
+            r#"curl -d '{"text": "日本語"}'"#,
+            vec!["curl", "-d", r#"{"text": "日本語"}"#],
+        ),
+    ];
+    for (command, expected) in cases {
+        assert_eq!(tokenize(command).unwrap(), expected, "{command}");
+    }
+}
+
+#[test]
+fn sanitize_rejects_unclosed_quotes() {
+    for command in [
+        r#"curl -d "{\"model\": \"m\"} http://localhost:32768"#,
+        "curl -d '{} http://localhost:32768",
+        r"curl http://localhost:32768 \",
+    ] {
+        let error = sanitize_command(command).expect_err(command);
+        assert!(error.contains("Unclosed quote"), "{command}: {error}");
+        assert!(parse_curl_args(command).is_err(), "{command}");
+    }
+}
+
+#[test]
+fn sanitize_rejects_every_spelling_of_forbidden_options() {
+    for option in [
+        // 引用符やエスケープで分けた書き方
+        r"\-o /tmp/f",
+        r"-\o /tmp/f",
+        r#""-"o /tmp/f"#,
+        r"'-o' /tmp/f",
+        r"--out\put /tmp/f",
+        r#"--"output" /tmp/f"#,
+        "--out\\\nput /tmp/f",
+        // 値をつなげた書き方と、短いオプションをまとめた書き方
+        "-o/tmp/f",
+        "-so /tmp/f",
+        "-sSLo/tmp/f",
+        "-sO",
+        "-sK /tmp/f",
+        "-Lu admin:pass",
+        "-sq",
+        // --netrc の短い表記
+        "-n",
+        "-sn",
+        // 古い curl が受け付ける長いオプションの省略形
+        "--outpu /tmp/f",
+        "--conf /tmp/f",
+    ] {
+        let command = format!("curl {option} http://localhost:32768/v1/models");
+        let error = sanitize_command(&command).expect_err(&command);
+        assert!(error.contains("Forbidden option"), "{command}: {error}");
+    }
+}
+
+#[test]
+fn sanitize_accepts_option_values_containing_forbidden_letters() {
+    for options in [
+        "-sS",
+        "-XPOST",
+        "-X POST",
+        "-HContent-Type:application/json",
+        "-sH 'Accept: application/json'",
+        r#"-d"{\"model\": \"openai/gpt-oss\"}""#,
+        r#"-sd '{"stream": true, "user": "u"}'"#,
+        "-Anode",
+        "-m10",
+        "--compressed",
+        "--user-agent node",
+        "--output-dir-like=x",
+    ] {
+        let command = format!("curl {options} http://localhost:32768/v1/models");
+        assert_eq!(sanitize_command(&command), Ok(()), "{command}");
+    }
+}
+
+// 検査から実行までを通し、エスケープを解釈した JSON がサーバーに届くこと
+#[tokio::test]
+async fn execute_curl_sends_escaped_json_body() {
+    use wiremock::matchers::{body_json, header, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .and(header("content-type", "application/json"))
+        .and(body_json(
+            json!({"model": "m", "messages": [{"content": "改行\nと \"引用\""}]}),
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"ok": true})))
+        .mount(&server)
+        .await;
+
+    let url = format!("{}/v1/chat/completions", server.uri());
+    let double_quoted =
+        r#""{\"model\": \"m\", \"messages\": [{\"content\": \"改行\\nと \\\"引用\\\"\"}]}""#;
+    let single_quoted = r#"'{"model": "m", "messages": [{"content": "改行\nと \"引用\""}]}'"#;
+    for body in [double_quoted, single_quoted] {
+        let args = CurlArgs {
+            command: format!(r#"curl -X POST {url} -H "Content-Type: application/json" -d {body}"#),
+            no_auto_auth: false,
+            timeout: Some(20),
+            json: true,
+        };
+        let result = execute_curl(&args, &test_config(|_| {})).await;
+        assert!(result.is_ok(), "{body}: {result:?}");
+    }
 }

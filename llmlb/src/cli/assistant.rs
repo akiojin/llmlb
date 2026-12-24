@@ -353,7 +353,7 @@ fn sanitize_command(command: &str) -> std::result::Result<(), String> {
         }
     }
 
-    let tokens = tokenize(trimmed);
+    let tokens = tokenize(trimmed)?;
     for token in tokens {
         for opt in FORBIDDEN_OPTIONS {
             if token == opt {
@@ -374,7 +374,7 @@ fn sanitize_command(command: &str) -> std::result::Result<(), String> {
 }
 
 fn extract_url(command: &str) -> Option<String> {
-    let tokens = tokenize(command);
+    let tokens = tokenize(command).ok()?;
     let no_value_long_options: HashSet<&str> = [
         "--compressed",
         "--silent",
@@ -589,14 +589,14 @@ fn split_status_and_body(stdout: &str) -> (Option<u16>, String) {
 }
 
 fn parse_curl_args(command: &str) -> Result<Vec<String>> {
-    let tokens = tokenize(command);
+    let tokens = tokenize(command).map_err(|reason| anyhow!(reason))?;
     if tokens.is_empty() || tokens[0] != "curl" {
         return Err(anyhow!("command must start with curl"));
     }
     Ok(tokens.into_iter().skip(1).collect())
 }
 
-fn tokenize(command: &str) -> Vec<String> {
+fn tokenize(command: &str) -> std::result::Result<Vec<String>, String> {
     let mut tokens = Vec::new();
     let mut current = String::new();
     let mut in_quote = false;
@@ -629,7 +629,7 @@ fn tokenize(command: &str) -> Vec<String> {
         tokens.push(current);
     }
 
-    tokens
+    Ok(tokens)
 }
 
 fn mask_sensitive(command: &str) -> String {

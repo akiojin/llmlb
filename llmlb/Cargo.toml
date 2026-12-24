@@ -67,8 +67,7 @@ lettre = { version = "0.11", default-features = false, features = ["builder", "h
 # CLI
 clap = { version = "4", features = ["derive", "env"] }
 
-# ファイルロック（クロスプラットフォーム）
-fs2 = "0.4"
+# curl コマンド文字列の解釈（assistant サブコマンド）
 shlex = "1.3"
 
 # Progress parsing

@@ -1,9 +1,8 @@
 //! ロックファイルの読み書き・一覧・プロセス停止と ServerLock
 
 use chrono::{DateTime, Utc};
-use fs2::FileExt;
 use serde::{Deserialize, Serialize};
-use std::fs::File;
+use std::fs::{File, TryLockError};
 use std::io::Write;
 use std::path::PathBuf;
 use tracing::{debug, warn};
@@ -260,16 +259,13 @@ pub fn stop_process(pid: u32) -> Result<(), std::io::Error> {
 
 /// ファイルの排他ロックを、待たずに取得する
 fn try_lock_file(file: &File) -> Result<(), LockError> {
-    file.try_lock_exclusive().map_err(|e| {
-        if e.kind() == std::io::ErrorKind::WouldBlock {
-            // 他プロセスがロック保持中（競合状態で発生する可能性）
-            LockError::AcquireFailed(std::io::Error::new(
-                std::io::ErrorKind::WouldBlock,
-                "Lock is held by another process",
-            ))
-        } else {
-            LockError::AcquireFailed(e)
-        }
+    file.try_lock().map_err(|error| match error {
+        // 他プロセスがロック保持中（競合状態で発生する可能性）
+        TryLockError::WouldBlock => LockError::AcquireFailed(std::io::Error::new(
+            std::io::ErrorKind::WouldBlock,
+            "Lock is held by another process",
+        )),
+        TryLockError::Error(error) => LockError::AcquireFailed(error),
     })
 }
 
@@ -395,7 +391,7 @@ impl ServerLock {
     /// 内部的なロック解除処理
     fn release_internal(&mut self) -> Result<(), LockError> {
         if let Some(file) = self.lock_file.take() {
-            // flockを解除
+            // ロックを解除
             file.unlock().map_err(LockError::ReleaseFailed)?;
             drop(file);
 

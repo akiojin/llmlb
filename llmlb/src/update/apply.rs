@@ -32,8 +32,8 @@ impl UpdateManager {
             return;
         }
         let is_valid = self.check_request(request, &state).is_ok();
-        // 無効になった予約は、取り消されたか、対象の版を示したまま残っている
-        if !is_valid && request.schedule.is_some() {
+        // 始める前に無効になった予約は、取り消されたか、対象の版を示したまま残っている
+        if !request.started && !is_valid && request.schedule.is_some() {
             return;
         }
         let finished = self.finish_schedule(|stored| Some(stored) == request.schedule.as_ref());

@@ -52,6 +52,11 @@ impl UpdateManager {
                     };
                     self.apply_cache(selection, cache).await?;
                 }
+                // 前に見つけた候補は残すが、RC版を選んだ環境では確認できたと答えない。
+                // 正式版だけの環境は、これまでどおり保存済みの結果で答える。
+                if selection.channel == UpdateChannel::ReleaseCandidates {
+                    return Err(e);
+                }
             }
         }
         Ok(self.state().await)

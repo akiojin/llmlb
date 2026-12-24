@@ -14,10 +14,13 @@ use semver::Version;
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// `settings` テーブル上のキー
 pub const KEY_UPDATE_CHANNEL: &str = "update_channel";
+
+/// 更新の失敗を調べるための記録。版ごとのフォルダーに置く
+pub(super) const HELPER_LOG_FILE: &str = "helper.log";
 
 /// 更新の候補にする版の範囲
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -117,6 +120,25 @@ pub(super) fn select_release(
             version > current && channel.includes(version) && applicable(release)
         })
         .max_by(|(a, _), (b, _)| a.cmp(b))
+}
+
+/// 記録があればそれだけを残し、なければフォルダーごと消す
+fn remove_all_but_log(dir: &Path) -> std::io::Result<()> {
+    if !dir.join(HELPER_LOG_FILE).exists() {
+        return fs::remove_dir_all(dir);
+    }
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        if entry.file_name() == HELPER_LOG_FILE {
+            continue;
+        }
+        if entry.file_type()?.is_dir() {
+            fs::remove_dir_all(entry.path())?;
+        } else {
+            fs::remove_file(entry.path())?;
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn targets_release_candidate(schedule: &UpdateSchedule) -> bool {
@@ -239,7 +261,7 @@ impl UpdateManager {
 
     /// 取得済みの配布物のうち、チャンネルの範囲から外れたものを消す
     ///
-    /// 実行中の版のフォルダーには、更新時の記録があるため残す。消す間にチャンネルが切り替わって
+    /// 実行中の版のフォルダーと、更新の失敗を調べるための記録は残す。消す間にチャンネルが切り替わって
     /// 必要な配布物まで消すことがないよう、状態のロックを持って呼ぶ。
     pub(super) fn discard_excluded_downloads(&self, _locked: &UpdateState) {
         let channel = self.channel();
@@ -254,7 +276,7 @@ impl UpdateManager {
             if channel.includes(&version) || version == self.inner.current_version {
                 continue;
             }
-            if let Err(error) = fs::remove_dir_all(entry.path()) {
+            if let Err(error) = remove_all_but_log(&entry.path()) {
                 tracing::warn!("Failed to remove the downloaded update v{version}: {error}");
             }
         }

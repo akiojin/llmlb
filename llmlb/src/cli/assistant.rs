@@ -9,7 +9,6 @@ use regex::Regex;
 use reqwest::Url;
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::collections::HashSet;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -27,6 +26,36 @@ const LOCALHOST_HOSTNAMES: [&str; 3] = ["localhost", "127.0.0.1", "::1"];
 
 /// 値を取る `curl` の短いオプション（禁止しているものを除く）
 const CURL_SHORT_OPTIONS_WITH_VALUE: &str = "ACDEFHPQTUXYbcdemrtwxyz";
+
+/// 値を取る `curl` の長いオプション（禁止しているものと `--url` を除く）
+///
+/// ここにないオプションの次の引数は URL とみなす。漏れがあっても、URL の数が合わずに
+/// 拒否されるだけで、検査していない URL が実行されることはない。
+#[rustfmt::skip]
+static CURL_LONG_OPTIONS_WITH_VALUE: &[&str] = &[
+    "abstract-unix-socket", "alt-svc", "aws-sigv4", "cacert", "capath", "cert", "cert-type",
+    "ciphers", "connect-timeout", "connect-to", "continue-at", "cookie", "cookie-jar",
+    "create-file-mode", "crlfile", "curves", "data", "data-ascii", "data-binary", "data-raw",
+    "data-urlencode", "dns-interface", "dns-ipv4-addr", "dns-ipv6-addr", "dns-servers",
+    "doh-url", "dump-header", "egd-file", "engine", "etag-compare", "etag-save",
+    "expect100-timeout", "form", "form-string", "ftp-account", "ftp-alternative-to-user",
+    "ftp-method", "ftp-port", "ftp-ssl-ccc-mode", "happy-eyeballs-timeout-ms",
+    "haproxy-clientip", "header", "hostpubmd5", "hostpubsha256", "hsts", "interface",
+    "ipfs-gateway", "json", "keepalive-time", "key", "key-type", "krb", "limit-rate",
+    "local-port", "login-options", "mail-auth", "mail-from", "mail-rcpt", "max-filesize",
+    "max-redirs", "max-time", "noproxy", "oauth2-bearer", "output-dir", "parallel-max", "pass",
+    "pinnedpubkey", "preproxy", "proxy", "proxy-cacert", "proxy-capath", "proxy-cert",
+    "proxy-cert-type", "proxy-ciphers", "proxy-crlfile", "proxy-header", "proxy-key",
+    "proxy-key-type", "proxy-pass", "proxy-pinnedpubkey", "proxy-service-name",
+    "proxy-tls13-ciphers", "proxy-tlsauthtype", "proxy-tlspassword", "proxy-tlsuser",
+    "proxy-user", "proxy1.0", "pubkey", "quote", "random-file", "range", "rate", "referer",
+    "request", "request-target", "resolve", "retry", "retry-delay", "retry-max-time",
+    "sasl-authzid", "service-name", "socks4", "socks4a", "socks5", "socks5-gssapi-service",
+    "socks5-hostname", "speed-limit", "speed-time", "stderr", "telnet-option", "tftp-blksize",
+    "time-cond", "tls-max", "tls13-ciphers", "tlsauthtype", "tlspassword", "tlsuser",
+    "trace-config", "unix-socket", "upload-file", "url-query", "user-agent", "variable",
+    "write-out",
+];
 
 static FORBIDDEN_OPTIONS: [&str; 22] = [
     "-o",
@@ -227,7 +256,10 @@ async fn execute_curl(args: &CurlArgs, config: &AssistantConfig) -> Result<()> {
             success: false,
             status_code: None,
             body: None,
-            error: Some("Could not extract URL from curl command".to_string()),
+            error: Some(
+                "Could not extract URL from curl command (exactly one http/https URL is required)"
+                    .to_string(),
+            ),
             duration_ms: start.elapsed().as_millis(),
             executed_command: mask_sensitive(&args.command),
         };
@@ -358,91 +390,104 @@ fn sanitize_command(command: &str) -> std::result::Result<(), String> {
     }
 
     let tokens = tokenize(trimmed)?;
-    for token in &tokens {
-        if let Some(opt) = find_forbidden_option(token) {
-            return Err(format!("Forbidden option: {opt}"));
+    for arg in classify_curl_args(&tokens) {
+        if let CurlArg::Option { name, .. } = arg {
+            if let Some(opt) = find_forbidden_option(&name) {
+                return Err(format!("Forbidden option: {opt}"));
+            }
         }
     }
 
     Ok(())
 }
 
-/// 引数が禁止オプションの指定になっていれば、そのオプションを返す。
-///
-/// どの引数が直前のオプションの値かは判別せず、全ての引数を調べる。
-fn find_forbidden_option(token: &str) -> Option<&'static str> {
-    if let Some(long) = token.strip_prefix("--") {
-        // 古い curl は、一意に決まる長いオプションの省略形（`--outpu` など）も受け付ける
-        let name = long.split('=').next().unwrap_or_default();
-        return FORBIDDEN_OPTIONS.into_iter().find(|opt| {
-            opt.strip_prefix("--")
-                .is_some_and(|opt| !name.is_empty() && opt.starts_with(name))
-        });
-    }
-
-    // 短いオプションは `-so file` のようにまとめて書ける。値を取るものに当たったら、
-    // 残りはその値なので調べない
-    for flag in token.strip_prefix('-')?.chars() {
-        let forbidden = FORBIDDEN_OPTIONS.into_iter().find(|opt| {
-            opt.strip_prefix('-')
-                .is_some_and(|opt| opt.chars().eq([flag]))
-        });
-        if forbidden.is_some() {
-            return forbidden;
-        }
-        if CURL_SHORT_OPTIONS_WITH_VALUE.contains(flag) {
-            break;
-        }
-    }
-    None
+/// `curl` の引数の役割
+enum CurlArg<'a> {
+    /// `-H value`、`--header value` など。まとめて書いた短いオプションは 1 つずつに分ける
+    Option {
+        name: String,
+        value: Option<&'a str>,
+    },
+    Url(&'a str),
 }
 
-fn extract_url(command: &str) -> Option<String> {
-    let tokens = tokenize(command).ok()?;
-    let no_value_long_options: HashSet<&str> = [
-        "--compressed",
-        "--silent",
-        "-s",
-        "-S",
-        "-i",
-        "--include",
-        "-v",
-        "--verbose",
-        "-L",
-        "--location",
-    ]
-    .into_iter()
-    .collect();
+/// `curl` と同じ規則で、引数をオプション、その値、URL に分ける。`tokens` の先頭は `curl`
+fn classify_curl_args(tokens: &[String]) -> Vec<CurlArg<'_>> {
+    let mut args = Vec::new();
+    let mut tokens = tokens.iter().skip(1).map(String::as_str);
 
-    let mut skip_next = false;
-    for token in tokens {
-        if skip_next {
-            skip_next = false;
-            continue;
-        }
-
-        if token.starts_with('-') && !token.starts_with("--") && token.len() == 2 {
-            skip_next = true;
-            continue;
-        }
-
-        if token.starts_with("--")
-            && !token.contains('=')
-            && !no_value_long_options.contains(token.as_str())
-        {
-            skip_next = true;
-            continue;
-        }
-
-        if !token.starts_with('-')
-            && token != "curl"
-            && (token.starts_with("http://") || token.starts_with("https://"))
-        {
-            return Some(token);
+    while let Some(token) = tokens.next() {
+        if token == "--" {
+            // 以降は `-` で始まっていても URL になる
+            args.extend(tokens.by_ref().map(CurlArg::Url));
+        } else if let Some(long) = token.strip_prefix("--") {
+            let (name, inline) = match long.split_once('=') {
+                Some((name, value)) => (name, Some(value)),
+                None => (long, None),
+            };
+            // `--expand-url` などは、変数を展開してから元のオプションとして扱われる
+            let name = name.strip_prefix("expand-").unwrap_or(name);
+            // 古い curl は、長いオプションの省略形も受け付ける
+            if !name.is_empty() && "url".starts_with(name) {
+                args.extend(inline.or_else(|| tokens.next()).map(CurlArg::Url));
+                continue;
+            }
+            let value = inline.or_else(|| {
+                CURL_LONG_OPTIONS_WITH_VALUE
+                    .contains(&name)
+                    .then(|| tokens.next())
+                    .flatten()
+            });
+            args.push(CurlArg::Option {
+                name: format!("--{name}"),
+                value,
+            });
+        } else if let Some(flags) = token.strip_prefix('-').filter(|flags| !flags.is_empty()) {
+            for (index, flag) in flags.char_indices() {
+                let takes_value = CURL_SHORT_OPTIONS_WITH_VALUE.contains(flag);
+                let value = takes_value
+                    .then(|| match &flags[index + flag.len_utf8()..] {
+                        "" => tokens.next(),
+                        rest => Some(rest),
+                    })
+                    .flatten();
+                args.push(CurlArg::Option {
+                    name: format!("-{flag}"),
+                    value,
+                });
+                if takes_value {
+                    break;
+                }
+            }
+        } else {
+            args.push(CurlArg::Url(token));
         }
     }
+    args
+}
 
-    None
+/// 禁止しているオプションであれば、その名前を返す。長いオプションは省略形も調べる
+fn find_forbidden_option(name: &str) -> Option<&'static str> {
+    FORBIDDEN_OPTIONS.into_iter().find(|opt| {
+        *opt == name || (name.len() > 2 && name.starts_with("--") && opt.starts_with(name))
+    })
+}
+
+/// 送信先の URL を返す。
+///
+/// 検査と認証ヘッダーの付与は 1 つの URL を前提にするため、複数あれば `None` にする。
+/// 許可した URL に外部の URL を添えて、認証情報を外部へ送らせないため。
+fn extract_url(command: &str) -> Option<String> {
+    let tokens = tokenize(command).ok()?;
+    let mut urls = classify_curl_args(&tokens)
+        .into_iter()
+        .filter_map(|arg| match arg {
+            CurlArg::Url(url) => Some(url),
+            CurlArg::Option { .. } => None,
+        });
+    let url = urls.next()?;
+    let is_http = url.starts_with("http://") || url.starts_with("https://");
+    (is_http && urls.next().is_none()).then(|| url.to_string())
 }
 
 fn validate_host(target_url: &str, router_url: &Url) -> std::result::Result<(), String> {
@@ -493,11 +538,25 @@ fn safe_pathname(url: &str) -> String {
         .unwrap_or_else(|_| url.to_string())
 }
 
+/// 認証ヘッダーが、実際に送るヘッダーとして指定されているか
+fn has_auth_header(command: &str) -> bool {
+    let tokens = tokenize(command).unwrap_or_default();
+    classify_curl_args(&tokens).iter().any(|arg| match arg {
+        CurlArg::Option {
+            name,
+            value: Some(value),
+        } if name == "-H" || name == "--header" => {
+            let header = value.split(':').next().unwrap_or_default().trim();
+            ["Authorization", "X-API-Key", "X-Node-Token"]
+                .iter()
+                .any(|auth| auth.eq_ignore_ascii_case(header))
+        }
+        _ => false,
+    })
+}
+
 fn inject_auth_headers(command: &str, url: &str, config: &AssistantConfig) -> String {
-    if command.contains("Authorization:")
-        || command.contains("X-API-Key:")
-        || command.contains("X-Node-Token:")
-    {
+    if has_auth_header(command) {
         return command.to_string();
     }
 
@@ -626,10 +685,18 @@ fn parse_curl_args(command: &str) -> Result<Vec<String>> {
 /// 検査した内容と `curl` に渡す内容がずれないようにする。
 fn tokenize(command: &str) -> std::result::Result<Vec<String>, String> {
     // `shlex` は、空白に続く行末の `\` を空の引数として残す。`curl` は空の URL として
-    // 扱って失敗するため、複数行に分けたコマンドは先に 1 行へつなぐ
-    static LINE_CONTINUATION: Lazy<Regex> =
-        Lazy::new(|| Regex::new(r"(\s)\\\r?\n").expect("valid regex"));
-    let command = LINE_CONTINUATION.replace_all(command, "$1");
+    // 扱って失敗するため、先に取り除く。引用符の中とほかのエスケープは、そのまま残す
+    static QUOTED_OR_CONTINUATION: Lazy<Regex> = Lazy::new(|| {
+        Regex::new(r#"(?s)'[^']*'|"(?:\\.|[^"\\])*"|(?P<continuation>\\\r?\n)|\\."#)
+            .expect("valid regex")
+    });
+    let command =
+        QUOTED_OR_CONTINUATION.replace_all(command, |found: &regex::Captures| {
+            match found.name("continuation") {
+                Some(_) => String::new(),
+                None => found[0].to_string(),
+            }
+        });
 
     shlex::split(&command).ok_or_else(|| "Unclosed quote or trailing backslash".to_string())
 }

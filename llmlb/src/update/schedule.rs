@@ -62,7 +62,7 @@ impl ScheduleStore {
     /// Load the current schedule (if any).
     pub fn load(&self) -> Result<Option<UpdateSchedule>> {
         for path in [&self.candidate, &self.stable] {
-            if !path.exists() {
+            if !path.try_exists()? {
                 continue;
             }
             let content = fs::read_to_string(path)
@@ -97,7 +97,7 @@ impl ScheduleStore {
     /// 旧版へ戻している間に作られた正式版の予約があれば、RC版の予約を消した後に現れる。
     pub fn remove(&self) -> Result<bool> {
         for path in [&self.candidate, &self.stable] {
-            if !path.exists() {
+            if !path.try_exists()? {
                 continue;
             }
             // 空白だけのファイルは予約とみなさない（`load` と同じ）。読めないものは消せるようにする
@@ -115,6 +115,13 @@ impl ScheduleStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn metadata_errors_are_not_missing_schedules() {
+        let store = ScheduleStore::new(Path::new("invalid\0path"));
+        assert!(store.load().is_err());
+        assert!(store.remove().is_err());
+    }
 
     #[test]
     fn schedule_roundtrip() {

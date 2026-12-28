@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react'
+import { useState, useMemo, useEffect, useRef, type RefObject } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { systemApi, type CreateScheduleRequest, type SystemInfo, type UpdateState, type ScheduleInfo, type HistoryEntry } from '@/lib/api/system'
 import { queryKeys } from '@/lib/queryKeys'
@@ -24,6 +24,8 @@ export interface SystemUpdateViewModel {
   isCheckingUpdate: boolean
   isCooldown: boolean
   isCandidateDialogOpen: boolean
+  checkButtonRef: RefObject<HTMLButtonElement | null>
+  onCandidateCloseAutoFocus: (event: Event) => void
   setIsCandidateDialogOpen: (open: boolean) => void
   approvalVersion: string | null
   approvalIsCandidate: boolean
@@ -120,6 +122,8 @@ export function useSystemUpdateViewModel(systemInfo: SystemInfo | undefined, isA
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false)
   const [isCooldown, setIsCooldown] = useState(false)
   const [isCandidateDialogOpen, setIsCandidateDialogOpen] = useState(false)
+  const candidateOpener = useRef<HTMLElement | null>(null)
+  const checkButtonRef = useRef<HTMLButtonElement>(null)
   const [approval, setApproval] = useState<Approval>({ version: null })
   const [isRollbackDialogOpen, setIsRollbackDialogOpen] = useState(false)
   const [isRollingBack, setIsRollingBack] = useState(false)
@@ -371,6 +375,8 @@ export function useSystemUpdateViewModel(systemInfo: SystemInfo | undefined, isA
 
     const requestApproval = async (requested: Approval) => {
       if (updateIsCandidate) {
+        const opener = document.activeElement
+        candidateOpener.current = opener instanceof HTMLElement ? opener : null
         setApproval(requested)
         setIsCandidateDialogOpen(true)
       } else {
@@ -492,6 +498,17 @@ export function useSystemUpdateViewModel(systemInfo: SystemInfo | undefined, isA
       setIsForceUpdateDialogOpen(open)
     },
     isCandidateDialogOpen, setIsCandidateDialogOpen,
+    checkButtonRef,
+    onCandidateCloseAutoFocus: (event) => {
+      event.preventDefault()
+      const opener = candidateOpener.current
+      candidateOpener.current = null
+      // Immediate updates close Settings and unmount the original button.
+      opener?.focus()
+      if (!opener || document.activeElement !== opener || opener === document.body) {
+        checkButtonRef.current?.focus()
+      }
+    },
     approvalVersion: approval.version,
     approvalIsCandidate: isReleaseCandidate(approval.version),
     approvalIsForSchedule: approval.schedule !== undefined,

@@ -7,7 +7,7 @@ use super::github::{parse_tag_to_version, GitHubRelease};
 use super::schedule::UpdateSchedule;
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 use super::tray::notify_tray_up_to_date;
-use super::{UpdateManager, UpdateState};
+use super::{PayloadState, UpdateManager, UpdateState};
 use crate::common::error::LbError;
 use crate::db::settings::SettingsStorage;
 use semver::Version;
@@ -124,7 +124,7 @@ pub(super) fn select_release(
 
 /// 記録があればそれだけを残し、なければフォルダーごと消す
 fn remove_all_but_log(dir: &Path) -> std::io::Result<()> {
-    if !dir.join(HELPER_LOG_FILE).exists() {
+    if !dir.join(HELPER_LOG_FILE).try_exists()? {
         return fs::remove_dir_all(dir);
     }
     for entry in fs::read_dir(dir)? {
@@ -219,6 +219,21 @@ impl UpdateManager {
                 }
             }
         }
+        // 一部だけ削除された場合や、削除後に設定の保存が失敗した場合も再取得させる。
+        if let UpdateState::Available {
+            latest, payload, ..
+        } = &mut *state
+        {
+            if matches!(payload, PayloadState::Ready { .. })
+                && Version::parse(latest).is_ok_and(|version| !channel.includes(&version))
+            {
+                *payload = PayloadState::NotReady;
+                self.notify_state_changed();
+            }
+        }
+        self.remove_excluded_downloads(channel).map_err(|error| {
+            LbError::Internal(format!("Failed to remove downloaded updates: {error}"))
+        })?;
         SettingsStorage::new(pool.clone())
             .set_audited(
                 actor,
@@ -239,7 +254,6 @@ impl UpdateManager {
         // 前の候補の通知が後から届かないよう、ロックの中で知らせる
         #[cfg(any(target_os = "windows", target_os = "macos"))]
         notify_tray_up_to_date(&self.inner.tray_proxy).await;
-        self.discard_excluded_downloads(&state);
         drop(state);
         self.notify_state_changed();
         Ok(true)
@@ -264,11 +278,19 @@ impl UpdateManager {
     /// 実行中の版のフォルダーと、更新の失敗を調べるための記録は残す。消す間にチャンネルが切り替わって
     /// 必要な配布物まで消すことがないよう、状態のロックを持って呼ぶ。
     pub(super) fn discard_excluded_downloads(&self, _locked: &UpdateState) {
-        let channel = self.channel();
-        let Ok(entries) = fs::read_dir(&self.inner.updates_dir) else {
-            return;
+        if let Err(error) = self.remove_excluded_downloads(self.channel()) {
+            tracing::warn!("Failed to remove downloaded updates: {error}");
+        }
+    }
+
+    fn remove_excluded_downloads(&self, channel: UpdateChannel) -> std::io::Result<()> {
+        let entries = match fs::read_dir(&self.inner.updates_dir) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error),
         };
-        for entry in entries.flatten() {
+        for entry in entries {
+            let entry = entry?;
             let name = entry.file_name();
             let Some(version) = name.to_str().and_then(|name| Version::parse(name).ok()) else {
                 continue;
@@ -276,9 +298,8 @@ impl UpdateManager {
             if channel.includes(&version) || version == self.inner.current_version {
                 continue;
             }
-            if let Err(error) = remove_all_but_log(&entry.path()) {
-                tracing::warn!("Failed to remove the downloaded update v{version}: {error}");
-            }
+            remove_all_but_log(&entry.path())?;
         }
+        Ok(())
     }
 }

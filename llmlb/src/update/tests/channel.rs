@@ -656,6 +656,58 @@ async fn a_candidate_is_not_left_where_an_older_program_reads_it() {
 }
 
 #[tokio::test]
+async fn a_failed_download_removal_keeps_the_channel() {
+    let w = World::new().await;
+    w.switch(ReleaseCandidates).await.unwrap();
+    let before = w.manager.selection();
+    let blocked = w.download_dir("99.0.0-rc.1");
+    fs::create_dir_all(blocked.parent().unwrap()).unwrap();
+    fs::write(&blocked, "not a directory").unwrap();
+
+    assert!(w.switch(Stable).await.is_err());
+    assert_eq!(w.manager.selection(), before);
+    assert_eq!(w.stored().await.as_deref(), Some("release_candidates"));
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM management_events")
+        .fetch_one(&w.pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 1);
+}
+
+#[tokio::test]
+async fn a_deleted_payload_is_not_ready_if_saving_the_switch_fails() {
+    let w = World::new().await;
+    w.serve_both().await;
+    w.switch(ReleaseCandidates).await.unwrap();
+    w.manager.check_only(true).await.unwrap();
+    let version = "99.0.0-rc.1";
+    w.add_download(version);
+    let binary_path = w.download_dir(version).join("payload");
+    if let UpdateState::Available { payload, .. } = &mut *w.manager.inner.state.write().await {
+        *payload = PayloadState::Ready {
+            kind: PayloadKind::Portable {
+                binary_path: binary_path.display().to_string(),
+            },
+        };
+    }
+    sqlx::query("DROP TABLE management_events")
+        .execute(&w.pool)
+        .await
+        .unwrap();
+
+    assert!(w.switch(Stable).await.is_err());
+    assert_eq!(w.manager.channel(), ReleaseCandidates);
+    assert!(!binary_path.exists());
+    assert!(matches!(
+        w.manager.state().await,
+        UpdateState::Available {
+            payload: PayloadState::NotReady,
+            ..
+        }
+    ));
+}
+
+#[tokio::test]
 async fn the_channel_stays_if_the_previous_result_cannot_be_removed() {
     let w = World::new().await;
     // フォルダーは、ファイルとして削除できない

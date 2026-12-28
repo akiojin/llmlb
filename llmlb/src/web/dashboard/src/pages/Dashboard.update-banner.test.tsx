@@ -483,6 +483,27 @@ describe('Dashboard update banner', () => {
       expect(await screen.findByText(toast)).toBeInTheDocument()
     })
 
+    it.each(['Cancel', 'Escape'])('returns focus to Restart after %s', async (close) => {
+      const { user } = await renderDashboard({ update: candidate('6.3.0-rc.2') })
+      const opener = await screen.findByRole('button', { name: 'Restart to update' })
+      await user.click(opener)
+      const dialog = await screen.findByRole('alertdialog')
+      if (close === 'Escape') await user.keyboard('{Escape}')
+      else await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+      await waitFor(() => expect(opener).toHaveFocus())
+    })
+
+    it('focuses Check for updates when immediate approval closes Settings', async () => {
+      const { user } = await renderDashboard({ update: candidate('6.3.0-rc.2') })
+      await user.click(await screen.findByRole('button', { name: 'Settings' }))
+      const settings = await screen.findByRole('dialog', { name: 'Settings' })
+      await user.click(within(settings).getByRole('tab', { name: 'Schedule' }))
+      await user.click(within(settings).getByRole('button', { name: 'Apply now' }))
+      await screen.findByRole('alertdialog')
+      await user.keyboard('{Escape}')
+      await waitFor(() => expect(button('Check for updates')).toHaveFocus())
+    })
+
     it('installs a release candidate only after confirmation', async () => {
       const applyUpdate = vi.spyOn(systemApi, 'applyUpdate').mockResolvedValue({ queued: false, mode: 'normal' })
       const { user } = await renderDashboard({ update: candidate('6.3.0-rc.2') })
@@ -535,6 +556,7 @@ describe('Dashboard update banner', () => {
       expect(dialog).toHaveTextContent('Rollback restores the program only, not the database.')
       await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
       expect(createSchedule).not.toHaveBeenCalled()
+      await waitFor(() => expect(button('Schedule')).toHaveFocus())
 
       await user.click(await screen.findByRole('button', { name: 'Schedule' }))
       await user.click(within(await screen.findByRole('alertdialog', { name: title })).getByRole('button', { name: 'Schedule' }))

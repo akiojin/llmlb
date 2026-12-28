@@ -71,6 +71,7 @@ export default function Dashboard() {
   const {
     isApplyingUpdate, isApplyingForceUpdate, isForceUpdateDialogOpen, setIsForceUpdateDialogOpen,
     isCandidateDialogOpen, setIsCandidateDialogOpen,
+    checkButtonRef, onCandidateCloseAutoFocus,
     approvalVersion, approvalIsCandidate, approvalIsForSchedule,
     isCheckingUpdate, isCooldown, isRollbackDialogOpen, setIsRollbackDialogOpen, isRollingBack,
     isSettingsOpen, setIsSettingsOpen, scheduleMode, setScheduleMode, scheduledAt, setScheduledAt,
@@ -279,6 +280,7 @@ export default function Dashboard() {
 
             <Button
               variant="outline"
+              ref={checkButtonRef}
               onClick={onCheck}
               disabled={!canCheck || isCheckingUpdate || isApplyingUpdate || isApplyingForceUpdate}
               title={
@@ -338,7 +340,7 @@ export default function Dashboard() {
               </Button>
             )}
             <AlertDialog open={isCandidateDialogOpen} onOpenChange={setIsCandidateDialogOpen}>
-              <AlertDialogContent>
+              <AlertDialogContent onCloseAutoFocus={onCandidateCloseAutoFocus}>
                 <AlertDialogHeader>
                   <AlertDialogTitle>
                     {`${approvalIsForSchedule ? 'Schedule' : 'Install'} release candidate v${approvalVersion}?`}

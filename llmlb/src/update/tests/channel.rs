@@ -120,22 +120,25 @@ async fn pool() -> SqlitePool {
 }
 
 #[tokio::test]
-async fn anything_but_a_stored_release_candidate_channel_means_stable() {
+async fn a_missing_or_unknown_channel_means_stable_but_a_read_error_does_not() {
     let pool = pool().await;
     let settings = SettingsStorage::new(pool.clone());
-    assert_eq!(load_channel(&pool).await, Stable);
+    assert_eq!(load_channel(&pool).await.unwrap(), Stable);
     settings
         .set_setting(KEY_UPDATE_CHANNEL, "nightly")
         .await
         .unwrap();
-    assert_eq!(load_channel(&pool).await, Stable);
+    assert_eq!(load_channel(&pool).await.unwrap(), Stable);
     settings
         .set_setting(KEY_UPDATE_CHANNEL, "release_candidates")
         .await
         .unwrap();
-    assert_eq!(load_channel(&pool).await, ReleaseCandidates);
+    assert_eq!(load_channel(&pool).await.unwrap(), ReleaseCandidates);
     pool.close().await;
-    assert_eq!(load_channel(&pool).await, Stable);
+    assert!(matches!(
+        load_channel(&pool).await,
+        Err(LbError::Database(_))
+    ));
 }
 
 /// 試験用の GitHub と、一時ディレクトリを使う更新マネージャー
@@ -174,7 +177,7 @@ impl World {
     async fn restart(&mut self) {
         self.manager = Self::start(&self.github, &self.data);
         self.manager
-            .restore_channel(load_channel(&self.pool).await)
+            .restore_channel(load_channel(&self.pool).await.unwrap())
             .await;
     }
 
@@ -705,6 +708,54 @@ async fn a_deleted_payload_is_not_ready_if_saving_the_switch_fails() {
             ..
         }
     ));
+}
+
+#[tokio::test]
+async fn a_late_download_cannot_register_a_payload_deleted_by_a_failed_switch() {
+    let w = World::new().await;
+    w.serve_both().await;
+    w.switch(ReleaseCandidates).await.unwrap();
+    w.manager.check_only(true).await.unwrap();
+    let selection = w.manager.selection();
+    let version = "99.0.0-rc.1";
+    w.add_download(version);
+    let binary = w.download_dir(version).join("payload");
+    let kind = PayloadKind::Portable {
+        binary_path: binary.display().to_string(),
+    };
+    if let UpdateState::Available { payload, .. } = &mut *w.manager.inner.state.write().await {
+        *payload = PayloadState::Downloading {
+            started_at: Utc::now(),
+            downloaded_bytes: None,
+            total_bytes: None,
+        };
+    }
+    sqlx::query("DROP TABLE management_events")
+        .execute(&w.pool)
+        .await
+        .unwrap();
+    assert!(w.switch(Stable).await.is_err());
+    assert_eq!(w.manager.selection(), selection);
+    assert!(!binary.exists());
+
+    // 展開直後に切替が割り込み、完了登録だけが切替失敗後に行われる。
+    assert!(w
+        .manager
+        .register_payload(selection, version, kind.clone())
+        .await
+        .is_err());
+    assert!(matches!(
+        w.manager.state().await,
+        UpdateState::Available {
+            payload: PayloadState::NotReady,
+            ..
+        }
+    ));
+    w.add_download(version);
+    w.manager
+        .register_payload(selection, version, kind)
+        .await
+        .unwrap();
 }
 
 #[tokio::test]

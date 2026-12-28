@@ -87,21 +87,17 @@ pub(crate) fn candidate_confirmation(version: &str) -> Option<String> {
     })
 }
 
-/// 保存されているチャンネルを読む。未設定、読めない、知らない値はどれも正式版だけとする
-pub async fn load_channel(pool: &SqlitePool) -> UpdateChannel {
-    match SettingsStorage::new(pool.clone())
+/// 未設定と未知の値だけを正式版扱いにし、読込失敗は起動側に返す。
+pub async fn load_channel(pool: &SqlitePool) -> Result<UpdateChannel, LbError> {
+    let value = SettingsStorage::new(pool.clone())
         .get_setting(KEY_UPDATE_CHANNEL)
-        .await
-    {
-        Ok(Some(value)) if value == UpdateChannel::ReleaseCandidates.as_str() => {
+        .await?;
+    Ok(match value {
+        Some(value) if value == UpdateChannel::ReleaseCandidates.as_str() => {
             UpdateChannel::ReleaseCandidates
         }
-        Ok(_) => UpdateChannel::Stable,
-        Err(error) => {
-            tracing::warn!("Failed to load the update channel, using stable: {error}");
-            UpdateChannel::Stable
-        }
-    }
+        _ => UpdateChannel::Stable,
+    })
 }
 
 /// 現行版より新しく、チャンネルの範囲に入る版のうち、版数が最も新しいものを選ぶ

@@ -76,20 +76,7 @@ impl UpdateManager {
             return Err(anyhow!("The update channel was changed"));
         };
         match prepared {
-            Ok(kind) => {
-                {
-                    let mut st = self.inner.state.write().await;
-                    let Some(payload) = self.payload_of(&mut st, selection, &latest) else {
-                        self.discard_excluded_downloads(&st);
-                        return Err(anyhow!("The available update is no longer v{latest}"));
-                    };
-                    *payload = PayloadState::Ready { kind: kind.clone() };
-                    #[cfg(any(target_os = "windows", target_os = "macos"))]
-                    notify_tray_ready(&self.inner.tray_proxy).await;
-                }
-
-                Ok(kind)
-            }
+            Ok(kind) => self.register_payload(selection, &latest, kind).await,
             Err(err) => {
                 // 準備のどこで失敗しても `Downloading` を残さず、失敗理由を表示できるようにする (#760)。
                 self.set_payload_error(selection, &latest, format!("{err:#}"))
@@ -97,6 +84,37 @@ impl UpdateManager {
                 Err(err)
             }
         }
+    }
+
+    /// 準備の完了を、取得を始めた候補に登録する。
+    pub(super) async fn register_payload(
+        &self,
+        selection: Selection,
+        latest: &str,
+        kind: PayloadKind,
+    ) -> Result<PayloadKind> {
+        let mut st = self.inner.state.write().await;
+        let Some(payload) = self.payload_of(&mut st, selection, latest) else {
+            self.discard_excluded_downloads(&st);
+            return Err(anyhow!("The available update is no longer v{latest}"));
+        };
+        // 切替が配布物を削除した後に設定保存で失敗すると、選択と版は変わらない。
+        // 切替と同じロック内で、適用に使うファイルが残っていることも確認する。
+        let path = match &kind {
+            PayloadKind::Portable { binary_path } => binary_path,
+            PayloadKind::Installer { installer_path, .. } => installer_path,
+        };
+        if !Path::new(path).is_file() {
+            *payload = PayloadState::NotReady;
+            self.notify_state_changed();
+            return Err(anyhow!(
+                "The prepared update file for v{latest} is unavailable: {path}"
+            ));
+        }
+        *payload = PayloadState::Ready { kind: kind.clone() };
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        notify_tray_ready(&self.inner.tray_proxy).await;
+        Ok(kind)
     }
 
     /// 適用プランを選び、アーティファクトをダウンロード・展開して PayloadKind を確定する。

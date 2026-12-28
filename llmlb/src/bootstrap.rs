@@ -77,6 +77,9 @@ async fn initialize_inner(
     crate::db::migrations::run_migrations(&db_pool)
         .await
         .expect("Failed to run database migrations");
+    let update_channel = crate::update::load_channel(&db_pool)
+        .await
+        .expect("Failed to load the update channel");
 
     info!("Initializing storage at ~/.llmlb/");
 
@@ -181,9 +184,7 @@ async fn initialize_inner(
         shutdown.clone(),
     )
     .expect("Failed to initialize update manager");
-    update_manager
-        .restore_channel(crate::update::load_channel(&db_pool).await)
-        .await;
+    update_manager.restore_channel(update_channel).await;
 
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     {

@@ -444,11 +444,12 @@ async fn test_recovered_endpoint_is_routable_again() {
     fail_health_checks_until_offline(&checker, &client, server.addr(), &endpoint_id).await;
 
     // 上流の推論 API は生きているので、この拒否は上流の障害ではなく llmlb の振り分けによる。
-    // オンラインの提供元がないモデルは「存在しないモデル」として拒否される
+    // 提供元が停止中のモデルは「存在しないモデル」ではなく、一時的に利用できないものとして
+    // 拒否される（#1059）
     let response = chat_through_proxy(&client, server.addr()).await;
     assert_eq!(
         response.status(),
-        reqwest::StatusCode::NOT_FOUND,
+        reqwest::StatusCode::SERVICE_UNAVAILABLE,
         "an offline endpoint must not receive requests"
     );
 

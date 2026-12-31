@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     fs,
     path::{Path, PathBuf},
+    sync::{Arc, Mutex},
 };
 
 /// Schedule mode for an update.
@@ -48,6 +49,8 @@ pub struct UpdateSchedule {
 pub struct ScheduleStore {
     stable: PathBuf,
     candidate: PathBuf,
+    processing: PathBuf,
+    active: Arc<Mutex<Option<UpdateSchedule>>>,
 }
 
 impl ScheduleStore {
@@ -56,11 +59,21 @@ impl ScheduleStore {
         Self {
             stable: data_dir.join("update-schedule.json"),
             candidate: data_dir.join("update-schedule-rc.json"),
+            processing: data_dir.join("update-schedule.processing"),
+            active: Arc::default(),
         }
     }
 
     /// Load the current schedule (if any).
     pub fn load(&self) -> Result<Option<UpdateSchedule>> {
+        let active = self.active.lock().unwrap();
+        if let Some(schedule) = active.as_ref() {
+            return Ok(Some(schedule.clone()));
+        }
+        self.load_pending()
+    }
+
+    fn load_pending(&self) -> Result<Option<UpdateSchedule>> {
         for path in [&self.candidate, &self.stable] {
             if !path.try_exists()? {
                 continue;
@@ -76,13 +89,56 @@ impl ScheduleStore {
         Ok(None)
     }
 
-    /// Save a schedule (overwrites any existing one for the same kind of release).
-    pub fn save(&self, schedule: &UpdateSchedule) -> Result<()> {
-        let path = if targets_release_candidate(schedule) {
+    fn path_for(&self, schedule: &UpdateSchedule) -> &Path {
+        if targets_release_candidate(schedule) {
             &self.candidate
         } else {
             &self.stable
-        };
+        }
+    }
+
+    // 取得中も表示と取消しを可能にする。再起動後は処理中のファイルを復元しない。
+    pub(super) fn begin_attempt(&self, schedule: &UpdateSchedule) -> Result<()> {
+        let mut active = self.active.lock().unwrap();
+        anyhow::ensure!(active.is_none(), "Update schedule already in progress");
+        anyhow::ensure!(
+            self.load_pending()?.as_ref() == Some(schedule),
+            "Update schedule has changed"
+        );
+        fs::rename(self.path_for(schedule), &self.processing)
+            .context("Failed to claim the update schedule")?;
+        *active = Some(schedule.clone());
+        Ok(())
+    }
+
+    // 失敗後はファイルの削除に失敗しても承認を失効させる。
+    pub(super) fn discard_failed_attempt(&self, schedule: &UpdateSchedule) -> bool {
+        let mut active = self.active.lock().unwrap();
+        if active.as_ref() != Some(schedule) {
+            return false;
+        }
+        *active = None;
+        if let Err(error) = fs::remove_file(&self.processing) {
+            tracing::warn!("Failed to remove the failed update schedule: {error}");
+        }
+        true
+    }
+
+    /// 起動時と監視時は未実行の予約だけを読み、終了済みの予約は削除だけを再試行する。
+    pub(super) fn next_pending(&self) -> Result<Option<UpdateSchedule>> {
+        let active = self.active.lock().unwrap();
+        if active.is_some() {
+            return Ok(None);
+        }
+        if self.processing.try_exists()? {
+            fs::remove_file(&self.processing).context("Failed to clean up update schedule")?;
+        }
+        self.load_pending()
+    }
+
+    /// Save a schedule (overwrites any existing one for the same kind of release).
+    pub fn save(&self, schedule: &UpdateSchedule) -> Result<()> {
+        let path = self.path_for(schedule);
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).ok();
         }
@@ -96,6 +152,12 @@ impl ScheduleStore {
     ///
     /// 旧版へ戻している間に作られた正式版の予約があれば、RC版の予約を消した後に現れる。
     pub fn remove(&self) -> Result<bool> {
+        let mut active = self.active.lock().unwrap();
+        if active.is_some() {
+            fs::remove_file(&self.processing).context("Failed to remove active update schedule")?;
+            *active = None;
+            return Ok(true);
+        }
         for path in [&self.candidate, &self.stable] {
             if !path.try_exists()? {
                 continue;
@@ -121,6 +183,32 @@ mod tests {
         let store = ScheduleStore::new(Path::new("invalid\0path"));
         assert!(store.load().is_err());
         assert!(store.remove().is_err());
+    }
+
+    #[test]
+    fn active_candidate_can_be_cancelled_without_losing_a_later_schedule() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ScheduleStore::new(dir.path());
+        let candidate = UpdateSchedule {
+            mode: ScheduleMode::Immediate,
+            scheduled_at: None,
+            scheduled_by: "admin".into(),
+            target_version: "6.8.0-rc.2".into(),
+            created_at: Utc::now(),
+        };
+        store.save(&candidate).unwrap();
+        store.begin_attempt(&candidate).unwrap();
+        assert_eq!(store.next_pending().unwrap(), None);
+        assert_eq!(store.load().unwrap().as_ref(), Some(&candidate));
+        assert!(store.remove().unwrap());
+        let later = UpdateSchedule {
+            target_version: "6.8.0".into(),
+            ..candidate.clone()
+        };
+        store.save(&later).unwrap();
+        assert!(!store.discard_failed_attempt(&candidate));
+        assert!(store.begin_attempt(&candidate).is_err());
+        assert_eq!(store.next_pending().unwrap(), Some(later));
     }
 
     #[test]

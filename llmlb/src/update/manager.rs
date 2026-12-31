@@ -397,7 +397,7 @@ impl UpdateManager {
     /// - `Immediate`: triggers apply right away.
     /// - `Idle` / `Scheduled`: the schedule loop will pick it up.
     pub(super) fn restore_schedule(&self) {
-        match self.inner.schedule_store.load() {
+        match self.inner.schedule_store.next_pending() {
             Ok(Some(sched)) => {
                 tracing::info!(
                     "restored update schedule: mode={:?}, target={}",
@@ -435,7 +435,7 @@ impl UpdateManager {
 
                 // 予約を適用の要求に替え終わるまで、チャンネルの切替を割り込ませない
                 let state = mgr.inner.state.read().await;
-                let sched = match mgr.inner.schedule_store.load() {
+                let sched = match mgr.inner.schedule_store.next_pending() {
                     Ok(Some(s)) => s,
                     _ => continue,
                 };

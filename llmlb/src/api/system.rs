@@ -20,9 +20,30 @@ struct SystemInfoResponse {
     version: String,
     pid: u32,
     in_flight: usize,
+    #[serde(serialize_with = "serialize_public_update")]
     update: crate::update::UpdateState,
     schedule: Option<crate::update::schedule::UpdateSchedule>,
     rollback_available: bool,
+}
+
+// GET /api/system は認証不要。配布物の種類は知らせ、端末固有のパスは返さない。
+fn serialize_public_update<S: serde::Serializer>(
+    update: &crate::update::UpdateState,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    use crate::update::{PayloadKind, PayloadState, UpdateState};
+    let mut public = update.clone();
+    if let UpdateState::Available {
+        payload: PayloadState::Ready { kind },
+        ..
+    } = &mut public
+    {
+        match kind {
+            PayloadKind::Portable { binary_path } => binary_path.clear(),
+            PayloadKind::Installer { installer_path, .. } => installer_path.clear(),
+        }
+    }
+    public.serialize(serializer)
 }
 
 #[derive(Debug, Serialize)]

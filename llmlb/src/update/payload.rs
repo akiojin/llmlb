@@ -36,6 +36,9 @@ impl UpdateManager {
             let mut st = self.inner.state.write().await;
             if let Some(request) = request {
                 self.check_request(request, &st)?;
+                if let Some(schedule) = &request.schedule {
+                    self.inner.schedule_store.begin_attempt(schedule)?;
+                }
             }
             let UpdateState::Available {
                 latest,

@@ -24,6 +24,15 @@ impl UpdateManager {
         error: &anyhow::Error,
     ) {
         let state = self.inner.state.write().await;
+        let is_valid = self.check_request(request, &state).is_ok();
+        let discarded = request
+            .schedule
+            .as_ref()
+            .is_some_and(|schedule| self.inner.schedule_store.discard_failed_attempt(schedule));
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        if discarded {
+            self.notify_tray_schedule(self.get_schedule().ok().flatten());
+        }
         if self.selection() != request.selection {
             return;
         }
@@ -31,14 +40,15 @@ impl UpdateManager {
         if !request.started && state.is_in_progress() {
             return;
         }
-        let is_valid = self.check_request(request, &state).is_ok();
-        // 始める前に無効になった予約は、取り消されたか、対象の版を示したまま残っている
+        // 失効した予約の失敗で新しい候補や予約を書き換えない
         if !request.started && !is_valid && request.schedule.is_some() {
             return;
         }
-        let finished = self.finish_schedule(|stored| Some(stored) == request.schedule.as_ref());
-        if let Err(error) = finished {
-            tracing::warn!("{error:#}");
+        if !discarded {
+            let finished = self.finish_schedule(|stored| Some(stored) == request.schedule.as_ref());
+            if let Err(error) = finished {
+                tracing::warn!("{error:#}");
+            }
         }
         let is_gone = request.version.is_some()
             && !state.is_in_progress()

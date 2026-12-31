@@ -544,16 +544,7 @@ async fn failed_schedule_cleanup_never_replays_the_approval() {
     assert_eq!(manager.get_schedule().unwrap(), request.schedule);
 
     // ファイルを同名のディレクトリに置き換え、特権実行でも remove_file を失敗させる。
-    let file = fs::read_dir(tmp.path())
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .find(|path| {
-            path.file_name()
-                .unwrap()
-                .to_string_lossy()
-                .starts_with("update-schedule")
-        })
-        .unwrap();
+    let file = tmp.path().join("update-schedule.processing");
     let saved = tmp.path().join("saved");
     fs::rename(&file, &saved).unwrap();
     fs::create_dir(&file).unwrap();

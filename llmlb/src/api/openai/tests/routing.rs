@@ -106,15 +106,9 @@ async fn chat_image_input_routes_to_image_input_endpoint() {
 }
 
 async fn send_image_chat(state: &AppState, model: &str) -> (StatusCode, serde_json::Value) {
-    use axum::extract::{ConnectInfo, State};
-    use axum::response::IntoResponse;
-
-    let response = super::chat_completions(
-        ConnectInfo("127.0.0.1:0".parse::<SocketAddr>().unwrap()),
-        HeaderMap::new(),
-        State(state.clone()),
-        None,
-        Json(json!({
+    send_chat(
+        state,
+        json!({
             "model": model,
             "messages": [{
                 "role": "user",
@@ -123,7 +117,24 @@ async fn send_image_chat(state: &AppState, model: &str) -> (StatusCode, serde_js
                     {"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw0KGgo="}}
                 ]
             }]
-        })),
+        }),
+    )
+    .await
+}
+
+async fn send_chat(
+    state: &AppState,
+    payload: serde_json::Value,
+) -> (StatusCode, serde_json::Value) {
+    use axum::extract::{ConnectInfo, State};
+    use axum::response::IntoResponse;
+
+    let response = super::chat_completions(
+        ConnectInfo("127.0.0.1:0".parse::<SocketAddr>().unwrap()),
+        HeaderMap::new(),
+        State(state.clone()),
+        None,
+        Json(payload),
     )
     .await
     .unwrap_or_else(|error| error.into_response());
@@ -203,6 +214,100 @@ async fn chat_image_input_with_offline_capable_endpoint_reports_unavailability()
     let message = body["error"]["message"].as_str().expect("message");
     assert!(message.contains("image input"), "{message}");
     assert!(message.contains("mixed-model"), "{message}");
+    std::env::remove_var("LLMLB_DATA_DIR");
+}
+
+/// #1059 AC-2: 同期だけで登録した唯一の提供先が停止しても、未知モデルの 404 にはせず、
+/// 停止中である旨の 503 を返す。
+#[tokio::test]
+#[serial]
+async fn chat_image_input_with_only_synced_endpoint_offline_reports_unavailability() {
+    use crate::types::endpoint::{Endpoint, EndpointStatus, EndpointType};
+
+    let _guard = TEST_LOCK.lock().await;
+    let (state, _dir) = create_state_with_tempdir().await;
+    let strata = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/models"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "object": "list",
+            "data": [{
+                "id": "qwen4-35b-a3b-ultra",
+                "object": "model",
+                "owned_by": "strata",
+                "architecture": {
+                    "input_modalities": ["text", "image"],
+                    "output_modalities": ["text"]
+                }
+            }]
+        })))
+        .mount(&strata)
+        .await;
+
+    // モデルは同期でだけ登録する。models テーブルにも、別の提供先にも載せない。
+    let registry = &state.balancer.endpoint_registry;
+    let mut endpoint = Endpoint::new("Strata".to_string(), strata.uri(), EndpointType::Strata);
+    endpoint.status = EndpointStatus::Online;
+    let endpoint_id = endpoint.id;
+    registry.add(endpoint).await.expect("add endpoint");
+    crate::sync::sync_models_with_type(
+        &state.db_pool,
+        &state.http_client,
+        endpoint_id,
+        &strata.uri(),
+        None,
+        5,
+        Some(EndpointType::Strata),
+    )
+    .await
+    .expect("sync models");
+    registry
+        .refresh_model_mappings(endpoint_id)
+        .await
+        .expect("refresh model mappings");
+    assert!(
+        crate::api::models::load_registered_model(&state.db_pool, "qwen4-35b-a3b-ultra")
+            .await
+            .expect("load registered model")
+            .is_none(),
+        "the model must be known only through the endpoint sync"
+    );
+
+    registry
+        .update_status(endpoint_id, EndpointStatus::Offline, None, None)
+        .await
+        .expect("mark endpoint offline");
+
+    let (status, body) = send_image_chat(&state, "qwen4-35b-a3b-ultra").await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert_eq!(body["error"]["code"], "no_capable_nodes");
+    let message = body["error"]["message"].as_str().expect("message");
+    assert!(message.contains("qwen4-35b-a3b-ultra"), "{message}");
+    assert!(message.contains("supports image input"), "{message}");
+    assert!(message.contains("currently unavailable"), "{message}");
+
+    // テキストのみの要求でも、停止中のモデルを「存在しない」とは答えない。
+    let (status, body) = send_chat(
+        &state,
+        json!({
+            "model": "qwen4-35b-a3b-ultra",
+            "messages": [{"role": "user", "content": "hello"}]
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert_eq!(body["error"]["code"], "no_capable_nodes");
+
+    // どの提供先も知らないモデルは、従来どおり 404 のまま。
+    let (status, body) = send_image_chat(&state, "unknown-model").await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .expect("message")
+            .contains("does not exist"),
+        "{body}"
+    );
     std::env::remove_var("LLMLB_DATA_DIR");
 }
 

@@ -17,6 +17,8 @@ pub struct ParsedModel {
     pub capabilities: Option<Vec<String>>,
     /// Upstream-reported API surfaces.
     pub supported_apis: Vec<SupportedAPI>,
+    /// 一覧が画像入力への非対応を明示したか。申告が無い場合は false（#1059）。
+    pub denies_image_input: bool,
 }
 
 /// レスポンスの形式
@@ -121,6 +123,7 @@ fn parsed_model_from_value(
         id: id.to_string(),
         capabilities: (!capabilities.is_empty()).then_some(capabilities),
         supported_apis,
+        denies_image_input: false,
     }
 }
 
@@ -368,6 +371,45 @@ mod tests {
             Some(&["image_input".to_string()][..])
         );
         assert!(models[0].supported_apis.contains(&SupportedAPI::ImageInput));
+    }
+
+    /// #1059 AC-1: 一覧が `vision: false` と明示した場合だけを非対応の明示として扱い、
+    /// 申告が無い場合とは区別する。
+    #[test]
+    fn test_parse_distinguishes_denied_image_input_from_unreported() {
+        let json = json!({
+            "models": [
+                {"key": "denied", "capabilities": {"vision": false, "trained_for_tool_use": true}},
+                {"key": "denied-flag", "vision": false},
+                {"key": "unreported", "capabilities": {"trained_for_tool_use": true}},
+                {"key": "no-capabilities"},
+                {"key": "reported", "capabilities": {"vision": true}}
+            ]
+        });
+
+        let (models, _) = parse_models_response(&json);
+        let denied: Vec<(&str, bool)> = models
+            .iter()
+            .map(|model| (model.id.as_str(), model.denies_image_input))
+            .collect();
+
+        assert_eq!(
+            denied,
+            vec![
+                ("denied", true),
+                ("denied-flag", true),
+                ("unreported", false),
+                ("no-capabilities", false),
+                ("reported", false),
+            ]
+        );
+        for model in &models[..4] {
+            assert!(
+                !model.supported_apis.contains(&SupportedAPI::ImageInput),
+                "{} reports no image input",
+                model.id
+            );
+        }
     }
 
     #[test]

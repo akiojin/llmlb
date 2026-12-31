@@ -636,6 +636,40 @@ mod tests {
     }
 
     #[test]
+    fn public_system_info_hides_local_payload_paths() {
+        use crate::update::{InstallerKind, PayloadKind, PayloadState, UpdateState};
+        for kind in [
+            PayloadKind::Portable {
+                binary_path: "/private/llmlb".into(),
+            },
+            PayloadKind::Installer {
+                installer_path: "/private/update.pkg".into(),
+                kind: InstallerKind::MacPkg,
+            },
+        ] {
+            let resp = super::SystemInfoResponse {
+                version: "6.7.0".into(),
+                pid: 1,
+                in_flight: 0,
+                schedule: None,
+                rollback_available: false,
+                update: UpdateState::Available {
+                    current: "6.7.0".into(),
+                    latest: "6.8.0-rc.2".into(),
+                    release_url: "https://example.test".into(),
+                    portable_asset_url: None,
+                    installer_asset_url: None,
+                    checked_at: chrono::Utc::now(),
+                    payload: PayloadState::Ready { kind },
+                },
+            };
+            let json = serde_json::to_value(&resp).unwrap();
+            assert_eq!(json["update"]["payload"]["payload"], "ready");
+            assert!(!json.to_string().contains("/private/"));
+        }
+    }
+
+    #[test]
     fn check_update_response_serializes() {
         let resp = super::CheckUpdateResponse {
             update: crate::update::UpdateState::UpToDate { checked_at: None },

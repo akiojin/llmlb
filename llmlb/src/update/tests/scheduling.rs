@@ -526,3 +526,56 @@ async fn a_scheduled_candidate_is_not_left_where_an_older_program_reads_it() {
     manager.create_schedule(idle_schedule("98.0.0")).unwrap();
     assert!(shared.exists());
 }
+
+/// 取得失敗後に予約を削除できなくても、再起動・権限復旧で適用をやり直さない。
+#[tokio::test(start_paused = true)]
+async fn failed_schedule_cleanup_never_replays_the_approval() {
+    let (manager, mut request, tmp) = triggered_schedule().await;
+    let mut available = available_state_with_payload(PayloadState::NotReady);
+    if let UpdateState::Available {
+        portable_asset_url, ..
+    } = &mut available
+    {
+        *portable_asset_url = None;
+    }
+    *manager.inner.state.write().await = available.clone();
+    let error = manager.apply_flow(&mut request).await.unwrap_err();
+    assert!(error.to_string().contains("asset"), "{error:#}");
+    assert_eq!(manager.get_schedule().unwrap(), request.schedule);
+
+    // ファイルを同名のディレクトリに置き換え、特権実行でも remove_file を失敗させる。
+    let file = fs::read_dir(tmp.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| {
+            path.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("update-schedule")
+        })
+        .unwrap();
+    let saved = tmp.path().join("saved");
+    fs::rename(&file, &saved).unwrap();
+    fs::create_dir(&file).unwrap();
+    manager.record_request_failure(&request, &error).await;
+    fs::remove_dir(&file).unwrap();
+    fs::rename(saved, &file).unwrap();
+    assert_eq!(manager.get_schedule().unwrap(), None);
+    assert!(matches!(manager.state().await, UpdateState::Failed { .. }));
+
+    let restarted = UpdateManager::new_with_data_dir(
+        reqwest::Client::new(),
+        InferenceGate::default(),
+        ShutdownController::default(),
+        tmp.path(),
+    )
+    .unwrap();
+    *restarted.inner.state.write().await = available.clone();
+    restarted.restore_schedule();
+    assert_eq!(restarted.get_schedule().unwrap(), None);
+    assert_eq!(restarted.take_apply_request(), None);
+    *manager.inner.state.write().await = available;
+    let_schedule_loop_tick_three_times().await;
+    assert_eq!(manager.take_apply_request(), None);
+    assert!(!file.exists());
+}

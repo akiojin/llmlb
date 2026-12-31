@@ -1,5 +1,21 @@
-import { test, expect, errors, type WebSocketRoute } from '@playwright/test'
+import { test, expect, errors, type Page, type WebSocketRoute } from '@playwright/test'
 import { ensureDashboardLogin, openDashboardRoute } from '../../helpers/api-helpers'
+
+async function loginAndMonitorErrors(page: Page) {
+  const pageErrors: string[] = []
+  page.on('pageerror', (error) => pageErrors.push(error.message))
+  page.on('console', (message) => {
+    if (message.type() === 'error') pageErrors.push(message.text())
+  })
+
+  // Authenticate against the real server before navigation so the browser
+  // never produces an expected anonymous-session 401 console error.
+  const login = await page.request.post('/api/auth/login', {
+    data: { username: 'admin', password: 'test' },
+  })
+  expect(login.ok()).toBe(true)
+  return pageErrors
+}
 
 const API_BASE = process.env.BASE_URL || 'http://127.0.0.1:32768'
 
@@ -44,18 +60,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     test.use({ colorScheme })
 
     test('SUB-03: refreshes a cancelled schedule only after a system notification (#853)', async ({ page }, testInfo) => {
-      const pageErrors: string[] = []
-      page.on('pageerror', (error) => pageErrors.push(error.message))
-      page.on('console', (message) => {
-        if (message.type() === 'error') pageErrors.push(message.text())
-      })
-
-      // Authenticate against the real server before navigation so the browser
-      // never produces an expected anonymous-session 401 console error.
-      const login = await page.request.post('/api/auth/login', {
-        data: { username: 'admin', password: 'test' },
-      })
-      expect(login.ok()).toBe(true)
+      const pageErrors = await loginAndMonitorErrors(page)
 
       let dashboardSocket: WebSocketRoute | undefined
       await page.routeWebSocket('**/ws/dashboard', (socket) => {
@@ -174,6 +179,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     test.use({ colorScheme })
 
     test('SUB-04: offers and labels a release candidate only after the channel is switched (#1044)', async ({ page }, testInfo) => {
+      const pageErrors = await loginAndMonitorErrors(page)
       const stable = { state: 'up_to_date', checked_at: '2026-12-24T00:00:00Z' }
       const candidate = {
         state: 'available',
@@ -201,6 +207,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
       await ensureDashboardLogin(page)
       await openDashboardRoute(page, 'settings')
+      await expect.poll(() => page.locator('html').evaluate(el => el.classList.contains('dark'))).toBe(colorScheme === 'dark')
       const settings = page.getByRole('region', { name: 'Update channel' })
       const badge = page.getByText('Release candidate', { exact: true })
       await expect(settings.getByRole('radio', { name: /^Stable/ })).toBeChecked()
@@ -214,14 +221,19 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await settings.scrollIntoViewIfNeeded()
       await testInfo.attach(`update-channel-${colorScheme}`, { body: await page.screenshot(), contentType: 'image/png' })
 
-      await page.getByRole('button', { name: 'Restart to update' }).click()
+      const restart = page.getByRole('button', { name: 'Restart to update' })
+      await restart.click()
       const dialog = page.getByRole('alertdialog', { name: 'Install release candidate v6.9.0-rc.1?' })
       await expect(dialog).toContainText('Rollback restores the program only, not the database.')
       await testInfo.attach(`update-candidate-confirm-${colorScheme}`, { body: await page.screenshot(), contentType: 'image/png' })
+      await dialog.press('Escape')
+      await expect(restart).toBeFocused()
       expect(applies).toBe(0)
+      await restart.click()
       await dialog.getByRole('button', { name: 'Restart to update' }).click()
       await expect.poll(() => applies).toBe(1)
       await expect(dialog).toHaveCount(0)
+      expect(pageErrors).toEqual([])
     })
   })
 }

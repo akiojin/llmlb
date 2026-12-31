@@ -27,7 +27,11 @@ pub(super) fn routes(state: &AppState) -> Router<AppState> {
                 .get(system::get_schedule)
                 .delete(system::cancel_schedule),
         )
-        .route("/system/update/rollback", post(system::rollback));
+        .route("/system/update/rollback", post(system::rollback))
+        .route(
+            "/system/update/channel",
+            get(system::get_update_channel).put(system::set_update_channel),
+        );
     let system_mutation_routes = system_mutation_routes
         .layer(middleware::from_fn(
             crate::auth::middleware::require_password_changed_middleware,

@@ -467,3 +467,53 @@ fn extract_archive_unsupported_format_fails() {
         .to_string()
         .contains("unsupported archive format"));
 }
+
+/// 取得の途中で、同じチャンネルに新しい版が見つかった場合。成功も失敗も、新しい版には反映しない
+#[tokio::test]
+async fn a_download_is_not_recorded_on_a_newer_version() {
+    let binary = Platform::detect().unwrap().binary_name();
+    let archive = tar_gz_with_files(&[(binary.as_str(), b"old")]);
+    for response in [
+        wiremock::ResponseTemplate::new(200).set_body_bytes(archive),
+        wiremock::ResponseTemplate::new(404),
+    ] {
+        let mock_server = wiremock::MockServer::start().await;
+        let arrived = std::sync::Arc::new(tokio::sync::Notify::new());
+        let (response, signal) = (
+            response.set_delay(Duration::from_millis(300)),
+            arrived.clone(),
+        );
+        wiremock::Mock::given(wiremock::matchers::method("GET"))
+            .respond_with(move |_: &wiremock::Request| {
+                signal.notify_one();
+                response.clone()
+            })
+            .mount(&mock_server)
+            .await;
+        let (manager, _tmp) = test_manager_with_gate(InferenceGate::default());
+        let url = format!("{}/portable.tar.gz", mock_server.uri());
+        seed_available_with_portable_url(&manager, url).await;
+
+        let downloading = manager.clone();
+        let download = tokio::spawn(async move { downloading.ensure_payload_ready().await });
+        arrived.notified().await;
+        let mut newer = available_state_with_payload(PayloadState::NotReady);
+        if let UpdateState::Available { latest, .. } = &mut newer {
+            *latest = "4.5.2".to_string();
+        }
+        *manager.inner.state.write().await = newer;
+
+        assert!(download.await.unwrap().is_err());
+        let state = manager.state().await;
+        assert!(
+            matches!(
+                state,
+                UpdateState::Available {
+                    payload: PayloadState::NotReady,
+                    ..
+                }
+            ),
+            "{state:?}"
+        );
+    }
+}

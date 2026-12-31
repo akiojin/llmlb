@@ -20,7 +20,7 @@ async fn record_check_failure_preserves_available_payload() {
     }
 
     manager
-        .record_check_failure("temporary network outage".to_string())
+        .record_check_failure(manager.selection(), "temporary network outage".to_string())
         .await;
 
     match manager.state().await {
@@ -48,7 +48,7 @@ async fn record_check_failure_transitions_non_available_to_failed() {
     }
 
     manager
-        .record_check_failure("check failed".to_string())
+        .record_check_failure(manager.selection(), "check failed".to_string())
         .await;
 
     match manager.state().await {
@@ -83,9 +83,9 @@ async fn request_apply_normal_reports_not_queued_when_ready_and_idle() {
         });
     }
 
-    let queued = manager.request_apply_normal().await;
+    let queued = manager.request_apply_normal(None).await.unwrap();
     assert!(!queued);
-    assert_eq!(manager.take_apply_request_mode(), ApplyRequestMode::Normal);
+    assert_eq!(pending_mode(&manager), Some(ApplyRequestMode::Normal));
 }
 
 #[tokio::test]
@@ -101,9 +101,9 @@ async fn request_apply_normal_reports_queued_when_payload_not_ready() {
         *manager.inner.state.write().await = available_state_with_payload(PayloadState::NotReady);
     }
 
-    let queued = manager.request_apply_normal().await;
+    let queued = manager.request_apply_normal(None).await.unwrap();
     assert!(queued);
-    assert_eq!(manager.take_apply_request_mode(), ApplyRequestMode::Normal);
+    assert_eq!(pending_mode(&manager), Some(ApplyRequestMode::Normal));
 }
 
 #[tokio::test]
@@ -120,7 +120,7 @@ async fn request_apply_force_requires_ready_payload() {
     }
 
     let err = manager
-        .request_apply_force()
+        .request_apply_force(None)
         .await
         .expect_err("force apply should fail when payload is not ready");
     assert!(err.to_string().contains("not ready"));
@@ -143,13 +143,13 @@ async fn request_apply_force_promotes_pending_normal_request() {
         });
     }
 
-    manager.request_apply();
+    manager.request_apply(ApplyRequestMode::Normal, None);
     let dropped = manager
-        .request_apply_force()
+        .request_apply_force(None)
         .await
         .expect("force apply request should be accepted");
     assert_eq!(dropped, 0);
-    assert_eq!(manager.take_apply_request_mode(), ApplyRequestMode::Force);
+    assert_eq!(pending_mode(&manager), Some(ApplyRequestMode::Force));
 }
 
 // =======================================================================
@@ -228,7 +228,10 @@ async fn drain_timeout_cancels_and_transitions_to_failed() {
 
     // Start apply_flow in a task — it will try to drain.
     let mgr = manager.clone();
-    let apply_task = tokio::spawn(async move { mgr.apply_flow(ApplyRequestMode::Normal).await });
+    let apply_task = tokio::spawn(async move {
+        mgr.apply_flow(&mut mgr.approval(ApplyRequestMode::Normal, None))
+            .await
+    });
 
     // Let the drain start.
     time::advance(Duration::from_millis(100)).await;
@@ -296,11 +299,18 @@ async fn drain_completes_before_timeout() {
     let guard = gate.begin_for_test();
 
     let mgr = manager.clone();
-    let apply_task = tokio::spawn(async move { mgr.apply_flow(ApplyRequestMode::Normal).await });
+    let apply_task = tokio::spawn(async move {
+        mgr.apply_flow(&mut mgr.approval(ApplyRequestMode::Normal, None))
+            .await
+    });
 
     // Let drain start.
     time::advance(Duration::from_millis(100)).await;
     tokio::task::yield_now().await;
+
+    let UpdateState::Draining { requested_at, .. } = manager.state().await else {
+        panic!("the update should wait for the request");
+    };
 
     // Complete the request before timeout.
     drop(guard);
@@ -326,6 +336,11 @@ async fn drain_completes_before_timeout() {
             UpdateState::Failed { message, .. } if message.contains("timed out")
         ),
         "should not be in timeout-failed state: {state:?}"
+    );
+    // 画面は、この時刻で状態の新旧と適用の待ち時間を決める
+    assert!(
+        matches!(&state, UpdateState::Applying { started_at, .. } if *started_at > requested_at),
+        "applying should start after the drain: {state:?}"
     );
 }
 
@@ -400,7 +415,7 @@ async fn set_payload_error_sets_error_on_available_state() {
     }
 
     manager
-        .set_payload_error("download timeout".to_string())
+        .set_payload_error(manager.selection(), "4.5.1", "download timeout".to_string())
         .await;
 
     match manager.state().await {
@@ -426,7 +441,9 @@ async fn set_payload_error_noop_on_non_available_state() {
     .unwrap();
 
     // State is UpToDate (default), set_payload_error should be a no-op
-    manager.set_payload_error("some error".to_string()).await;
+    manager
+        .set_payload_error(manager.selection(), "4.5.1", "some error".to_string())
+        .await;
 
     match manager.state().await {
         UpdateState::UpToDate { .. } => {} // unchanged
@@ -510,7 +527,9 @@ async fn validate_force_apply_rejects_draining_state() {
         };
     }
 
-    let err = manager.validate_force_apply_request().await.unwrap_err();
+    let err = manager
+        .validate_force_apply_request(&manager.state().await)
+        .unwrap_err();
     assert!(err.to_string().contains("already in progress"));
 }
 
@@ -523,7 +542,9 @@ async fn validate_force_apply_rejects_up_to_date() {
     )
     .unwrap();
 
-    let err = manager.validate_force_apply_request().await.unwrap_err();
+    let err = manager
+        .validate_force_apply_request(&manager.state().await)
+        .unwrap_err();
     assert!(err.to_string().contains("No update is available"));
 }
 
@@ -546,7 +567,10 @@ async fn apply_cache_empty_version_stays_up_to_date() {
         portable_asset_url: None,
         installer_asset_url: None,
     };
-    manager.apply_cache(cache).await.unwrap();
+    manager
+        .apply_cache(manager.selection(), cache)
+        .await
+        .unwrap();
 
     match manager.state().await {
         UpdateState::UpToDate { checked_at } => {
@@ -572,7 +596,10 @@ async fn apply_cache_none_version_stays_up_to_date() {
         portable_asset_url: None,
         installer_asset_url: None,
     };
-    manager.apply_cache(cache).await.unwrap();
+    manager
+        .apply_cache(manager.selection(), cache)
+        .await
+        .unwrap();
 
     assert!(matches!(
         manager.state().await,
@@ -596,15 +623,15 @@ async fn apply_cache_invalid_version_errors() {
         portable_asset_url: None,
         installer_asset_url: None,
     };
-    let err = manager.apply_cache(cache).await;
+    let err = manager.apply_cache(manager.selection(), cache).await;
     assert!(err.is_err());
 }
 
 // =======================================================================
-// UpdateManager: record_check_failure from Draining and Applying states
+// UpdateManager: a failed check while an update is in progress
 // =======================================================================
 #[tokio::test]
-async fn record_check_failure_from_draining_preserves_latest() {
+async fn a_failed_check_does_not_hide_a_drain() {
     let manager = UpdateManager::new(
         reqwest::Client::new(),
         InferenceGate::default(),
@@ -622,22 +649,15 @@ async fn record_check_failure_from_draining_preserves_latest() {
     }
 
     manager
-        .record_check_failure("error during drain".to_string())
+        .record_check_failure(manager.selection(), "error during drain".to_string())
         .await;
 
-    match manager.state().await {
-        UpdateState::Failed {
-            latest, message, ..
-        } => {
-            assert_eq!(latest, Some("5.0.0".to_string()));
-            assert_eq!(message, "error during drain");
-        }
-        other => panic!("expected failed, got {other:?}"),
-    }
+    let state = manager.state().await;
+    assert!(matches!(state, UpdateState::Draining { .. }), "{state:?}");
 }
 
 #[tokio::test]
-async fn record_check_failure_from_applying_preserves_latest() {
+async fn a_failed_check_does_not_hide_an_update() {
     let manager = UpdateManager::new(
         reqwest::Client::new(),
         InferenceGate::default(),
@@ -657,15 +677,11 @@ async fn record_check_failure_from_applying_preserves_latest() {
     }
 
     manager
-        .record_check_failure("error during apply".to_string())
+        .record_check_failure(manager.selection(), "error during apply".to_string())
         .await;
 
-    match manager.state().await {
-        UpdateState::Failed { latest, .. } => {
-            assert_eq!(latest, Some("5.0.0".to_string()));
-        }
-        other => panic!("expected failed, got {other:?}"),
-    }
+    let state = manager.state().await;
+    assert!(matches!(state, UpdateState::Applying { .. }), "{state:?}");
 }
 
 // =======================================================================
@@ -884,14 +900,14 @@ async fn check_and_maybe_download_does_not_deadlock() {
 #[test]
 fn local_tray_apply_preserves_interactive_origin_and_force_priority() {
     let (manager, _dir) = test_manager_with_gate(InferenceGate::default());
-    manager.request_apply_interactive();
+    manager.request_apply_interactive(None);
     assert_eq!(
-        manager.take_apply_request_mode(),
-        ApplyRequestMode::InteractiveNormal
+        pending_mode(&manager),
+        Some(ApplyRequestMode::InteractiveNormal)
     );
-    manager.request_apply_mode(ApplyRequestMode::Force);
-    manager.request_apply_interactive();
-    assert_eq!(manager.take_apply_request_mode(), ApplyRequestMode::Force);
+    manager.request_apply(ApplyRequestMode::Force, None);
+    manager.request_apply_interactive(None);
+    assert_eq!(pending_mode(&manager), Some(ApplyRequestMode::Force));
 }
 
 #[tokio::test]
@@ -904,7 +920,9 @@ async fn apply_failure_persists_reason_and_keeps_server_available() {
     });
     manager.inner.gate.start_rejecting();
     let error = anyhow::anyhow!("access denied").context("Failed to stage Windows update helper");
-    manager.record_apply_failure(&error).await;
+    manager
+        .record_request_failure(&manager.approval(ApplyRequestMode::Normal, None), &error)
+        .await;
     assert!(!manager.inner.gate.is_rejecting());
     assert!(!manager.inner.shutdown.is_shutdown_requested());
     assert!(matches!(manager.state().await, UpdateState::Failed { .. }));
@@ -929,10 +947,123 @@ async fn apply_failure_preserves_version_already_recorded_by_drain_timeout() {
         failed_at: Utc::now(),
     };
     manager
-        .record_apply_failure(&anyhow::anyhow!("Drain timed out"))
+        .record_request_failure(
+            &manager.approval(ApplyRequestMode::Normal, None),
+            &anyhow::anyhow!("Drain timed out"),
+        )
         .await;
     assert_eq!(manager.get_history()[0].version, "6.3.9");
     assert!(
         matches!(manager.state().await, UpdateState::Failed { latest: Some(ref version), .. } if version == "6.3.9")
     );
+}
+
+/// 版を示さない承認は、そのとき見つかっている正式版にだけ効く。強制適用の優先も失わない
+#[tokio::test]
+async fn an_unnamed_approval_covers_the_version_offered_at_that_time() {
+    let (manager, _dir) = test_manager_with_gate(InferenceGate::default());
+    let kind = PayloadKind::Portable {
+        binary_path: "new".into(),
+    };
+    *manager.inner.state.write().await = available_state_with_payload(PayloadState::Ready { kind });
+    manager.request_apply_force(None).await.unwrap();
+    manager
+        .request_apply_normal(Some("4.5.1".into()))
+        .await
+        .unwrap();
+    let request = manager.take_apply_request().unwrap();
+    assert_eq!(request.mode, ApplyRequestMode::Force);
+    assert_eq!(request.version.as_deref(), Some("4.5.1"));
+
+    manager.request_apply_normal(None).await.unwrap();
+    let request = manager.take_apply_request().unwrap();
+    assert_eq!(request.version.as_deref(), Some("4.5.1"));
+}
+
+/// 受け付ける間に別の版が見つかったら、その版の承認とはみなさない
+#[tokio::test]
+async fn an_unnamed_approval_does_not_move_to_a_version_found_meanwhile() {
+    for force in [false, true] {
+        let (manager, _dir) = test_manager_with_gate(InferenceGate::default());
+        let kind = PayloadKind::Portable {
+            binary_path: "new".into(),
+        };
+        let mut found = available_state_with_payload(PayloadState::Ready { kind });
+        let mut state = manager.inner.state.write().await;
+        *state = found.clone();
+
+        // ロックは待った順に渡るため、最初の読取りの直後に新しい版が見つかる
+        let requesting = manager.clone();
+        let request = tokio::spawn(async move {
+            if force {
+                requesting.request_apply_force(None).await.map(|_| ())
+            } else {
+                requesting.request_apply_normal(None).await.map(|_| ())
+            }
+        });
+        tokio::task::yield_now().await;
+        let UpdateState::Available { latest, .. } = &mut found else {
+            unreachable!()
+        };
+        *latest = "4.5.2".into();
+        let checking = manager.clone();
+        let check = tokio::spawn(async move { *checking.inner.state.write().await = found });
+        tokio::task::yield_now().await;
+        drop(state);
+
+        let error = request.await.unwrap().unwrap_err();
+        assert!(error.to_string().contains("v4.5.2"), "{error}");
+        check.await.unwrap();
+        assert_eq!(manager.take_apply_request(), None);
+    }
+}
+
+/// 受け付ける前の確認が失敗しても、別の承認で始まった適用には触れない
+#[tokio::test]
+async fn a_refused_request_does_not_touch_the_update_in_progress() {
+    let (manager, _dir) = test_manager_with_gate(InferenceGate::default());
+    let applying = UpdateState::Applying {
+        latest: "4.5.1".into(),
+        method: ApplyMethod::WindowsSetup,
+        phase: ApplyPhase::Starting,
+        phase_message: ApplyPhase::Starting.message().into(),
+        started_at: Utc::now(),
+        timeout_at: None,
+    };
+    *manager.inner.state.write().await = applying;
+    manager.inner.gate.start_rejecting();
+    let refused = manager.approval(ApplyRequestMode::Normal, Some("4.5.1".into()));
+    manager
+        .record_request_failure(&refused, &anyhow::anyhow!("elevation is required"))
+        .await;
+
+    let state = manager.state().await;
+    assert!(state.is_in_progress(), "{state:?}");
+    assert!(manager.inner.gate.is_rejecting());
+    assert!(manager.get_history().is_empty());
+}
+
+/// 承認していない版は、試してもいないため失敗と示さない
+#[tokio::test]
+async fn an_outdated_approval_is_not_a_failure_of_the_new_version() {
+    let (manager, _dir) = test_manager_with_gate(InferenceGate::default());
+    *manager.inner.state.write().await = available_state_with_payload(PayloadState::NotReady);
+    let mut request = manager.approval(ApplyRequestMode::Normal, Some("4.5.0".into()));
+    let error = manager.apply_flow(&mut request).await.unwrap_err();
+    manager.record_request_failure(&request, &error).await;
+
+    let state = manager.state().await;
+    assert!(
+        matches!(
+            &state,
+            UpdateState::Available { latest, payload: PayloadState::NotReady, .. }
+                if latest == "4.5.1"
+        ),
+        "{state:?}"
+    );
+    let entries = manager.get_history();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].version, "4.5.0");
+    let message = entries[0].message.as_deref().unwrap();
+    assert!(message.contains("v4.5.1"), "{message}");
 }

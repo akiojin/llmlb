@@ -128,6 +128,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
             await expect(totalActivity.getByTestId('request-activity')).toHaveAttribute('data-state', 'busy')
             await expect.poll(() => metricsFrames.filter((frame) => frame.receivedAt >= submittedAt).length, {
               timeout: Math.max(1, 2000 - (Date.now() - submittedAt)),
+              // The default intervals leave a one-second gap just before the deadline.
+              intervals: [100],
             }).toBeGreaterThan(0)
             expect(metricsFrames.every((frame) => frame.keys.join(',') === 'changed,id')).toBe(true)
 

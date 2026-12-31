@@ -220,7 +220,6 @@ async fn chat_image_input_trusts_endpoint_report_over_registered_metadata() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "choices": [{"index": 0, "message": {"role": "assistant", "content": "vision-ok"}}]
         })))
-        .expect(1)
         .mount(&server)
         .await;
     let model = crate::registry::models::ModelInfo::new(

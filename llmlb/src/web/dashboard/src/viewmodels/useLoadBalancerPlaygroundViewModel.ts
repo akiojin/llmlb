@@ -452,6 +452,13 @@ export function useLoadBalancerPlaygroundViewModel(initialModel?: string): LoadB
   const startLoadTest = async () => {
     // Load Test は admin ロール限定（バックエンドの専用エンドポイントでも強制）。
     if (!isAdmin || !pg.selectedModel || isLoadTesting) return
+    // Load Test は本文だけを送る。添付（読み込み中を含む）を黙って省かず、下書きを残して止める（Issue #1055）
+    if (pg.isAttaching || pg.attachments.length > 0) {
+      pg.notifyAttachmentsUnsupported(
+        'Load Test sends text only. Remove the attachments or switch back to Chat to send them.'
+      )
+      return
+    }
 
     const totalRequests = Math.max(1, toNumberValue(loadTestTotalRequests, DEFAULT_LOAD_TEST_SETTINGS.totalRequests))
     const concurrency = Math.max(1, toNumberValue(loadTestConcurrency, DEFAULT_LOAD_TEST_SETTINGS.concurrency))

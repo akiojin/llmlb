@@ -12,6 +12,33 @@ export interface UsePlaygroundOptions {
   onResetExtra?: () => void
 }
 
+function readAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result as string)
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(file)
+  })
+}
+
+/**
+ * ブラウザが復号できない画像（HEIC・空・破損など）は、プレビューも送信も成立しない。
+ * 添付済みとして扱う前にここで弾く（Issue #1055）。
+ */
+async function assertDisplayableImage(dataUrl: string): Promise<void> {
+  const image = new Image()
+  image.src = dataUrl
+  await image.decode()
+}
+
+function notifyAttachmentsUnsupported() {
+  toast({
+    title: 'Attachments are not supported',
+    description: 'The current model or mode only accepts text. Remove the attachments or switch to a chat model.',
+    variant: 'destructive',
+  })
+}
+
 export function usePlayground(options: UsePlaygroundOptions = {}) {
   const [messages, setMessages] = useState<Message[]>([])
   const [input, setInput] = useState('')
@@ -20,6 +47,7 @@ export function usePlayground(options: UsePlaygroundOptions = {}) {
   const [curlOpen, setCurlOpen] = useState(false)
   const [copied, setCopied] = useState(false)
   const [attachments, setAttachments] = useState<MessageAttachment[]>([])
+  const [pendingAttachments, setPendingAttachments] = useState(0)
 
   const [selectedModel, setSelectedModel] = useState('')
   const [systemPrompt, setSystemPrompt] = useState('')
@@ -63,22 +91,23 @@ export function usePlayground(options: UsePlaygroundOptions = {}) {
       return
     }
 
+    setPendingAttachments((count) => count + 1)
     try {
-      const reader = new FileReader()
-      reader.onload = (e) => {
-        const data = e.target?.result as string
-        const newAttachment: MessageAttachment = {
-          type,
-          name: file.name,
-          data,
-          mimeType: file.type,
-        }
-        setAttachments((prev) => [...prev, newAttachment])
-        toast({ title: `${type === 'image' ? 'Image' : 'Audio'} attached` })
-      }
-      reader.readAsDataURL(file)
+      const data = await readAsDataUrl(file)
+      if (type === 'image') await assertDisplayableImage(data)
+      setAttachments((prev) => [...prev, { type, name: file.name, data, mimeType: file.type }])
+      toast({ title: `${type === 'image' ? 'Image' : 'Audio'} attached` })
     } catch {
-      toast({ title: 'Failed to read file', variant: 'destructive' })
+      toast({
+        title: `Failed to attach ${type}`,
+        description:
+          type === 'image'
+            ? `${file.name} could not be opened as an image. Try a PNG or JPEG file.`
+            : `${file.name} could not be read.`,
+        variant: 'destructive',
+      })
+    } finally {
+      setPendingAttachments((count) => count - 1)
     }
   }, [])
 
@@ -113,7 +142,7 @@ export function usePlayground(options: UsePlaygroundOptions = {}) {
   }, [])
 
   const handlePaste = useCallback(
-    (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    (e: React.ClipboardEvent<HTMLTextAreaElement>, attachmentsSupported: boolean) => {
       const files = e.clipboardData?.files
       if (!files) return
       for (const file of Array.from(files)) {
@@ -122,6 +151,10 @@ export function usePlayground(options: UsePlaygroundOptions = {}) {
           : file.type.startsWith('image/')
             ? 'image'
             : null
+        if (type && !attachmentsSupported) {
+          notifyAttachmentsUnsupported()
+          return
+        }
         if (type) {
           void handleFileAttachment(file, type)
         }
@@ -144,6 +177,8 @@ export function usePlayground(options: UsePlaygroundOptions = {}) {
     copied,
     attachments,
     setAttachments,
+    isAttaching: pendingAttachments > 0,
+    notifyAttachmentsUnsupported,
 
     selectedModel,
     setSelectedModel,

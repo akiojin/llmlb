@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { chatApi, dashboardApi, endpointsApi, type ChatMessage } from '@/lib/api'
+import { chatApi, dashboardApi, endpointsApi } from '@/lib/api'
 import { deferred, renderPage } from '@/test/render'
 import EndpointPlayground from './EndpointPlayground'
 import LoadBalancerPlayground from './LoadBalancerPlayground'
@@ -29,7 +29,7 @@ function stubEndpointApi() {
   const chat = vi.spyOn(endpointsApi, 'chatCompletions').mockResolvedValue(null)
   const generate = vi.spyOn(endpointsApi, 'imageGenerations').mockResolvedValue({ created: 1, data: [] })
   renderPage(<EndpointPlayground endpointId="ep-42" onBack={vi.fn()} />)
-  return { sentMessages: (): ChatMessage[] => chat.mock.calls[0][1].messages, chat, generate }
+  return { sentMessages: () => chat.mock.calls[0][1].messages, chat, generate }
 }
 
 function stubLoadBalancerApi() {
@@ -48,7 +48,7 @@ function stubLoadBalancerApi() {
   const chat = vi.spyOn(chatApi, 'complete').mockResolvedValue(null)
   const generate = vi.spyOn(chatApi, 'generateImage').mockResolvedValue({ created: 1, data: [] })
   renderPage(<LoadBalancerPlayground onBack={vi.fn()} />)
-  return { sentMessages: (): ChatMessage[] => chat.mock.calls[0][0].messages, chat, generate }
+  return { sentMessages: () => chat.mock.calls[0][0].messages, chat, generate }
 }
 
 const decode = vi.fn<() => Promise<void>>()

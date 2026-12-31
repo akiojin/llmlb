@@ -108,9 +108,14 @@ export function useEndpointPlaygroundViewModel(endpointId: string): EndpointPlay
   const hasBaseUrl = baseUrl.length > 0
 
   const sendMessage = async () => {
-    if (!pg.selectedModel || pg.isStreaming) return
-    // 画像生成モードでは入力文（プロンプト）が必須で、添付は使わない
+    // 読み込み中の添付を置き去りにして送信しない（Issue #1055）
+    if (!pg.selectedModel || pg.isStreaming || pg.isAttaching) return
+    // 画像生成モードでは入力文（プロンプト）が必須で、添付は使えない
     if (isImageGenerationMode ? !pg.input.trim() : (!pg.input.trim() && pg.attachments.length === 0)) return
+    if (isImageGenerationMode && pg.attachments.length > 0) {
+      pg.notifyAttachmentsUnsupported()
+      return
+    }
 
     if (pg.input.length > MAX_INPUT_CHARS) {
       toast({
@@ -124,8 +129,7 @@ export function useEndpointPlaygroundViewModel(endpointId: string): EndpointPlay
     const userMessage: Message = {
       role: 'user',
       content: pg.input.trim(),
-      attachments:
-        !isImageGenerationMode && pg.attachments.length > 0 ? pg.attachments : undefined,
+      attachments: pg.attachments.length > 0 ? pg.attachments : undefined,
     }
     const newMessages = [...pg.messages, userMessage]
     pg.setMessages(newMessages)
@@ -290,9 +294,11 @@ export function useEndpointPlaygroundViewModel(endpointId: string): EndpointPlay
     selectedModelMaxTokens,
     hasBaseUrl,
     isImageGenerationMode,
-    canSend: isImageGenerationMode
-      ? !!pg.input.trim() && !!pg.selectedModel
-      : !!(pg.input.trim() || pg.attachments.length > 0) && !!pg.selectedModel,
+    canSend: !!pg.selectedModel && !pg.isAttaching && (
+      isImageGenerationMode
+        ? !!pg.input.trim()
+        : !!pg.input.trim() || pg.attachments.length > 0
+    ),
     sendMessage,
     curlCommand: generateCurl(),
   }

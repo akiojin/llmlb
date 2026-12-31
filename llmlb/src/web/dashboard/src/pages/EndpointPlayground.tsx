@@ -159,7 +159,7 @@ export default function EndpointPlayground({ endpointId, onBack }: EndpointPlayg
       isStreaming={pg.isStreaming}
       attachments={pg.attachments}
       onRemoveAttachment={pg.removeAttachment}
-      onPaste={pg.handlePaste}
+      onPaste={(e) => pg.handlePaste(e, !isImageGenerationMode)}
       inputRef={pg.inputRef}
       imageInputRef={pg.imageInputRef}
       audioInputRef={pg.audioInputRef}

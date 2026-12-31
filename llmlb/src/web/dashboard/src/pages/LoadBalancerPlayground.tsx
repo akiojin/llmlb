@@ -327,12 +327,10 @@ export default function LoadBalancerPlayground({ onBack, initialModel }: LoadBal
       onStop={pg.stopGeneration}
       isStreaming={pg.isStreaming}
       inputDisabled={pg.isStreaming || isLoadTesting}
-      attachments={pg.attachments}
+      // Load Test はテキストのみを送るため、チャット用の添付は表示しない
+      attachments={mode === 'chat' ? pg.attachments : []}
       onRemoveAttachment={pg.removeAttachment}
-      onPaste={(e) => {
-        if (mode !== 'chat' || isImageGenerationMode) return
-        pg.handlePaste(e)
-      }}
+      onPaste={(e) => pg.handlePaste(e, mode === 'chat' && !isImageGenerationMode)}
       inputRef={pg.inputRef}
       imageInputRef={pg.imageInputRef}
       audioInputRef={pg.audioInputRef}

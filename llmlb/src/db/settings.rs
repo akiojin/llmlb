@@ -3,6 +3,8 @@
 //! SQLiteベースのキーバリュー設定を永続化
 
 use crate::common::error::{LbError, RouterResult};
+use crate::db::management_events::{record, Target};
+use serde_json::json;
 use sqlx::SqlitePool;
 use std::collections::HashMap;
 
@@ -41,6 +43,62 @@ impl SettingsStorage {
         .map_err(|e| LbError::Database(format!("Failed to set setting: {}", e)))?;
 
         Ok(())
+    }
+
+    /// 設定値を、変更の監査と同時に保存する（`None` は未設定に戻す）
+    ///
+    /// 保存済みの値と同じなら何もしない。`default` は、未設定のときの変更前の値として監査に残す。
+    pub(crate) async fn set_audited(
+        &self,
+        actor: &str,
+        key: &str,
+        default: Option<&str>,
+        value: Option<&str>,
+    ) -> RouterResult<()> {
+        let failed = |e: sqlx::Error| LbError::Database(format!("Failed to save {key}: {e}"));
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(failed)?;
+        let current: Option<String> =
+            sqlx::query_scalar("SELECT value FROM settings WHERE key = ?")
+                .bind(key)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(failed)?;
+        if current.as_deref() == value {
+            return Ok(());
+        }
+        match value {
+            Some(value) => {
+                sqlx::query(
+                    "INSERT OR REPLACE INTO settings (key, value, updated_at)
+                     VALUES (?, ?, datetime('now'))",
+                )
+                .bind(key)
+                .bind(value)
+                .execute(&mut *tx)
+                .await
+            }
+            None => {
+                sqlx::query("DELETE FROM settings WHERE key = ?")
+                    .bind(key)
+                    .execute(&mut *tx)
+                    .await
+            }
+        }
+        .map_err(failed)?;
+        record(
+            &mut tx,
+            actor,
+            Target::Setting(key),
+            "update",
+            Some(json!({ "value": current.as_deref().or(default) })),
+            json!({ "value": value }),
+        )
+        .await?;
+        tx.commit().await.map_err(failed)
     }
 
     /// 指定した接頭辞で始まるキーの設定値をまとめて取得

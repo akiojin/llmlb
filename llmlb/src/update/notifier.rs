@@ -9,8 +9,8 @@ use super::schedule;
 /// gui 側が本 trait を `TrayEventProxy` に実装する。
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 pub trait UpdateNotifier: Send + Sync {
-    /// 新しいバージョンが利用可能。
-    fn notify_update_available(&self, latest: String);
+    /// 新しいバージョンが利用可能。`release_url` はその版のリリースページ。
+    fn notify_update_available(&self, latest: String, release_url: String);
     /// 更新ペイロードのダウンロードが完了し適用可能。
     fn notify_update_ready(&self);
     /// 更新フローが失敗。

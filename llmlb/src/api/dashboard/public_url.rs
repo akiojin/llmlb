@@ -6,7 +6,7 @@ use crate::common::error::{CommonError, LbError};
 use crate::db::settings::SettingsStorage;
 use crate::notifications::config::KEY_PASSWORD_RESET_LAST_ERROR;
 use crate::notifications::password_reset::password_reset_status;
-use crate::notifications::public_url::{load_public_url, parse_public_url, save_public_url};
+use crate::notifications::public_url::{load_public_url, parse_public_url, KEY_PUBLIC_URL};
 use crate::notifications::{load_settings, NotificationStatus, SmtpCredentials};
 use crate::AppState;
 use axum::{extract::State, Extension, Json};
@@ -69,7 +69,8 @@ pub async fn update_public_url(
         .map(|value| parse_public_url(&value))
         .transpose()
         .map_err(|reason| AppError(LbError::Common(CommonError::Validation(reason.to_string()))))?;
-    save_public_url(&state.db_pool, &claims.sub, public_url.as_deref())
+    SettingsStorage::new(state.db_pool.clone())
+        .set_audited(&claims.sub, KEY_PUBLIC_URL, None, public_url.as_deref())
         .await
         .map_err(AppError)?;
     current(&state).await

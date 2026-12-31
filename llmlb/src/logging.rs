@@ -267,18 +267,26 @@ mod tests {
     /// 同じ日時にならないよう、確認用ファイルの日時が進んでから作る。確認用には毎回
     /// 別の名前を使う（NTFS は同名で作り直すと、前の作成日時を引き継ぐ）。
     fn write_file_with_distinct_creation_time(path: &Path, previous: Option<&Path>) {
-        let created = |path: &Path| fs::metadata(path).unwrap().created().ok();
-        if let Some(previous) = previous.and_then(created) {
-            let probes = tempfile::tempdir_in(path.parent().unwrap()).unwrap();
-            for i in 0.. {
-                let probe = probes.path().join(i.to_string());
-                fs::write(&probe, "").unwrap();
-                if created(&probe) > Some(previous) {
-                    break;
-                }
-            }
+        if let Some(previous) = previous {
+            wait_until_creation_time_advances(previous);
         }
         fs::write(path, "old\n").unwrap();
+    }
+
+    /// これから作るファイルの作成日時が、`previous` より後になるまで待つ。
+    fn wait_until_creation_time_advances(previous: &Path) {
+        let created = |path: &Path| fs::metadata(path).unwrap().created().ok();
+        let Some(previous_time) = created(previous) else {
+            return;
+        };
+        let probes = tempfile::tempdir_in(previous.parent().unwrap()).unwrap();
+        for i in 0.. {
+            let probe = probes.path().join(i.to_string());
+            fs::write(&probe, "").unwrap();
+            if created(&probe) > Some(previous_time) {
+                break;
+            }
+        }
     }
 
     // Issue #1068: 起動したまま切り替えの境界をまたいでも、書き込み先と閲覧側のファイルが一致し、
@@ -304,6 +312,8 @@ mod tests {
         let dir = temp_dir.path();
         let expired = dir.join(format!("{LOG_FILE_BASE}.2020-01-01-00-00"));
         write_file_with_distinct_creation_time(&expired, None);
+        // 日時が同じだと、境界で古いファイルではなく現在のファイルが消えることがある
+        wait_until_creation_time_advances(&expired);
 
         // 境界の直前に始めると、書き込みと確認の間に分が変わるため避ける
         poll_until(|| Utc::now().second() < 58);

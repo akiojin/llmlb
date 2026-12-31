@@ -7,19 +7,64 @@ use super::dto::*;
 use super::helper::{
     spawn_internal_apply_update, spawn_internal_run_installer, write_restart_args_file,
 };
-use super::manager::{ApplyRequestMode, UpdateManager, DEFAULT_DRAIN_TIMEOUT_SECS};
+use super::manager::{ApplyRequest, ApplyRequestMode, UpdateManager, DEFAULT_DRAIN_TIMEOUT_SECS};
 use anyhow::{anyhow, Context, Result};
 use chrono::{DateTime, Utc};
 use std::time::Duration;
+use tokio::sync::RwLockWriteGuard;
 
 impl UpdateManager {
-    /// Persist failures that happen before a helper can record its own outcome.
-    pub async fn record_apply_failure(&self, error: &anyhow::Error) {
-        self.inner.gate.stop_rejecting();
+    /// 要求された適用の失敗を、ヘルパーが自分の結果を残せるようになる前に記録する
+    ///
+    /// 適用を始める前に要求が無効になるか候補がなくなったら、見つかっている版は試していないため
+    /// 失敗とせず、承認した版が適用されなかったことだけを履歴に残す。
+    pub(super) async fn record_request_failure(
+        &self,
+        request: &ApplyRequest,
+        error: &anyhow::Error,
+    ) {
+        let state = self.inner.state.write().await;
+        if self.selection() != request.selection {
+            return;
+        }
+        // 受け付ける前に失敗した要求は、別の承認で始まった適用に触れない
+        if !request.started && state.is_in_progress() {
+            return;
+        }
+        let is_valid = self.check_request(request, &state).is_ok();
+        // 始める前に無効になった予約は、取り消されたか、対象の版を示したまま残っている
+        if !request.started && !is_valid && request.schedule.is_some() {
+            return;
+        }
+        let finished = self.finish_schedule(|stored| Some(stored) == request.schedule.as_ref());
+        if let Err(error) = finished {
+            tracing::warn!("{error:#}");
+        }
+        let is_gone = request.version.is_some()
+            && !state.is_in_progress()
+            && state.offered_version().is_none();
+        if is_valid && !is_gone {
+            self.fail(state, error).await;
+            return;
+        }
+        drop(state);
+        self.record_history(super::history::HistoryEntry {
+            kind: super::history::HistoryEventKind::Failed,
+            version: request
+                .version
+                .clone()
+                .unwrap_or_else(|| env!("CARGO_PKG_VERSION").into()),
+            message: Some(format!("{error:#}")),
+            timestamp: Utc::now(),
+        });
+        self.notify_state_changed();
+    }
+
+    async fn fail(&self, mut state: RwLockWriteGuard<'_, UpdateState>, error: &anyhow::Error) {
         let message =
             format!("{error:#}. Check the server logs and retry, or install the release manually.");
         let version = {
-            let mut state = self.inner.state.write().await;
+            self.inner.gate.stop_rejecting();
             let (latest, release_url) = match &*state {
                 UpdateState::Available {
                     latest,
@@ -45,6 +90,9 @@ impl UpdateManager {
                 message: message.clone(),
                 failed_at: Utc::now(),
             };
+            #[cfg(any(target_os = "windows", target_os = "macos"))]
+            super::tray::notify_tray_failed(&self.inner.tray_proxy, error.to_string()).await;
+            drop(state);
             version
         };
         self.record_history(super::history::HistoryEntry {
@@ -66,7 +114,7 @@ impl UpdateManager {
     }
 
     /// Fail before draining/shutdown when a remote browser cannot approve UAC.
-    pub async fn validate_apply_environment(&self) -> Result<()> {
+    pub(super) async fn validate_apply_environment(&self) -> Result<()> {
         #[cfg(windows)]
         {
             let payload = {
@@ -124,13 +172,16 @@ impl UpdateManager {
         self.notify_state_changed();
     }
 
-    pub(super) async fn apply_flow(&self, mode: ApplyRequestMode) -> Result<()> {
+    /// Apply the update that `request` approved.
+    ///
+    /// Marks `request` as started once the update is in progress and its schedule is used up.
+    pub(super) async fn apply_flow(&self, request: &mut ApplyRequest) -> Result<()> {
+        let mode = request.mode;
         let payload = match mode {
             ApplyRequestMode::Normal | ApplyRequestMode::InteractiveNormal => {
-                self.ensure_payload_ready().await?
+                self.ensure_approved_payload_ready(request).await?
             }
             ApplyRequestMode::Force => self.require_ready_payload().await?,
-            ApplyRequestMode::None => return Err(anyhow!("No apply request mode")),
         };
         if mode != ApplyRequestMode::InteractiveNormal {
             self.validate_apply_environment().await?;
@@ -142,28 +193,39 @@ impl UpdateManager {
                 InstallerKind::WindowsSetup => ApplyMethod::WindowsSetup,
             },
         };
+        let mut applying_started_at = Utc::now();
+        // Claim the prepared payload and mark the update as in progress in one step, so that
+        // neither a duplicate apply, a channel switch nor a newer version can slip in between.
         let latest = {
-            let st = self.inner.state.read().await;
-            match &*st {
-                UpdateState::Available { latest, .. } => latest.clone(),
+            let mut st = self.inner.state.write().await;
+            self.check_request(request, &st)?;
+            let latest = match &*st {
+                UpdateState::Available {
+                    latest,
+                    payload: PayloadState::Ready { kind },
+                    ..
+                } if *kind == payload => latest.clone(),
                 _ => return Err(anyhow!("No update is available")),
-            }
+            };
+            // 残ると、再起動のたびに同じ適用を繰り返す
+            self.finish_schedule(|stored| stored.target_version == latest)?;
+            request.started = true;
+            *st = UpdateState::Applying {
+                latest: latest.clone(),
+                method: apply_method.clone(),
+                phase: ApplyPhase::Starting,
+                phase_message: ApplyPhase::Starting.message().to_string(),
+                started_at: applying_started_at,
+                timeout_at: None,
+            };
+            latest
         };
 
         // Start draining after payload is ready to minimize downtime.
         self.inner.gate.start_rejecting();
-        let applying_started_at = Utc::now();
 
         if mode == ApplyRequestMode::Force {
-            // Mark as in-progress before waiting so UI/API cannot trigger duplicate apply actions.
-            self.set_applying_state(
-                &latest,
-                apply_method.clone(),
-                ApplyPhase::Starting,
-                applying_started_at,
-                None,
-            )
-            .await;
+            self.notify_state_changed();
             // Force mode cancels active in-flight work instead of waiting for drain completion.
             self.inner.gate.abort_in_flight();
             if tokio::time::timeout(Duration::from_secs(3), self.inner.gate.wait_for_idle())
@@ -224,6 +286,8 @@ impl UpdateManager {
                     ));
                 }
             }
+            // 適用の待ち時間に、処理中の要求を待った時間を含めない
+            applying_started_at = Utc::now();
             self.set_applying_state(
                 &latest,
                 apply_method.clone(),

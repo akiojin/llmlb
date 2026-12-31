@@ -12,7 +12,7 @@ pub(super) fn phase(args_file: &Path, message: &str) {
         let mut log = fs::OpenOptions::new()
             .create(true)
             .append(true)
-            .open(dir.join("helper.log"))?;
+            .open(dir.join(super::channel::HELPER_LOG_FILE))?;
         writeln!(log, "{} {message}", Utc::now().to_rfc3339())
     })();
     if let Err(error) = result {

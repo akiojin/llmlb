@@ -1,5 +1,5 @@
 import { test, expect, errors, type WebSocketRoute } from '@playwright/test'
-import { ensureDashboardLogin } from '../../helpers/api-helpers'
+import { ensureDashboardLogin, openDashboardRoute } from '../../helpers/api-helpers'
 
 const API_BASE = process.env.BASE_URL || 'http://127.0.0.1:32768'
 
@@ -165,6 +165,63 @@ for (const colorScheme of ['light', 'dark'] as const) {
         body: await page.screenshot(),
         contentType: 'image/png',
       })
+    })
+  })
+}
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test.describe(`Update channel (${colorScheme}) @dashboard`, () => {
+    test.use({ colorScheme })
+
+    test('SUB-04: offers and labels a release candidate only after the channel is switched (#1044)', async ({ page }, testInfo) => {
+      const stable = { state: 'up_to_date', checked_at: '2026-12-24T00:00:00Z' }
+      const candidate = {
+        state: 'available',
+        current: '6.8.0',
+        latest: '6.9.0-rc.1',
+        release_url: 'https://example.test/releases/v6.9.0-rc.1',
+        payload: { payload: 'ready', kind: 'portable' },
+        checked_at: '2026-12-24T00:00:00Z',
+      }
+      // GitHub is never contacted: both the channel and the system state are answered here.
+      let channel = 'stable'
+      let applies = 0
+      const update = () => (channel === 'stable' ? stable : candidate)
+      await page.route('**/api/system', (route) =>
+        route.fulfill({ json: { version: '6.8.0', pid: 1, in_flight: 0, rollback_available: false, schedule: null, update: update() } }))
+      await page.route('**/api/system/update/channel', async (route) => {
+        if (route.request().method() === 'PUT') channel = route.request().postDataJSON().channel
+        await route.fulfill({ json: { channel, update: update() } })
+      })
+      await page.route('**/api/system/update/apply', async (route) => {
+        applies++
+        expect(route.request().postDataJSON()).toEqual({ version: '6.9.0-rc.1' })
+        await route.fulfill({ status: 202, json: { queued: false, mode: 'normal' } })
+      })
+
+      await ensureDashboardLogin(page)
+      await openDashboardRoute(page, 'settings')
+      const settings = page.getByRole('region', { name: 'Update channel' })
+      const badge = page.getByText('Release candidate', { exact: true })
+      await expect(settings.getByRole('radio', { name: /^Stable/ })).toBeChecked()
+      await expect(page.getByText('Up to date', { exact: true })).toBeVisible()
+      await expect(badge).toHaveCount(0)
+
+      await settings.getByRole('radio', { name: /^Release candidates/ }).check()
+      await settings.getByRole('button', { name: 'Save update channel' }).click()
+      await expect(page.getByText('Update available: v6.9.0-rc.1')).toBeVisible()
+      await expect(badge).toBeVisible()
+      await settings.scrollIntoViewIfNeeded()
+      await testInfo.attach(`update-channel-${colorScheme}`, { body: await page.screenshot(), contentType: 'image/png' })
+
+      await page.getByRole('button', { name: 'Restart to update' }).click()
+      const dialog = page.getByRole('alertdialog', { name: 'Install release candidate v6.9.0-rc.1?' })
+      await expect(dialog).toContainText('Rollback restores the program only, not the database.')
+      await testInfo.attach(`update-candidate-confirm-${colorScheme}`, { body: await page.screenshot(), contentType: 'image/png' })
+      expect(applies).toBe(0)
+      await dialog.getByRole('button', { name: 'Restart to update' }).click()
+      await expect.poll(() => applies).toBe(1)
+      await expect(dialog).toHaveCount(0)
     })
   })
 }

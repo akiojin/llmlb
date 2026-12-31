@@ -91,11 +91,13 @@ pub(super) async fn proxy_openai_post(
         }
     };
 
-    // Check if any endpoint has this model
+    // モデルを知っている提供先が1つも無いときだけ「存在しない」と答える。
+    // 停止中の提供先も数えるため、同期だけで登録したモデルは提供先が全て停止しても
+    // 404 にならず、下の候補選択が停止中である旨の 503 を返す（#1059 AC-2）。
     if state
         .balancer
         .endpoint_registry
-        .find_by_model(&resolved_model)
+        .find_by_model_any_status(&resolved_model)
         .await
         .is_empty()
     {

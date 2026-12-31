@@ -26,6 +26,10 @@
     "**/test-results/**",
     "**/playwright-report/**",
     // gwt プラグイン runtime のスキル（gitignore 済み・CI 未チェックアウト）は lint 対象外
+    ".claude/skills/gwt-discussion/**",
+    ".codex/skills/gwt-discussion/**",
+    ".claude/skills/gwt-register-issue/**",
+    ".codex/skills/gwt-register-issue/**",
     ".claude/skills/gwt-verify/**",
     ".codex/skills/gwt-verify/**"
   ]

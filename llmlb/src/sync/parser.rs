@@ -54,11 +54,19 @@ pub enum ResponseFormat {
 pub fn parse_models_response(json: &serde_json::Value) -> (Vec<ParsedModel>, ResponseFormat) {
     // OpenAI形式を試す
     if let Some(data) = json.get("data").and_then(|d| d.as_array()) {
+        // llama.cpp は `data` と並べて Ollama 形式の `models` も返し、
+        // 能力（"multimodal" 等）は `models` 側でだけ申告する（#1059）。
+        let companions = json.get("models").and_then(|m| m.as_array());
         let models = data
             .iter()
             .filter_map(|model| {
                 let id = model.get("id").and_then(|id| id.as_str())?;
-                Some(parsed_model_from_value(id, model))
+                let companion = companions.and_then(|items| {
+                    items
+                        .iter()
+                        .find(|item| item.get("name").and_then(|name| name.as_str()) == Some(id))
+                });
+                Some(parsed_model_from_value(id, model, companion))
             })
             .collect();
         return (models, ResponseFormat::OpenAi);
@@ -77,7 +85,7 @@ pub fn parse_models_response(json: &serde_json::Value) -> (Vec<ParsedModel>, Res
                     .or_else(|| model.get("key").and_then(|m| m.as_str()))
                     .or_else(|| model.get("id").and_then(|m| m.as_str()));
                 let id = id.filter(|s| !s.is_empty())?;
-                Some(parsed_model_from_value(id, model))
+                Some(parsed_model_from_value(id, model, None))
             })
             .collect();
         return (models, ResponseFormat::Ollama);
@@ -87,8 +95,15 @@ pub fn parse_models_response(json: &serde_json::Value) -> (Vec<ParsedModel>, Res
     (Vec::new(), ResponseFormat::Unknown)
 }
 
-fn parsed_model_from_value(id: &str, model: &serde_json::Value) -> ParsedModel {
+fn parsed_model_from_value(
+    id: &str,
+    model: &serde_json::Value,
+    companion: Option<&serde_json::Value>,
+) -> ParsedModel {
     let mut capabilities = extract_capabilities(model);
+    for capability in companion.map(extract_capabilities).unwrap_or_default() {
+        push_unique_capability(&mut capabilities, &capability);
+    }
     let mut supported_apis = extract_supported_apis(model);
 
     for api in supported_apis.clone() {
@@ -118,6 +133,14 @@ fn extract_capabilities(model: &serde_json::Value) -> Vec<String> {
         if model.get(key).and_then(|value| value.as_bool()) == Some(true) {
             push_unique_capability(&mut capabilities, key);
         }
+    }
+    // Strata（OpenRouter 形式）は入力の種類で画像対応を申告する（#1059）。
+    let accepts_images = model
+        .pointer("/architecture/input_modalities")
+        .and_then(|value| value.as_array())
+        .is_some_and(|items| items.iter().any(|item| item.as_str() == Some("image")));
+    if accepts_images {
+        push_unique_capability(&mut capabilities, "image_input");
     }
     capabilities
 }
@@ -253,6 +276,71 @@ mod tests {
         assert_eq!(format, ResponseFormat::Ollama);
         assert_eq!(models.len(), 1);
         assert_eq!(models[0].id, "codellama:7b");
+    }
+
+    /// #1059 AC-1: Strata（OpenRouter 形式）は入力の種類で画像対応を申告する。
+    #[test]
+    fn test_parse_openai_model_reads_image_input_modality() {
+        let json = json!({
+            "data": [
+                {
+                    "id": "qwen4-35b-a3b-ultra",
+                    "architecture": {
+                        "input_modalities": ["text", "image"],
+                        "output_modalities": ["text"]
+                    }
+                },
+                {
+                    "id": "text-only",
+                    "architecture": {
+                        "input_modalities": ["text"],
+                        "output_modalities": ["text"]
+                    }
+                },
+                {
+                    "id": "image-generator",
+                    "architecture": {
+                        "input_modalities": ["text"],
+                        "output_modalities": ["image"]
+                    }
+                }
+            ]
+        });
+
+        let (models, _) = parse_models_response(&json);
+
+        assert_eq!(models[0].capabilities, Some(vec!["image_input".into()]));
+        assert_eq!(models[0].supported_apis, vec![SupportedAPI::ImageInput]);
+        for model in &models[1..] {
+            assert!(
+                !model.supported_apis.contains(&SupportedAPI::ImageInput),
+                "{} takes no image input",
+                model.id
+            );
+        }
+    }
+
+    /// #1059 AC-1: llama.cpp は `data` と並ぶ `models` 側でだけ能力を申告する。
+    #[test]
+    fn test_parse_llamacpp_merges_capabilities_from_models_array() {
+        let json = json!({
+            "models": [
+                {"name": "gemma-vision", "model": "gemma-vision", "capabilities": ["completion", "multimodal"]},
+                {"name": "plain", "model": "plain", "capabilities": ["completion"]}
+            ],
+            "object": "list",
+            "data": [
+                {"id": "gemma-vision", "object": "model"},
+                {"id": "plain", "object": "model"}
+            ]
+        });
+
+        let (models, format) = parse_models_response(&json);
+
+        assert_eq!(format, ResponseFormat::OpenAi);
+        assert_eq!(models.len(), 2);
+        assert_eq!(models[0].supported_apis, vec![SupportedAPI::ImageInput]);
+        assert!(models[1].supported_apis.is_empty());
     }
 
     #[test]

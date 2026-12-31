@@ -106,10 +106,20 @@ pub async fn sync_models_with_type(
     endpoint_type: Option<EndpointType>,
 ) -> Result<SyncResult, SyncError> {
     // 既存モデルを取得
-    let existing_models: HashSet<String> = match db::list_endpoint_models(pool, endpoint_id).await {
-        Ok(models) => models.into_iter().map(|m| m.model_id).collect(),
-        Err(_) => HashSet::new(),
-    };
+    let stored_models = db::list_endpoint_models(pool, endpoint_id)
+        .await
+        .unwrap_or_default();
+    let had_image_input: HashSet<String> = stored_models
+        .iter()
+        .filter(|m| m.supported_apis.contains(&SupportedAPI::ImageInput))
+        .map(|m| m.model_id.clone())
+        .collect();
+    let existing_models: HashSet<String> = stored_models.into_iter().map(|m| m.model_id).collect();
+    // メタデータ API でも能力を申告するエンドポイントか
+    let reads_metadata = matches!(
+        endpoint_type,
+        Some(EndpointType::Xllm | EndpointType::Ollama | EndpointType::LmStudio)
+    );
 
     // GET /v1/models でモデル一覧を取得。
     // LM Studio は OpenAI 互換の /v1/models だけでは vision capability を返さないため、
@@ -204,6 +214,11 @@ pub async fn sync_models_with_type(
     }
 
     // 既存モデルのlast_checkedを更新
+    //
+    // 画像入力をメタデータ API でだけ申告するエンドポイントでは、一覧だけで上書きすると
+    // メタデータを読み終えるまで（失敗時は次の同期まで）能力が外れ、画像つき要求が
+    // 拒否される。前回の能力を引き継ぎ、メタデータの応答を得てから判断する（#1059）。
+    let mut carried_image_input: HashSet<String> = HashSet::new();
     for model_id in &updated_ids {
         let (caps_vec, supported_apis) = build_endpoint_model_capability_view(
             model_id,
@@ -214,7 +229,7 @@ pub async fn sync_models_with_type(
             .and_then(|et| crate::models::mapping::resolve_canonical(model_id, &et))
             .map(|s| s.to_string());
 
-        let model = EndpointModel {
+        let mut model = EndpointModel {
             endpoint_id,
             model_id: (*model_id).clone(),
             capabilities: caps_vec,
@@ -223,6 +238,13 @@ pub async fn sync_models_with_type(
             supported_apis,
             canonical_name,
         };
+
+        if reads_metadata
+            && had_image_input.contains(model_id.as_str())
+            && add_image_input(&mut model)
+        {
+            carried_image_input.insert(model.model_id.clone());
+        }
 
         if let Err(e) = db::update_endpoint_model(pool, &model).await {
             tracing::warn!(
@@ -237,10 +259,7 @@ pub async fn sync_models_with_type(
 
     // SPEC-e8e9326e: xLLM/Ollamaの場合はmax_tokensを取得
     if let Some(ep_type) = endpoint_type {
-        if ep_type == EndpointType::Xllm
-            || ep_type == EndpointType::Ollama
-            || ep_type == EndpointType::LmStudio
-        {
+        if reads_metadata {
             // 非同期でmax_tokensを取得（同期をブロックしない）
             let models_to_update: Vec<_> =
                 synced_models.iter().map(|m| m.model_id.clone()).collect();
@@ -253,7 +272,14 @@ pub async fn sync_models_with_type(
                             .iter_mut()
                             .find(|model| model.model_id == model_id)
                         {
-                            if apply_metadata_to_synced_model(model, &meta) {
+                            let mut changed = apply_metadata_to_synced_model(model, &meta);
+                            if meta.supports_vision != Some(true)
+                                && carried_image_input.contains(&model_id)
+                            {
+                                remove_image_input(model);
+                                changed = true;
+                            }
+                            if changed {
                                 if let Err(e) = db::update_endpoint_model(pool, model).await {
                                     debug!(
                                         endpoint_id = %endpoint_id,
@@ -368,19 +394,34 @@ fn apply_metadata_to_synced_model(
     }
 
     if metadata.supports_vision == Some(true) {
-        let capabilities = model.capabilities.get_or_insert_with(Vec::new);
-        let before_capabilities = capabilities.len();
-        push_unique_capability(capabilities, "image_input");
-        capabilities.sort();
-        changed |= capabilities.len() != before_capabilities;
-
-        let before_supported_apis = model.supported_apis.len();
-        push_unique_api(&mut model.supported_apis, SupportedAPI::ImageInput);
-        model.supported_apis.sort_by_key(|api| api.as_str());
-        changed |= model.supported_apis.len() != before_supported_apis;
+        changed |= add_image_input(model);
     }
 
     changed
+}
+
+/// 画像入力の能力を加える。変更があれば true を返す。
+fn add_image_input(model: &mut EndpointModel) -> bool {
+    let capabilities = model.capabilities.get_or_insert_with(Vec::new);
+    let before_capabilities = capabilities.len();
+    push_unique_capability(capabilities, "image_input");
+    capabilities.sort();
+    let mut changed = capabilities.len() != before_capabilities;
+
+    let before_supported_apis = model.supported_apis.len();
+    push_unique_api(&mut model.supported_apis, SupportedAPI::ImageInput);
+    model.supported_apis.sort_by_key(|api| api.as_str());
+    changed |= model.supported_apis.len() != before_supported_apis;
+    changed
+}
+
+fn remove_image_input(model: &mut EndpointModel) {
+    if let Some(capabilities) = model.capabilities.as_mut() {
+        capabilities.retain(|capability| capability != "image_input");
+    }
+    model
+        .supported_apis
+        .retain(|api| *api != SupportedAPI::ImageInput);
 }
 
 /// 2つのモデルセット間の差分を計算
@@ -523,6 +564,84 @@ mod tests {
             .as_ref()
             .expect("capabilities")
             .contains(&"image_input".to_string()));
+    }
+
+    /// #1059: メタデータの取得失敗と、能力が無いという応答を区別する。
+    #[tokio::test]
+    async fn test_resync_keeps_image_input_until_metadata_denies_it() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let pool = crate::db::test_utils::test_db_pool().await;
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/v1/models"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(serde_json::json!({"data": [{"id": "gemma3:4b"}]})),
+            )
+            .mount(&server)
+            .await;
+        let endpoint = crate::types::endpoint::Endpoint::new(
+            "ollama".to_string(),
+            server.uri(),
+            EndpointType::Ollama,
+        );
+        db::create_endpoint(&pool, &endpoint).await.unwrap();
+
+        let show = |capabilities: serde_json::Value| {
+            ResponseTemplate::new(200)
+                .set_body_json(serde_json::json!({"capabilities": capabilities}))
+        };
+        for (step, response, expected) in [
+            (
+                "vision reported",
+                show(serde_json::json!(["completion", "vision"])),
+                true,
+            ),
+            ("metadata unavailable", ResponseTemplate::new(503), true),
+            (
+                "vision denied",
+                show(serde_json::json!(["completion"])),
+                false,
+            ),
+        ] {
+            let show_mock = Mock::given(method("POST"))
+                .and(path("/api/show"))
+                .respond_with(response)
+                .mount_as_scoped(&server)
+                .await;
+            let result = sync_models_with_type(
+                &pool,
+                &Client::new(),
+                endpoint.id,
+                &server.uri(),
+                None,
+                5,
+                Some(EndpointType::Ollama),
+            )
+            .await
+            .unwrap();
+            drop(show_mock);
+
+            let stored = db::list_endpoint_models(&pool, endpoint.id).await.unwrap();
+            for model in [&result.models[0], &stored[0]] {
+                assert_eq!(
+                    model.supported_apis.contains(&SupportedAPI::ImageInput),
+                    expected,
+                    "{step}"
+                );
+                assert_eq!(
+                    model
+                        .capabilities
+                        .as_ref()
+                        .unwrap()
+                        .contains(&"image_input".to_string()),
+                    expected,
+                    "{step}"
+                );
+            }
+        }
     }
 
     #[test]

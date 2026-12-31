@@ -512,3 +512,135 @@ async fn test_synced_engine_model_id_resolves_to_canonical_name() {
         "upstream must receive the engine model id, got {upstream_models:?}"
     );
 }
+
+/// #1059: Strata が申告する画像入力能力が同期で登録され、確認でき、画像つき要求が届く
+#[tokio::test]
+async fn test_strata_image_input_is_registered_visible_and_routable() {
+    let mock = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/health"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({"service": "strata", "status": "ok", "images": true})),
+        )
+        .mount(&mock)
+        .await;
+    let models = |input: Value| {
+        json!({
+            "object": "list",
+            "data": [{
+                "id": "qwen4-35b-a3b-ultra",
+                "object": "model",
+                "owned_by": "strata",
+                "status": {"value": "loaded"},
+                "architecture": {"input_modalities": input, "output_modalities": ["text"]}
+            }]
+        })
+    };
+    let with_images = Mock::given(method("GET"))
+        .and(path("/v1/models"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(models(json!(["text", "image"]))))
+        .mount_as_scoped(&mock)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "chatcmpl-strata",
+            "object": "chat.completion",
+            "choices": [{
+                "index": 0,
+                "message": {"role": "assistant", "content": "a cat"},
+                "finish_reason": "stop"
+            }]
+        })))
+        .mount(&mock)
+        .await;
+
+    let server = spawn_test_lb().await;
+    let client = Client::new();
+    let base = format!("http://{}", server.addr());
+    let registered: Value = client
+        .post(format!("{base}/api/endpoints"))
+        .bearer_auth("sk_debug")
+        .json(&json!({"name": "Strata", "base_url": mock.uri()}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(registered["endpoint_type"], "strata");
+    let endpoint_url = format!(
+        "{base}/api/endpoints/{}",
+        registered["id"].as_str().unwrap()
+    );
+    let post =
+        |url: String, body: Value| client.post(url).bearer_auth("sk_debug").json(&body).send();
+    let get = |url: String| client.get(url).bearer_auth("sk_debug").send();
+    let image_chat = json!({
+        "model": "qwen4-35b-a3b-ultra",
+        "messages": [{"role": "user", "content": [
+            {"type": "text", "text": "What is this?"},
+            {"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw0KGgo="}}
+        ]}]
+    });
+
+    for action in ["test", "sync"] {
+        let response = post(format!("{endpoint_url}/{action}"), json!({}))
+            .await
+            .unwrap();
+        assert_eq!(response.status().as_u16(), 200, "{action}");
+    }
+
+    // 確認: 管理 API と公開モデル一覧の両方に表れる
+    let listed: Value = get(format!("{endpoint_url}/models"))
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        listed["models"][0]["capabilities"],
+        json!(["chat", "image_input"])
+    );
+    let catalog: Value = get(format!("{base}/v1/models?supported_api=image_input"))
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(catalog["data"][0]["id"], "qwen4-35b-a3b-ultra", "{catalog}");
+
+    // 配信: 画像つき要求が Strata に届く
+    let response = post(format!("{base}/v1/chat/completions"), image_chat.clone())
+        .await
+        .unwrap();
+    let status = response.status().as_u16();
+    let body: Value = response.json().await.unwrap();
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["choices"][0]["message"]["content"], "a cat");
+
+    // 申告が消えたら次の同期で外れ、理由の分かる 400 になる
+    drop(with_images);
+    Mock::given(method("GET"))
+        .and(path("/v1/models"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(models(json!(["text"]))))
+        .mount(&mock)
+        .await;
+    post(format!("{endpoint_url}/sync"), json!({}))
+        .await
+        .unwrap();
+    let response = post(format!("{base}/v1/chat/completions"), image_chat)
+        .await
+        .unwrap();
+    let status = response.status().as_u16();
+    let body: Value = response.json().await.unwrap();
+    assert_eq!(status, 400, "{body}");
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("does not support image input"),
+        "{body}"
+    );
+}

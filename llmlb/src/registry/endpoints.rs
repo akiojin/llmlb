@@ -277,7 +277,30 @@ impl EndpointRegistry {
         model_id: &str,
         required_api: SupportedAPI,
     ) -> Vec<Endpoint> {
-        let endpoints = self.find_by_model(model_id).await;
+        self.find_by_model_and_supported_api_inner(model_id, required_api, true)
+            .await
+    }
+
+    /// モデルIDと対応APIからエンドポイントを検索（ステータスを問わない）
+    ///
+    /// 候補ゼロの理由の判定用（Issue #1059）。能力を持つ提供先が停止中なのか、
+    /// どの提供先も能力を持たないのかを区別する。
+    pub async fn find_by_model_and_supported_api_any_status(
+        &self,
+        model_id: &str,
+        required_api: SupportedAPI,
+    ) -> Vec<Endpoint> {
+        self.find_by_model_and_supported_api_inner(model_id, required_api, false)
+            .await
+    }
+
+    async fn find_by_model_and_supported_api_inner(
+        &self,
+        model_id: &str,
+        required_api: SupportedAPI,
+        online_only: bool,
+    ) -> Vec<Endpoint> {
+        let endpoints = self.find_by_model_inner(model_id, online_only).await;
         let requested_keys = model_lookup_keys(model_id);
         let mut resolved = Vec::new();
 

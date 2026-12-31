@@ -4,8 +4,9 @@
 //! TPS 計測・リクエスト履歴記録・レイテンシ更新を担う中核処理。
 
 use super::{
-    add_queue_headers, parse_cloud_model, payload_requires_image_input, proxy_openai_cloud_post,
-    update_inference_latency, UNSPECIFIED_IP,
+    add_queue_headers, image_input_unsupported_message, parse_cloud_model,
+    payload_requires_image_input, proxy_openai_cloud_post, update_inference_latency,
+    UNSPECIFIED_IP,
 };
 use crate::api::error::OpenAIError;
 use crate::api::model_name::resolve_runtime_model_name_for_endpoint;
@@ -131,10 +132,18 @@ pub(super) async fn proxy_openai_post(
     } {
         Ok(candidates) => candidates,
         Err(e) => {
-            let error_message = if matches!(e, LbError::NoCapableEndpoints(_)) {
-                format!("No available nodes support model: {}", model)
-            } else {
-                format!("Node selection failed: {}", e)
+            // 候補ゼロは理由ごとに応答を分ける。能力の不足は再試行しても解消しないため
+            // 400、提供先の停止は一時的なため 503 とする（SPEC #575 FR-004、#1059）。
+            let no_candidates = match (&e, required_supported_api) {
+                (LbError::NoCapableEndpoints(_), Some(required_api)) => Some(
+                    explain_missing_image_input(state, &model, &resolved_model, required_api).await,
+                ),
+                (LbError::NoCapableEndpoints(_), None) => Some(no_available_nodes(&model)),
+                _ => None,
+            };
+            let error_message = match &no_candidates {
+                Some((_, message)) => message.clone(),
+                None => format!("Node selection failed: {}", e),
             };
             error!(
                 endpoint = %target_path,
@@ -155,13 +164,13 @@ pub(super) async fn proxy_openai_post(
                     api_key_id,
                 ),
             );
-            if matches!(e, LbError::NoCapableEndpoints(_)) {
-                return Ok(model_unavailable_response(
-                    error_message,
-                    "no_capable_nodes",
-                ));
-            }
-            return Err(e.into());
+            return match no_candidates {
+                Some((StatusCode::BAD_REQUEST, message)) => {
+                    Ok(openai_error_response(message, StatusCode::BAD_REQUEST))
+                }
+                Some((_, message)) => Ok(model_unavailable_response(message, "no_capable_nodes")),
+                None => Err(e.into()),
+            };
         }
     };
     // Issue #976: 候補列を先頭から順に試行し、再試行可能な失敗では
@@ -210,6 +219,43 @@ pub(super) async fn proxy_openai_post(
     last_outcome
         .expect("at least one endpoint attempt must have run")
         .result
+}
+
+fn no_available_nodes(model: &str) -> (StatusCode, String) {
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        format!("No available nodes support model: {}", model),
+    )
+}
+
+/// 画像入力の候補がゼロになった理由を判定する（#1059 AC-2）
+async fn explain_missing_image_input(
+    state: &AppState,
+    model: &str,
+    resolved_model: &str,
+    required_api: SupportedAPI,
+) -> (StatusCode, String) {
+    let registry = &state.balancer.endpoint_registry;
+    if !registry
+        .find_by_model_and_supported_api_any_status(resolved_model, required_api)
+        .await
+        .is_empty()
+    {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            format!(
+                "Model '{model}' supports image input, but every endpoint that can handle it is \
+                 currently unavailable. Try again after the endpoint is back online."
+            ),
+        );
+    }
+    if registry.find_by_model(resolved_model).await.is_empty() {
+        return no_available_nodes(model);
+    }
+    (
+        StatusCode::BAD_REQUEST,
+        image_input_unsupported_message(model),
+    )
 }
 
 /// 1エンドポイントへの推論リクエスト試行の結果（Issue #976）

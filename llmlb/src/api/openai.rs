@@ -22,10 +22,10 @@ use crate::common::{
     error::{CommonError, LbError},
     protocol::RequestType,
 };
-use crate::types::model::ModelCapability;
+use crate::types::{endpoint::SupportedAPI, model::ModelCapability};
 use axum::{
     extract::{ConnectInfo, State},
-    http::{HeaderMap, HeaderName, HeaderValue},
+    http::{HeaderMap, HeaderName, HeaderValue, StatusCode},
     response::Response,
     Json,
 };
@@ -41,6 +41,7 @@ use crate::{
         error::{AppError, OpenAIError},
         model_name::{parse_quantized_model_name, ParsedModelName},
         models::list_registered_models,
+        openai_util::openai_error_response,
     },
     AppState,
 };
@@ -176,10 +177,21 @@ pub async fn chat_completions(
                 format!("Model '{}' does not support text generation", parsed.raw),
             ))));
         }
-        if requires_image_input && !model_info.has_capability(ModelCapability::ImageInput) {
-            return Err(OpenAIError::from(LbError::Common(CommonError::Validation(
-                format!("Model '{}' does not support image input", parsed.raw),
-            ))));
+        // 登録情報は古いことがあるため、エンドポイントの申告があればそちらを信頼する。
+        // 停止中の提供先も含めて調べ、稼働状況の判定は配信先の選択に任せる（#1059）。
+        if requires_image_input
+            && !model_info.has_capability(ModelCapability::ImageInput)
+            && state
+                .balancer
+                .endpoint_registry
+                .find_by_model_and_supported_api_any_status(&model, SupportedAPI::ImageInput)
+                .await
+                .is_empty()
+        {
+            return Ok(openai_error_response(
+                image_input_unsupported_message(&parsed.raw),
+                StatusCode::BAD_REQUEST,
+            ));
         }
     }
     // 登録されていないモデルはエンドポイント側で処理（クラウドモデル等）
@@ -346,6 +358,15 @@ fn payload_requires_image_input(payload: &Value) -> bool {
     }
 
     false
+}
+
+/// 画像入力に対応する提供先が無いときの、理由と対処を示す文面（#1059）
+fn image_input_unsupported_message(model: &str) -> String {
+    format!(
+        "Model '{model}' does not support image input: no online endpoint serving it reports \
+         the image_input capability. If the model can read images, sync the endpoint's models \
+         and check the capabilities it reports."
+    )
 }
 
 fn validation_error(message: impl Into<String>) -> OpenAIError {

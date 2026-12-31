@@ -33,6 +33,10 @@ struct OllamaShowResponse {
     /// Some servers expose context length here with keys like `*.context_length`.
     #[serde(default)]
     model_info: Option<Value>,
+
+    /// Model capabilities (e.g. "completion", "vision"); absent on older Ollama.
+    #[serde(default)]
+    capabilities: Option<Vec<String>>,
 }
 
 /// Ollama model details
@@ -258,6 +262,9 @@ pub async fn get_ollama_model_metadata(
         model: info.model.unwrap_or_else(|| model.to_string()),
         context_length,
         hf_repo,
+        supports_vision: info
+            .capabilities
+            .map(|capabilities| capabilities.iter().any(|name| name == "vision")),
         ..Default::default()
     };
 
@@ -423,5 +430,40 @@ mod tests {
 
         let response: OllamaShowResponse = serde_json::from_str(json).unwrap();
         assert!(extract_hf_repo(&response).is_none());
+    }
+
+    /// #1059 AC-1: `/api/show` の capabilities から画像入力の可否を読み取る。
+    #[tokio::test]
+    async fn test_ollama_metadata_reports_vision_capability() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        for (capabilities, expected) in [
+            (
+                Some(serde_json::json!(["completion", "vision"])),
+                Some(true),
+            ),
+            (
+                Some(serde_json::json!(["completion", "tools"])),
+                Some(false),
+            ),
+            (None, None),
+        ] {
+            let server = MockServer::start().await;
+            let mut body = serde_json::json!({"details": {"family": "gemma3"}});
+            if let Some(capabilities) = capabilities {
+                body["capabilities"] = capabilities;
+            }
+            Mock::given(method("POST"))
+                .and(path("/api/show"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(body))
+                .mount(&server)
+                .await;
+
+            let metadata = get_ollama_model_metadata(&Client::new(), &server.uri(), "gemma3")
+                .await
+                .expect("metadata");
+            assert_eq!(metadata.supports_vision, expected);
+        }
     }
 }

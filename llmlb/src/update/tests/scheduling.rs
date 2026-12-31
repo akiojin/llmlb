@@ -554,13 +554,7 @@ async fn failed_schedule_cleanup_never_replays_the_approval() {
     assert_eq!(manager.get_schedule().unwrap(), None);
     assert!(matches!(manager.state().await, UpdateState::Failed { .. }));
 
-    let restarted = UpdateManager::new_with_data_dir(
-        reqwest::Client::new(),
-        InferenceGate::default(),
-        ShutdownController::default(),
-        tmp.path(),
-    )
-    .unwrap();
+    let restarted = test_manager_in(&tmp, InferenceGate::default());
     *restarted.inner.state.write().await = available.clone();
     restarted.restore_schedule();
     assert_eq!(restarted.get_schedule().unwrap(), None);

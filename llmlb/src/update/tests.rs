@@ -39,17 +39,18 @@ fn pending_mode(manager: &UpdateManager) -> Option<ApplyRequestMode> {
 }
 
 /// Helper to create an UpdateManager with an isolated temp data dir for testing.
-///
-/// Uses a unique env var approach with per-test isolation.
 fn test_manager_with_gate(gate: InferenceGate) -> (UpdateManager, tempfile::TempDir) {
     let tmp = tempfile::tempdir().expect("create temp dir");
-    std::fs::create_dir_all(tmp.path()).expect("create data dir");
+    (test_manager_in(&tmp, gate), tmp)
+}
+
+/// A restart may reuse only the temporary directory owned by this test.
+fn test_manager_in(tmp: &tempfile::TempDir, gate: InferenceGate) -> UpdateManager {
     let manager = UpdateManager::new_with_data_dir(
         reqwest::Client::new(),
         gate,
         ShutdownController::default(),
         tmp.path(),
-    )
-    .expect("create update manager");
-    (manager, tmp)
+    );
+    manager.expect("create update manager")
 }

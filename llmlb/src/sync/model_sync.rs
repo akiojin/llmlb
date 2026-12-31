@@ -218,12 +218,12 @@ pub async fn sync_models_with_type(
     // 画像入力をメタデータ API でだけ申告するエンドポイントでは、一覧だけで上書きすると
     // メタデータを読み終えるまで（失敗時は次の同期まで）能力が外れ、画像つき要求が
     // 拒否される。前回の能力を引き継ぎ、メタデータの応答を得てから判断する（#1059）。
+    // ただし一覧が非対応を明示した場合は引き継がない。メタデータの取得に失敗しても、
+    // 古い能力を残さないためである。
     let mut carried_image_input: HashSet<String> = HashSet::new();
     for model_id in &updated_ids {
-        let (caps_vec, supported_apis) = build_endpoint_model_capability_view(
-            model_id,
-            parsed_by_id.get(model_id.as_str()).copied(),
-        );
+        let parsed = parsed_by_id.get(model_id.as_str()).copied();
+        let (caps_vec, supported_apis) = build_endpoint_model_capability_view(model_id, parsed);
 
         let canonical_name = endpoint_type
             .and_then(|et| crate::models::mapping::resolve_canonical(model_id, &et))
@@ -241,6 +241,7 @@ pub async fn sync_models_with_type(
 
         if reads_metadata
             && had_image_input.contains(model_id.as_str())
+            && !parsed.is_some_and(|parsed| parsed.denies_image_input)
             && add_image_input(&mut model)
         {
             carried_image_input.insert(model.model_id.clone());

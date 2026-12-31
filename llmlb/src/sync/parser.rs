@@ -255,6 +255,71 @@ mod tests {
         assert_eq!(models[0].id, "codellama:7b");
     }
 
+    /// #1059 AC-1: Strata（OpenRouter 形式）は入力の種類で画像対応を申告する。
+    #[test]
+    fn test_parse_openai_model_reads_image_input_modality() {
+        let json = json!({
+            "data": [
+                {
+                    "id": "qwen4-35b-a3b-ultra",
+                    "architecture": {
+                        "input_modalities": ["text", "image"],
+                        "output_modalities": ["text"]
+                    }
+                },
+                {
+                    "id": "text-only",
+                    "architecture": {
+                        "input_modalities": ["text"],
+                        "output_modalities": ["text"]
+                    }
+                },
+                {
+                    "id": "image-generator",
+                    "architecture": {
+                        "input_modalities": ["text"],
+                        "output_modalities": ["image"]
+                    }
+                }
+            ]
+        });
+
+        let (models, _) = parse_models_response(&json);
+
+        assert_eq!(models[0].capabilities, Some(vec!["image_input".into()]));
+        assert_eq!(models[0].supported_apis, vec![SupportedAPI::ImageInput]);
+        for model in &models[1..] {
+            assert!(
+                !model.supported_apis.contains(&SupportedAPI::ImageInput),
+                "{} takes no image input",
+                model.id
+            );
+        }
+    }
+
+    /// #1059 AC-1: llama.cpp は `data` と並ぶ `models` 側でだけ能力を申告する。
+    #[test]
+    fn test_parse_llamacpp_merges_capabilities_from_models_array() {
+        let json = json!({
+            "models": [
+                {"name": "gemma-vision", "model": "gemma-vision", "capabilities": ["completion", "multimodal"]},
+                {"name": "plain", "model": "plain", "capabilities": ["completion"]}
+            ],
+            "object": "list",
+            "data": [
+                {"id": "gemma-vision", "object": "model"},
+                {"id": "plain", "object": "model"}
+            ]
+        });
+
+        let (models, format) = parse_models_response(&json);
+
+        assert_eq!(format, ResponseFormat::OpenAi);
+        assert_eq!(models.len(), 2);
+        assert_eq!(models[0].supported_apis, vec![SupportedAPI::ImageInput]);
+        assert!(models[1].supported_apis.is_empty());
+    }
+
     #[test]
     fn test_parse_lm_studio_models_key_and_vision_capability() {
         let json = json!({

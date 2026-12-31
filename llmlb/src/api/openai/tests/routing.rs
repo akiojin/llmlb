@@ -105,6 +105,155 @@ async fn chat_image_input_routes_to_image_input_endpoint() {
     std::env::remove_var("LLMLB_DATA_DIR");
 }
 
+async fn send_image_chat(state: &AppState, model: &str) -> (StatusCode, serde_json::Value) {
+    use axum::extract::{ConnectInfo, State};
+    use axum::response::IntoResponse;
+
+    let response = super::chat_completions(
+        ConnectInfo("127.0.0.1:0".parse::<SocketAddr>().unwrap()),
+        HeaderMap::new(),
+        State(state.clone()),
+        None,
+        Json(json!({
+            "model": model,
+            "messages": [{
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "Describe this image briefly."},
+                    {"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw0KGgo="}}
+                ]
+            }]
+        })),
+    )
+    .await
+    .unwrap_or_else(|error| error.into_response());
+    let status = response.status();
+    let bytes = to_bytes(response.into_body(), 1_000_000)
+        .await
+        .expect("response body");
+    (status, serde_json::from_slice(&bytes).expect("json body"))
+}
+
+/// #1059 AC-2: 稼働中の提供先がどれも画像入力に非対応なら、理由の分かる 400 を返す。
+#[tokio::test]
+#[serial]
+async fn chat_image_input_without_capable_endpoint_explains_missing_capability() {
+    let _guard = TEST_LOCK.lock().await;
+    let (state, _dir) = create_state_with_tempdir().await;
+    add_online_chat_endpoint(
+        &state,
+        "text-only-endpoint",
+        "http://127.0.0.1:9".to_string(),
+        "text-model",
+        60,
+    )
+    .await;
+
+    let (status, body) = send_image_chat(&state, "text-model").await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["error"]["type"], "invalid_request_error");
+    let message = body["error"]["message"].as_str().expect("message");
+    assert!(
+        message.contains("Model 'text-model' does not support image input"),
+        "{message}"
+    );
+    assert!(message.contains("image_input"), "{message}");
+    assert!(message.contains("sync"), "{message}");
+    std::env::remove_var("LLMLB_DATA_DIR");
+}
+
+/// #1059 AC-2: 画像対応の提供先が停止中なら、一時的な不足だと分かる 503 を返す。
+#[tokio::test]
+#[serial]
+async fn chat_image_input_with_offline_capable_endpoint_reports_unavailability() {
+    use crate::types::endpoint::{EndpointStatus, EndpointType, SupportedAPI};
+
+    let _guard = TEST_LOCK.lock().await;
+    let (state, _dir) = create_state_with_tempdir().await;
+    add_online_chat_endpoint(
+        &state,
+        "text-only-endpoint",
+        "http://127.0.0.1:9".to_string(),
+        "mixed-model",
+        60,
+    )
+    .await;
+    let vision_id = add_online_chat_endpoint_with_supported_apis(
+        &state,
+        "vision-endpoint",
+        "http://127.0.0.1:10".to_string(),
+        "mixed-model",
+        60,
+        EndpointType::Strata,
+        vec![SupportedAPI::ChatCompletions, SupportedAPI::ImageInput],
+    )
+    .await;
+    state
+        .balancer
+        .endpoint_registry
+        .update_status(vision_id, EndpointStatus::Offline, None, None)
+        .await
+        .expect("mark endpoint offline");
+
+    let (status, body) = send_image_chat(&state, "mixed-model").await;
+
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert_eq!(body["error"]["code"], "no_capable_nodes");
+    let message = body["error"]["message"].as_str().expect("message");
+    assert!(message.contains("image input"), "{message}");
+    assert!(message.contains("mixed-model"), "{message}");
+    std::env::remove_var("LLMLB_DATA_DIR");
+}
+
+/// #1059 AC-1: 登録済みモデルの情報が古くても、エンドポイントの申告があれば配信する。
+#[tokio::test]
+#[serial]
+async fn chat_image_input_trusts_endpoint_report_over_registered_metadata() {
+    use crate::types::endpoint::{EndpointType, SupportedAPI};
+
+    let _guard = TEST_LOCK.lock().await;
+    let (state, _dir) = create_state_with_tempdir().await;
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": "vision-ok"}}]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let model = crate::registry::models::ModelInfo::new(
+        "registered-vision".to_string(),
+        0,
+        String::new(),
+        0,
+        vec![],
+    );
+    crate::db::models::ModelStorage::new(state.db_pool.clone())
+        .save_model(&model)
+        .await
+        .expect("save model");
+
+    // 申告が無い間は、登録済みモデルの情報どおり拒否する。
+    let (status, _) = send_image_chat(&state, "registered-vision").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    add_online_chat_endpoint_with_supported_apis(
+        &state,
+        "vision-endpoint",
+        server.uri(),
+        "registered-vision",
+        60,
+        EndpointType::Strata,
+        vec![SupportedAPI::ChatCompletions, SupportedAPI::ImageInput],
+    )
+    .await;
+    let (status, body) = send_image_chat(&state, "registered-vision").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    std::env::remove_var("LLMLB_DATA_DIR");
+}
+
 #[tokio::test]
 #[serial]
 async fn direct_routing_body_read_failure_releases_active_request() {

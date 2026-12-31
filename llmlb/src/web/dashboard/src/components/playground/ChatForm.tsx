@@ -65,29 +65,28 @@ export function ChatForm({
       <div className={`${maxWidth} mx-auto space-y-3`}>
         {extraContent}
 
-        {showAttachButtons && attachments.length > 0 && (
+        {attachments.length > 0 && (
           <div className="flex flex-wrap gap-2 p-3 rounded-lg bg-muted/40 border border-muted-foreground/10">
             {attachments.map((att, i) => (
               <div key={`${att.name}-${i}`} className="relative group inline-block rounded-md overflow-hidden bg-background border border-border">
                 {att.type === 'image' ? (
-                  <>
-                    <img src={att.data} alt={att.name} className="h-16 w-16 object-cover" />
-                    <div className="absolute inset-0 bg-black/0 group-hover:bg-black/40 transition-colors flex items-center justify-center opacity-0 group-hover:opacity-100">
-                      <Button
-                        variant="destructive"
-                        size="icon"
-                        onClick={() => onRemoveAttachment(i)}
-                        className="rounded-full p-1 h-auto w-auto"
-                      >
-                        <X className="h-3 w-3" />
-                      </Button>
-                    </div>
-                  </>
+                  <img src={att.data} alt={att.name} className="h-16 w-16 object-cover" />
                 ) : (
                   <div className="h-16 w-16 flex items-center justify-center bg-muted">
                     <Volume2 className="h-4 w-4" />
                   </div>
                 )}
+                <div className="absolute inset-0 bg-black/0 group-hover:bg-black/40 focus-within:bg-black/40 transition-colors flex items-center justify-center opacity-0 group-hover:opacity-100 focus-within:opacity-100">
+                  <Button
+                    variant="destructive"
+                    size="icon"
+                    onClick={() => onRemoveAttachment(i)}
+                    aria-label={`Remove ${att.name}`}
+                    className="rounded-full p-1 h-auto w-auto"
+                  >
+                    <X className="h-3 w-3" />
+                  </Button>
+                </div>
               </div>
             ))}
           </div>

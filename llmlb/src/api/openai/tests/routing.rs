@@ -311,6 +311,83 @@ async fn chat_image_input_with_only_synced_endpoint_offline_reports_unavailabili
     std::env::remove_var("LLMLB_DATA_DIR");
 }
 
+/// #1059 AC-1: 同じ提供先に、同じ正規名を指す画像対応の行と非対応の行があるとき、
+/// 画像つき要求は画像対応の行のモデル名で上流へ送る。
+#[tokio::test]
+#[serial]
+async fn chat_image_input_uses_the_image_capable_model_row_of_the_endpoint() {
+    use crate::types::endpoint::SupportedAPI;
+    use crate::types::endpoint::{Endpoint, EndpointModel, EndpointStatus, EndpointType};
+
+    let _guard = TEST_LOCK.lock().await;
+    let (state, _dir) = create_state_with_tempdir().await;
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": "ok"}}]
+        })))
+        .mount(&server)
+        .await;
+
+    let registry = &state.balancer.endpoint_registry;
+    let mut endpoint = Endpoint::new(
+        "mixed-endpoint".to_string(),
+        server.uri(),
+        EndpointType::OpenaiCompatible,
+    );
+    endpoint.status = EndpointStatus::Online;
+    let endpoint_id = endpoint.id;
+    registry.add(endpoint).await.expect("add endpoint");
+    // 非対応の行を先に登録し、名前順でも先に並ぶようにする。
+    for (model_id, supported_apis) in [
+        ("acme-vision-a", vec![SupportedAPI::ChatCompletions]),
+        (
+            "acme-vision-b",
+            vec![SupportedAPI::ChatCompletions, SupportedAPI::ImageInput],
+        ),
+    ] {
+        registry
+            .add_model(&EndpointModel {
+                endpoint_id,
+                model_id: model_id.to_string(),
+                capabilities: None,
+                max_tokens: None,
+                last_checked: None,
+                supported_apis,
+                canonical_name: Some("Acme/Vision-Model".to_string()),
+            })
+            .await
+            .expect("add endpoint model");
+    }
+
+    let (status, body) = send_image_chat(&state, "Acme/Vision-Model").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // テキストのみの要求は、従来どおり一覧の先頭の一致行で送る。
+    let (status, body) = send_chat(
+        &state,
+        json!({
+            "model": "Acme/Vision-Model",
+            "messages": [{"role": "user", "content": "hello"}]
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let sent_models: Vec<String> = server
+        .received_requests()
+        .await
+        .expect("received requests")
+        .iter()
+        .map(|request| {
+            let body: serde_json::Value = serde_json::from_slice(&request.body).expect("json");
+            body["model"].as_str().expect("model").to_string()
+        })
+        .collect();
+    assert_eq!(sent_models, vec!["acme-vision-b", "acme-vision-a"]);
+    std::env::remove_var("LLMLB_DATA_DIR");
+}
+
 /// #1059 AC-1: 登録済みモデルの情報が古くても、エンドポイントの申告があれば配信する。
 #[tokio::test]
 #[serial]

@@ -1,7 +1,7 @@
 //! モデル名の解析ユーティリティ（量子化サフィックス対応）
 
 use crate::common::error::{CommonError, LbError};
-use crate::types::endpoint::{EndpointModel, EndpointType};
+use crate::types::endpoint::{EndpointModel, EndpointType, SupportedAPI};
 use serde_json::Value;
 
 /// 量子化サフィックスを含むモデル名の解析結果
@@ -62,6 +62,23 @@ pub fn resolve_runtime_model_name_for_endpoint(
     endpoint_type: &EndpointType,
     endpoint_models: &[EndpointModel],
 ) -> String {
+    resolve_runtime_model_name_for_endpoint_and_api(
+        requested_model,
+        selected_model,
+        endpoint_type,
+        endpoint_models,
+        None,
+    )
+}
+
+/// Resolve the model name to send to the selected endpoint for a request that needs `required_api`.
+pub fn resolve_runtime_model_name_for_endpoint_and_api(
+    requested_model: &str,
+    selected_model: &str,
+    endpoint_type: &EndpointType,
+    endpoint_models: &[EndpointModel],
+    _required_api: Option<SupportedAPI>,
+) -> String {
     let is_wanted = |name: &str| name == requested_model || name == selected_model;
 
     if let Some(endpoint_model) = endpoint_models.iter().find(|endpoint_model| {
@@ -110,7 +127,6 @@ pub fn rewrite_payload_model_for_endpoint(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::endpoint::SupportedAPI;
     use serde_json::json;
     use uuid::Uuid;
 
@@ -465,5 +481,28 @@ mod tests {
         );
 
         assert_eq!(rewritten, payload);
+    }
+    /// #1059: 同じ正規名を指す行が混在するとき、画像入力の要求は画像対応の行の名前で送る。
+    #[test]
+    fn required_api_prefers_the_endpoint_model_that_supports_it() {
+        let text_only = endpoint_model("acme-vision-a", Some("Acme/Vision-Model"));
+        let mut vision = endpoint_model("acme-vision-b", Some("Acme/Vision-Model"));
+        vision.supported_apis.push(SupportedAPI::ImageInput);
+        let models = vec![text_only, vision];
+        let resolve = |required_api| {
+            resolve_runtime_model_name_for_endpoint_and_api(
+                "Acme/Vision-Model",
+                "Acme/Vision-Model",
+                &EndpointType::OpenaiCompatible,
+                &models,
+                required_api,
+            )
+        };
+
+        assert_eq!(resolve(Some(SupportedAPI::ImageInput)), "acme-vision-b");
+        // 必須の API が無い要求は、従来どおり一覧の先頭の一致行を使う。
+        assert_eq!(resolve(None), "acme-vision-a");
+        // 対応する行が1つも無ければ、従来どおり先頭の一致行に戻る。
+        assert_eq!(resolve(Some(SupportedAPI::Embeddings)), "acme-vision-a");
     }
 }

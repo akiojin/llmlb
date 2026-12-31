@@ -33,6 +33,10 @@ struct OllamaShowResponse {
     /// Some servers expose context length here with keys like `*.context_length`.
     #[serde(default)]
     model_info: Option<Value>,
+
+    /// Model capabilities (e.g. "completion", "vision"); absent on older Ollama.
+    #[serde(default)]
+    capabilities: Option<Vec<String>>,
 }
 
 /// Ollama model details
@@ -258,6 +262,9 @@ pub async fn get_ollama_model_metadata(
         model: info.model.unwrap_or_else(|| model.to_string()),
         context_length,
         hf_repo,
+        supports_vision: info
+            .capabilities
+            .map(|capabilities| capabilities.iter().any(|name| name == "vision")),
         ..Default::default()
     };
 

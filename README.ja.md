@@ -453,12 +453,12 @@ curl http://localhost:32768/v1/images/generations \
 - capability が明示されていない場合は、type からデフォルトの capability が1つ推定されます（例：`llm` → `TextGeneration`、`image_generation` → `ImageGeneration`）。
 - 後方互換のため、capability リストが空のモデルは `TextGeneration` のみ対応とみなされます。
 - 各APIは必要な capability を検証しますが、対象は登録済みモデルだけです。未登録のモデル名はバックエンドへそのまま転送され、成否はバックエンド側の判断になります。
-  - `POST /v1/chat/completions` は `TextGeneration` が必要です（検証エラー：`Model '<name>' does not support text generation`）。画像入力を含むリクエストでは `ImageInput` も必要ですが、稼働中のエンドポイントがそのモデルの `image_input` を申告していれば不要です。
-  - 画像入力を含むリクエストは、そのモデルの `image_input` を申告しているエンドポイントにだけ送られます。モデルを提供する稼働中のエンドポイントがどれも申告していない場合は HTTP 400（`Model '<name>' does not support image input: ...`）になります。対応するエンドポイントが停止中の場合は HTTP 503 になり、その旨がメッセージに示されます。
+  - `POST /v1/chat/completions` は `TextGeneration` が必要です（検証エラー：`Model '<name>' does not support text generation`）。画像入力を含むリクエストでは `ImageInput` も必要ですが、エンドポイントがそのモデルの `image_input` を申告していれば不要です。
+  - 登録したエンドポイントが提供するモデルでは、画像入力を含むリクエストは、そのモデルの `image_input` を申告しているエンドポイントにだけ送られます。申告しているエンドポイントが停止中のものだけの場合は HTTP 503 になり、その旨がメッセージに示されます。稼働中・停止中を問わず申告しているエンドポイントがなく、モデルを提供する稼働中のエンドポイントが1つ以上ある場合は HTTP 400（`Model '<name>' does not support image input: ...`）になります。クラウドモデル（`openai:...` など）はこの確認の対象外で、そのままプロバイダーへ転送されます。
   - `POST /v1/images/generations` は `ImageGeneration` が必要です（`Model '<name>' does not support image generation`）。
   - `POST /v1/audio/transcriptions` は `SpeechToText`（`Model '<name>' does not support speech-to-text`）、`POST /v1/audio/speech` は `TextToSpeech`（`Model '<name>' does not support text-to-speech`）が必要です。
 - `GET /v1/models` では capability が Azure 形式の真偽値（`chat_completion`、`image_generation`、`image_input` 等）で公開され、`type` / `capability` / `supported_api` で絞り込みできます（「API 仕様」の `GET /v1/models` の説明を参照）。
-- 画像入力への対応は、エンドポイントの申告をもとにモデル同期で登録されます。参照するのは `GET /v1/models` の `capabilities` / `supported_apis` / `architecture.input_modalities`（Strata・llama.cpp を含む）と、LM Studio・Ollama のモデルメタデータです。登録結果は `GET /api/endpoints/{id}/models` または `GET /v1/models?supported_api=image_input` で確認できます。バックエンドの設定を変えたときは `POST /api/endpoints/{id}/sync` を実行してください。
+- 画像入力への対応は、エンドポイントの申告をもとにモデル同期で登録されます。参照するのは `GET /v1/models` の `capabilities` / `supported_apis` / `architecture.input_modalities`（Strata・llama.cpp を含む）と、LM Studio・Ollama のモデルメタデータです。エンドポイントごとの登録結果は `GET /api/endpoints/{id}/models` で確認できます。バックエンドの設定を変えたときは `POST /api/endpoints/{id}/sync` を実行してください。`GET /v1/models?supported_api=image_input` は集約した一覧です。稼働中の提供先があるモデルだけを載せ、登録済みモデルの情報にある能力も含みます。
 - エンドポイント側にも別の capability（`chat_completion` / `embeddings` / `image_generation` / `audio_transcription` / `audio_speech`）があります。画像生成のバックエンド選択はエンドポイント側の capability で行われ、モデル側の検証とは別軸です。
 
 ### 画像生成の仕様

@@ -177,13 +177,14 @@ pub async fn chat_completions(
                 format!("Model '{}' does not support text generation", parsed.raw),
             ))));
         }
-        // 登録情報は古いことがあるため、エンドポイントの申告があればそちらを信頼する（#1059）
+        // 登録情報は古いことがあるため、エンドポイントの申告があればそちらを信頼する。
+        // 停止中の提供先も含めて調べ、稼働状況の判定は配信先の選択に任せる（#1059）。
         if requires_image_input
             && !model_info.has_capability(ModelCapability::ImageInput)
             && state
                 .balancer
                 .endpoint_registry
-                .find_by_model_and_supported_api(&model, SupportedAPI::ImageInput)
+                .find_by_model_and_supported_api_any_status(&model, SupportedAPI::ImageInput)
                 .await
                 .is_empty()
         {

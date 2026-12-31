@@ -525,6 +525,84 @@ mod tests {
             .contains(&"image_input".to_string()));
     }
 
+    /// #1059: メタデータの取得失敗と、能力が無いという応答を区別する。
+    #[tokio::test]
+    async fn test_resync_keeps_image_input_until_metadata_denies_it() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let pool = crate::db::test_utils::test_db_pool().await;
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/v1/models"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(serde_json::json!({"data": [{"id": "gemma3:4b"}]})),
+            )
+            .mount(&server)
+            .await;
+        let endpoint = crate::types::endpoint::Endpoint::new(
+            "ollama".to_string(),
+            server.uri(),
+            EndpointType::Ollama,
+        );
+        db::create_endpoint(&pool, &endpoint).await.unwrap();
+
+        let show = |capabilities: serde_json::Value| {
+            ResponseTemplate::new(200)
+                .set_body_json(serde_json::json!({"capabilities": capabilities}))
+        };
+        for (step, response, expected) in [
+            (
+                "vision reported",
+                show(serde_json::json!(["completion", "vision"])),
+                true,
+            ),
+            ("metadata unavailable", ResponseTemplate::new(503), true),
+            (
+                "vision denied",
+                show(serde_json::json!(["completion"])),
+                false,
+            ),
+        ] {
+            let show_mock = Mock::given(method("POST"))
+                .and(path("/api/show"))
+                .respond_with(response)
+                .mount_as_scoped(&server)
+                .await;
+            let result = sync_models_with_type(
+                &pool,
+                &Client::new(),
+                endpoint.id,
+                &server.uri(),
+                None,
+                5,
+                Some(EndpointType::Ollama),
+            )
+            .await
+            .unwrap();
+            drop(show_mock);
+
+            let stored = db::list_endpoint_models(&pool, endpoint.id).await.unwrap();
+            for model in [&result.models[0], &stored[0]] {
+                assert_eq!(
+                    model.supported_apis.contains(&SupportedAPI::ImageInput),
+                    expected,
+                    "{step}"
+                );
+                assert_eq!(
+                    model
+                        .capabilities
+                        .as_ref()
+                        .unwrap()
+                        .contains(&"image_input".to_string()),
+                    expected,
+                    "{step}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn test_sync_error_display() {
         let err = SyncError::ConnectionError("timeout".to_string());

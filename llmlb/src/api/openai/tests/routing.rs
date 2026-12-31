@@ -238,7 +238,7 @@ async fn chat_image_input_trusts_endpoint_report_over_registered_metadata() {
     let (status, _) = send_image_chat(&state, "registered-vision").await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 
-    add_online_chat_endpoint_with_supported_apis(
+    let endpoint_id = add_online_chat_endpoint_with_supported_apis(
         &state,
         "vision-endpoint",
         server.uri(),
@@ -250,6 +250,21 @@ async fn chat_image_input_trusts_endpoint_report_over_registered_metadata() {
     .await;
     let (status, body) = send_image_chat(&state, "registered-vision").await;
     assert_eq!(status, StatusCode::OK, "{body}");
+
+    // 申告したエンドポイントが停止したら、非対応の 400 ではなく一時的な 503 になる。
+    state
+        .balancer
+        .endpoint_registry
+        .update_status(
+            endpoint_id,
+            crate::types::endpoint::EndpointStatus::Offline,
+            None,
+            None,
+        )
+        .await
+        .expect("mark endpoint offline");
+    let (status, body) = send_image_chat(&state, "registered-vision").await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
     std::env::remove_var("LLMLB_DATA_DIR");
 }
 

@@ -48,14 +48,8 @@ pub fn resolve_runtime_model_name(model: &str, endpoint_type: &EndpointType) -> 
 
 /// Resolve the model name to send to the selected endpoint.
 ///
-/// This is the only place that decides the upstream model name (SPEC #575 FR-040/FR-041):
-///
-/// 1. The `model_id` of the first endpoint model, in list order, whose `model_id` or
-///    `canonical_name` equals `requested_model` or `selected_model`.
-/// 2. The static engine alias of `requested_model`, then of `selected_model`.
-/// 3. `selected_model` as is.
-///
-/// Pass an empty `endpoint_models` when the endpoint's model list could not be loaded.
+/// Same as [`resolve_runtime_model_name_for_endpoint_and_api`] for a request that needs no
+/// particular API.
 pub fn resolve_runtime_model_name_for_endpoint(
     requested_model: &str,
     selected_model: &str,
@@ -71,23 +65,48 @@ pub fn resolve_runtime_model_name_for_endpoint(
     )
 }
 
-/// Resolve the model name to send to the selected endpoint for a request that needs `required_api`.
+/// Resolve the model name to send to the selected endpoint for a request that needs
+/// `required_api` (for example image input).
+///
+/// This is the only place that decides the upstream model name (SPEC #575 FR-040/FR-041):
+///
+/// 1. The `model_id` of an endpoint model whose `model_id` or `canonical_name` equals
+///    `requested_model` or `selected_model`. An endpoint can list several such models. The
+///    first one in list order that supports `required_api` wins; when none does, or no API
+///    is required, the first one in list order wins.
+/// 2. The static engine alias of `requested_model`, then of `selected_model`.
+/// 3. `selected_model` as is.
+///
+/// The endpoint is chosen by the API its models support, so the name must come from a model
+/// that supports it too. Otherwise a request with an image goes upstream under the name of a
+/// model that cannot read images (#1059).
+///
+/// Pass an empty `endpoint_models` when the endpoint's model list could not be loaded.
 pub fn resolve_runtime_model_name_for_endpoint_and_api(
     requested_model: &str,
     selected_model: &str,
     endpoint_type: &EndpointType,
     endpoint_models: &[EndpointModel],
-    _required_api: Option<SupportedAPI>,
+    required_api: Option<SupportedAPI>,
 ) -> String {
     let is_wanted = |name: &str| name == requested_model || name == selected_model;
+    let wanted: Vec<&EndpointModel> = endpoint_models
+        .iter()
+        .filter(|endpoint_model| {
+            is_wanted(&endpoint_model.model_id)
+                || endpoint_model
+                    .canonical_name
+                    .as_deref()
+                    .is_some_and(is_wanted)
+        })
+        .collect();
+    let supporting = required_api.and_then(|api| {
+        wanted
+            .iter()
+            .find(|endpoint_model| endpoint_model.supported_apis.contains(&api))
+    });
 
-    if let Some(endpoint_model) = endpoint_models.iter().find(|endpoint_model| {
-        is_wanted(&endpoint_model.model_id)
-            || endpoint_model
-                .canonical_name
-                .as_deref()
-                .is_some_and(is_wanted)
-    }) {
+    if let Some(endpoint_model) = supporting.or(wanted.first()) {
         return endpoint_model.model_id.clone();
     }
 

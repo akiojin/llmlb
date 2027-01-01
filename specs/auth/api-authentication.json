@@ -1,0 +1,1001 @@
+{
+  "id": "api-authentication",
+  "title": "認証とアクセス制御",
+  "area": "auth",
+  "version": 1,
+  "revision": 1,
+  "status": "current",
+  "depends_on": [],
+  "issues": [
+    580,
+    509,
+    526,
+    560,
+    913,
+    1030,
+    1031,
+    1032
+  ],
+  "supersedes_issues": [
+    509,
+    526,
+    560,
+    580
+  ],
+  "intro": [],
+  "sections": [
+    {
+      "heading": "目的と対象範囲",
+      "entries": [
+        {
+          "item": [
+            "JWT 認証、API key 認可、ユーザー管理、パスワード管理を扱うドメイン。",
+            "（出典：#580 Background）"
+          ]
+        },
+        {
+          "item": [
+            "llmlbロードバランサーは複数のLLM推論エンドポイントを管理するAPIゲートウェイである。\n",
+            "  マルチユーザー環境での安全な運用を実現するため、ダッシュボード（管理UI）へのJWT認証と、\n",
+            "  OpenAI互換APIへのAPIキー認証の2つの認証メカニズムが必要である。\n",
+            "  （出典：#526 背景）"
+          ]
+        },
+        {
+          "item": [
+            "llmlbではAPIキーによる認証が必要であり、各キーに対して最小権限の原則に基づいた\n",
+            "  アクセス制御を実現する必要がある。",
+            "従来の`scopes`（`api`/`endpoint`/`admin`の3種）では\n",
+            "  粒度が粗く、OpenAI互換API・エンドポイント管理・ユーザー管理など個別の操作に対して\n",
+            "  適切な権限分離ができなかった。\n",
+            "  （出典：#509 Background）"
+          ]
+        },
+        {
+          "item": [
+            "本SPECでは、`scopes`を廃止し、11種類の細粒度`permissions`へ移行することで、\n",
+            "  APIキーごとに必要最小限の権限のみを付与できるようにする。\n",
+            "  （出典：#509 Background）"
+          ]
+        },
+        {
+          "group": "利用者と目的"
+        },
+        {
+          "item": [
+            "**ダッシュボードJWT認証**：\n",
+            "  **As a** 管理者\n",
+            "  **I want to** ユーザー名とパスワードでログインし、JWTトークンを取得してダッシュボードを操作したい\n",
+            "  **So that** ダッシュボードの管理機能に安全にアクセスできる\n",
+            "  - POST /api/auth/login でJWTトークン発行（HS256、24時間有効）\n",
+            "  - ダッシュボードアクセスにJWT必須\n",
+            "  - 開発モード: admin/test でログイン（#[cfg(debug_assertions)]保護）\n",
+            "  （出典：#580 US-001）"
+          ]
+        },
+        {
+          "item": [
+            "**APIキー認証**：\n",
+            "  **As a** API利用者\n",
+            "  **I want to** APIキーをAuthorizationヘッダーまたはX-API-Keyヘッダーで送信してOpenAI互換APIにアクセスしたい\n",
+            "  **So that** プログラマティックに推論APIを利用できる\n",
+            "  - Authorization: Bearer sk_xxx でOpenAI互換API認証\n",
+            "  - SHA-256ハッシュ保存、プレフィックス照合\n",
+            "  - 開発モード: sk_debug キー（#[cfg(debug_assertions)]保護）\n",
+            "  （出典：#580 US-002）"
+          ]
+        },
+        {
+          "item": [
+            "**ユーザー管理**：\n",
+            "  **As a** 管理者\n",
+            "  **I want to** ユーザーの作成・更新・削除を行い、作成時にパスワードを自動生成したい\n",
+            "  **So that** マルチユーザー環境でアクセス制御を管理できる\n",
+            "  - Admin CRUD: ユーザー作成・更新・削除\n",
+            "  - RBAC: admin（全権限）/ viewer（読み取り専用）\n",
+            "  - 初回ログイン時パスワード変更強制\n",
+            "  - 最後の管理者は削除不可\n",
+            "  （出典：#580 US-003）"
+          ]
+        },
+        {
+          "item": [
+            "**OpenAI互換APIアクセス制御**：\n",
+            "  **As a** システム\n",
+            "  **I want to** APIキーによるエンドポイントアクセス制御を行い、無効/期限切れキーを拒否したい\n",
+            "  **So that** 不正アクセスを防止できる\n",
+            "  （出典：#580 US-004）"
+          ]
+        },
+        {
+          "item": [
+            "**細粒度パーミッション**：\n",
+            "  **As a** 管理者\n",
+            "  **I want to** APIキー発行時に必要な権限のみを選択して付与したい\n",
+            "  **So that** 外部連携用キーには推論権限のみ、運用ツール用キーには管理権限のみを割り当て、セキュリティリスクを最小化できる\n",
+            "  - 11 個の権限（文字列表現は用語を参照）\n",
+            "  - レガシーscopes → permissions自動マイグレーション\n",
+            "  - 旧scopes形式は拒否（400エラー）\n",
+            "  （出典：#580 US-005）"
+          ]
+        },
+        {
+          "item": [
+            "**Admin権限付与**：\n",
+            "  **As a** 管理者\n",
+            "  **I want to** APIキー作成時に権限を個別選択したい\n",
+            "  **So that** 最小権限の原則に基づいたアクセス制御を実現できる\n",
+            "  - デフォルト: 全権限ON\n",
+            "  - 権限変更は即時反映\n",
+            "  - `permissions`フィールドは必須（未指定は400エラー）\n",
+            "  - 空配列は拒否（少なくとも1つの権限が必要）\n",
+            "  （出典：#580 US-006）"
+          ]
+        },
+        {
+          "item": [
+            "**Viewer固定権限**：\n",
+            "  **As a** 閲覧者（Viewer）\n",
+            "  **I want to** 自分用のAPIキーを発行したい\n",
+            "  **So that** OpenAI推論とモデル一覧参照のみを行える\n",
+            "  - Viewerが作成したAPIキーは読み取り系権限のみ自動付与（openai.inference, openai.models.read）\n",
+            "  - `permissions`フィールド指定不可（指定すると400エラー）\n",
+            "  （出典：#580 US-007）"
+          ]
+        },
+        {
+          "item": [
+            "**旧scopes指定の拒否**：\n",
+            "  **As a** APIクライアント\n",
+            "  **I want to** 廃止された`scopes`フィールドを使用した場合に明確なエラーメッセージを受け取りたい\n",
+            "  **So that** 新しいpermissionsフィールドへの移行を認識できる\n",
+            "  （出典：#580 US-009）"
+          ]
+        },
+        {
+          "item": [
+            "**初回パスワード変更**：\n",
+            "  **As a** 管理者が作成したアカウントのユーザー\n",
+            "  **I want to** 初回ログイン時にパスワード変更を強制されたい\n",
+            "  **So that** 自動生成パスワードから安全なパスワードに変更できる\n",
+            "  - 新しいパスワードの条件は本仕様の「確認が必要な点」を参照\n",
+            "  - must_change_passwordフラグをクリア\n",
+            "  （出典：#580 US-011）"
+          ]
+        },
+        {
+          "item": [
+            "**開発モード認証**：\n",
+            "  **As a** 開発者\n",
+            "  **I want to** デバッグビルドでは`admin/test`でログイン、`sk_debug`でAPI認証が可能であってほしい\n",
+            "  **So that** 開発時に認証設定の手間を省ける\n",
+            "  - リリースビルドでは無効化される\n",
+            "  （出典：#580 US-012）"
+          ]
+        },
+        {
+          "item": [
+            "**パスワードリセット（PR #735）**：\n",
+            "  **As a** 管理者 / ユーザー\n",
+            "  **I want to** メール ID ベースでユーザー作成・forgot password・reset token・in-session password change を使いたい\n",
+            "  **So that** 招待キーに依存せずに account lifecycle を完結できる\n",
+            "  （出典：#580 US-008）"
+          ]
+        },
+        {
+          "item": [
+            "reset token 発行・検証・期限切れ、forgot/reset API、in-session change-password\n",
+            "    （2026-10-08: PR #735 develop 着地後、auth 契約 29 件・headed auth E2E 53 件 PASS）\n",
+            "  （出典：#580 US-008）"
+          ]
+        },
+        {
+          "item": [
+            "forgot-password でトークン発行、トークンで新パスワード設定、期限切れトークンはエラー、\n",
+            "    in-session でパスワード変更（2026-10-08、契約 / light・dark headed E2E で照合）\n",
+            "  （出典：#580 US-008）"
+          ]
+        },
+        {
+          "item": [
+            "**認証必須化・匿名アクセス廃止**：\n",
+            "  **As a** llmlb 運用者 / セキュリティ担当\n",
+            "  **I want to** llmlb が常に認証を要求し、無認証(bypass)・匿名admin擬似ユーザーが存在しないようにしたい\n",
+            "  **So that** SR-003 を満たし、未認証操作による 500 や不正アクセスを防止できる\n",
+            "  - `api_key_required` による無認証(bypass)モードを廃止（既定でも設定でも無効化不可）\n",
+            "  - 未認証リクエストは 401 を返す（匿名 admin Claims を注入しない）\n",
+            "  - 初回起動の admin 作成（env `ADMIN_PASSWORD` / 対話、dev は `admin`/`test`）で運用成立\n",
+            "  - 破壊的変更（`feat!`）: 既定の無認証動作を撤廃\n",
+            "  （出典：#580 US-013）"
+          ]
+        },
+        {
+          "item": "未認証 POST /api/me/api-keys が 401、bypass 経路削除、vestigial 設定の削除（出典：#580 US-013）"
+        },
+        {
+          "item": "未認証の API キー作成が 401、認証済み admin の作成が 201、未認証ダッシュボード API が 401（出典：#580 US-013）"
+        },
+        {
+          "group": "確認が必要な点"
+        },
+        {
+          "item": [
+            "**U-08**：パスワードの最小長が異なる。",
+            "#580 US-011 と #526 US-06 は 6 文字以上、現行コード（`llmlb/src/auth/password.rs`）は 8 文字以上 72 バイト以下で英大文字などの条件も検査する。",
+            "（確認先：PM）"
+          ]
+        },
+        {
+          "item": [
+            "**U-09**：ユーザー登録の規則が移行中である。",
+            "現行コードは #913 の登録申請と管理者承認。",
+            "#1030 は 2026-12-23 の決定として、承認を伴わない即時の自己登録（登録しただけでは未所属）へ置き換える予定で、未着手の作業が残る。",
+            "（確認先：PM、#1030）"
+          ]
+        },
+        {
+          "item": [
+            "**U-10**：API キーの発行者と期限の規則が異なる。",
+            "#580 は認証済みユーザー本人の発行と任意の期限、後続の #1031 は全体管理者だけの発行と必須の期限（既定 90 日・最長 365 日）を定める。",
+            "#1031 は終了済みだが、#580 の本文には反映されていない。",
+            "（確認先：PM、#1031、#1033）"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "対象外",
+      "entries": [
+        {
+          "item": "招待キー・QR・モバイル生体認証は対象外（#560 は履歴参照）（出典：#580 Scope Decisions）"
+        },
+        {
+          "item": [
+            "招待コードによる登録。",
+            "#913 で登録申請と管理者承認へ置き換えて撤去した（出典：#580 US-010・FR-009、#526 US-05・FR-007、#560）。"
+          ]
+        },
+        {
+          "item": [
+            "認証を省略する設定（bypass）。",
+            "後方互換としても残さない（出典：#580 FR-021）。"
+          ]
+        },
+        {
+          "item": "組織への所属、組織ごとのロール、キーの組織帰属は organization-tenancy が定める。"
+        }
+      ]
+    },
+    {
+      "heading": "用語",
+      "entries": [
+        {
+          "item": "**JWT 認証**：ダッシュボードの利用者がログインで得るトークンによる認証。"
+        },
+        {
+          "item": [
+            "**API キー認証**：`sk_` で始まるキーによる認証。",
+            "推論 API と、権限を付けた管理 API に使う。"
+          ]
+        },
+        {
+          "item": [
+            "**permissions**：API キーに付ける権限。`openai.inference`、`openai.models.read`、`endpoints.read`、`endpoints.manage`、`api_keys.manage`、`users.manage`、`models.manage`、`registry.read`、`logs.read`、`metrics.read` のドット区切りの文字列で表す。",
+            "原典の 11 種のうち招待の管理権限は招待制の撤去で廃止され、現行コードは 10 種（出典：#913）。"
+          ]
+        },
+        {
+          "item": [
+            "**admin / viewer**：システム全体のロール。",
+            "admin は全操作、viewer は閲覧と推論だけを行う。"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "振る舞い",
+      "entries": [
+        {
+          "item": "期限切れキーによるアクセス: 認証ミドルウェアで401を返す（出典：#580 Edge Cases）"
+        },
+        {
+          "item": "不正なpermission文字列: デシリアライゼーションエラーで400を返す（出典：#580 Edge Cases）"
+        },
+        {
+          "item": "デバッグキー（`sk_debug`等）: `#[cfg(debug_assertions)]`で保護、全権限付与（出典：#580 Edge Cases）"
+        },
+        {
+          "item": "DBマイグレーション時の旧キー: `permissions`カラム追加時にscopesから自動変換（出典：#580 Edge Cases）"
+        },
+        {
+          "item": "同一ユーザーによる同名キー: トリガーで拒否（UNIQUE制約相当）（出典：#580 Edge Cases）"
+        },
+        {
+          "item": "並行アクセス時の権限変更: 権限はリクエストごとにDBから検証されるため即時反映（出典：#580 Edge Cases）"
+        },
+        {
+          "item": "既存DBに残る nil UUID の dev admin（debug）: dev ログイン（admin/test）時のみ使用、release では無効（出典：#580 Edge Cases）"
+        },
+        {
+          "item": "アップグレード時に管理者未設定の環境: 初回 admin 作成（env/対話）を促す（出典：#580 Edge Cases）"
+        },
+        {
+          "item": "truly-public エンドポイント（ヘルスチェック等）: 認証ミドルウェアの対象外であることを確認する（出典：#580 Edge Cases）"
+        },
+        {
+          "item": "admin がメール ID でユーザーを直接作成（出典：#580 Scope Decisions）"
+        },
+        {
+          "item": "ユーザーは reset token でセルフリセット可能（出典：#580 Scope Decisions）"
+        }
+      ]
+    },
+    {
+      "heading": "機能要件",
+      "entries": [
+        {
+          "group": "ログインとアカウント"
+        },
+        {
+          "id": "FR-001",
+          "source": "#580 FR-001",
+          "text": "JWT HS256トークン発行・検証（24時間有効）"
+        },
+        {
+          "id": "FR-002",
+          "source": "#580 FR-003",
+          "text": "admin/viewer ロールベースアクセス制御"
+        },
+        {
+          "id": "FR-003",
+          "source": "#580 FR-004",
+          "text": "開発モード認証情報は #[cfg(debug_assertions)] で保護"
+        },
+        {
+          "id": "FR-004",
+          "source": "#580 FR-005",
+          "text": "パスワードbcryptハッシュ保存"
+        },
+        {
+          "id": "FR-005",
+          "source": "#580 FR-006",
+          "text": "CSRF保護（Cookie認証時のOrigin/Refererチェック）"
+        },
+        {
+          "id": "FR-006",
+          "source": "#580 FR-007",
+          "text": "JWTシークレットはファイルベースで永続化（初回起動時に自動生成）"
+        },
+        {
+          "id": "FR-007",
+          "source": "#580 FR-008",
+          "text": "初回起動時の管理者アカウント自動作成（環境変数または対話式）"
+        },
+        {
+          "id": "FR-008",
+          "source": "#580 FR-010",
+          "text": "初回パスワード変更強制（must_change_password）"
+        },
+        {
+          "id": "FR-009",
+          "title": "管理者がユーザーを管理する",
+          "source": "#526 US-02",
+          "text": [
+            "管理者がユーザーの作成・更新・削除を行う。",
+            "作成時にパスワードは自動生成される。\n",
+            "- **入力**: ユーザー名、ロール（admin/viewer）\n",
+            "- **期待結果**: ユーザー作成成功、自動生成パスワード返却\n",
+            "- **制約**: 最後の管理者は削除不可"
+          ]
+        },
+        {
+          "id": "FR-010",
+          "text": [
+            "登録の申請は招待コードを必要とせず、管理者が承認して初めてユーザーになる。",
+            "承認時にロール（既定は viewer）を必ず指定する。",
+            "承認前・却下後の申請者は認可された操作を行えない（出典：#913 AC-1〜AC-3。",
+            "置換の予定は本仕様の「確認が必要な点」を参照）。"
+          ]
+        },
+        {
+          "id": "FR-011",
+          "source": "#580 FR-002",
+          "text": "APIキーSHA-256ハッシュ保存（平文は発行時のみ返却）"
+        },
+        {
+          "id": "FR-012",
+          "source": "#580 FR-011",
+          "text": "11 permissions ベースのAPIアクセス制御"
+        },
+        {
+          "id": "FR-013",
+          "source": "#580 FR-012",
+          "text": "APIキー作成/更新時の permissions バリデーション（必須・非空）"
+        },
+        {
+          "id": "FR-014",
+          "source": "#580 FR-013",
+          "text": "権限不足時の 403 Forbidden レスポンス"
+        },
+        {
+          "id": "FR-015",
+          "source": "#580 FR-014",
+          "text": "scopes→permissions 自動マイグレーション（ダウンタイムなし）"
+        },
+        {
+          "id": "FR-016",
+          "source": "#580 FR-015",
+          "text": "権限チェックミドルウェアがルートごとに必要な権限を検証"
+        },
+        {
+          "id": "FR-017",
+          "source": "#580 FR-016",
+          "text": "APIキーのCRUD（作成・一覧・更新・削除）"
+        },
+        {
+          "id": "FR-018",
+          "source": "#580 FR-017",
+          "text": "キーは発行時のみ平文を返し、以後はSHA-256ハッシュで管理"
+        },
+        {
+          "id": "FR-019",
+          "source": "#580 FR-018",
+          "text": "同一ユーザー内でキー名の重複を防止"
+        },
+        {
+          "id": "FR-020",
+          "source": "#526 FR-002",
+          "text": "APIキー認証（SHA-256ハッシュ保存、`sk_`プレフィックス）によるAPI制御"
+        },
+        {
+          "id": "FR-021",
+          "source": "#526 FR-006",
+          "text": "APIキーCRUD（自分のキーのみ操作可能、有効期限サポート）"
+        },
+        {
+          "id": "FR-022",
+          "source": "#509 FR-003",
+          "text": "閲覧者のキーは`openai.inference`と`openai.models.read`に固定されること"
+        },
+        {
+          "id": "FR-023",
+          "source": "#509 FR-004",
+          "text": "閲覧者が`permissions`を指定した場合は400エラーとなること"
+        },
+        {
+          "id": "FR-024",
+          "source": "#509 FR-005",
+          "text": "`scopes`フィールドが含まれる場合は400エラーで廃止メッセージを返すこと"
+        },
+        {
+          "id": "FR-025",
+          "source": "#580 FR-019",
+          "text": "llmlb は全リクエストで認証を必須とし、無認証(bypass)モードを提供しない"
+        },
+        {
+          "id": "FR-026",
+          "source": "#580 FR-020",
+          "text": "未認証リクエストは 401 Unauthorized を返す（匿名 admin 擬似 Claims を注入しない）"
+        },
+        {
+          "id": "FR-027",
+          "source": "#580 FR-021",
+          "text": "`anonymous_admin_claims` / `AuthBypassContext` / `api_key_required`（`effective_api_key_required` 含む）/ bypass 分岐をコードから完全削除（後方互換として残さない）"
+        },
+        {
+          "id": "FR-028",
+          "source": "#580 FR-022",
+          "text": "ルートの認証は `jwt_auth_middleware` に一本化し、`optional_jwt_auth_middleware` を撤去する"
+        },
+        {
+          "id": "FR-029",
+          "source": "#580 FR-023",
+          "text": "認証済みの実在ユーザーのみが API キーを作成でき、`created_by` は必ず実在 `users.id` を指す"
+        },
+        {
+          "id": "FR-030",
+          "source": "#580 NFR-001",
+          "text": "パスワードはbcryptでハッシュ化して保存"
+        },
+        {
+          "id": "FR-031",
+          "source": "#580 NFR-002",
+          "text": "APIキーはSHA-256でハッシュ化して保存（平文は発行時のみ返却）"
+        },
+        {
+          "id": "FR-032",
+          "source": "#580 NFR-003",
+          "text": "JWTシークレットはファイルベースで永続化（初回起動時に自動生成）"
+        },
+        {
+          "id": "FR-033",
+          "source": "#580 NFR-004",
+          "text": "Cookieに`HttpOnly`, `SameSite=Lax`属性を付与（HTTPS時は`Secure`も追加）"
+        },
+        {
+          "id": "FR-034",
+          "source": "#580 NFR-005",
+          "text": "開発モード認証情報はリリースビルドで完全無効化"
+        },
+        {
+          "id": "FR-035",
+          "source": "#580 NFR-007",
+          "text": "権限の文字列表現はドット区切り（例: `openai.inference`）で一貫すること"
+        },
+        {
+          "id": "FR-036",
+          "source": "#580 NFR-008",
+          "text": "旧`scopes`からの移行はダウンタイムなしで実行可能であること"
+        },
+        {
+          "id": "FR-037",
+          "source": "#580 NFR-009",
+          "text": "デバッグ用キーは`#[cfg(debug_assertions)]`で保護し、リリースビルドで無効化すること"
+        },
+        {
+          "id": "FR-038",
+          "source": "#580 NFR-010",
+          "text": "既定構成の無認証動作廃止は破壊的変更として CHANGELOG / README に明記（`feat!`）"
+        },
+        {
+          "id": "FR-039",
+          "source": "#580 NFR-011",
+          "text": "既存の bypass 運用環境はアップグレード後に admin 作成が必要（移行手順を提示）"
+        },
+        {
+          "id": "FR-040",
+          "source": "#580 SR-001",
+          "text": "パスワードは平文で保存しない（bcryptハッシュ必須）"
+        },
+        {
+          "id": "FR-041",
+          "source": "#580 SR-002",
+          "text": "APIキーは平文で保存しない（SHA-256ハッシュ必須、発行時のみ平文返却）"
+        },
+        {
+          "id": "FR-042",
+          "source": "#580 SR-003",
+          "text": "JWT認証バイパスは禁止（環境変数やフラグでのスキップ不可）"
+        },
+        {
+          "id": "FR-043",
+          "source": "#580 SR-004",
+          "text": "開発モード認証情報はリリースビルドで完全に除去される"
+        },
+        {
+          "id": "FR-044",
+          "source": "#580 SR-005",
+          "text": "エラーレスポンスに内部情報（スタックトレース、DB情報等）を含めない"
+        },
+        {
+          "id": "FR-045",
+          "source": "#580 SR-006",
+          "text": "CSRF保護（Cookie認証時のOrigin/Refererチェック）"
+        },
+        {
+          "group": "API キーと権限"
+        },
+        {
+          "group": "認証の必須化"
+        },
+        {
+          "group": "品質・安全・互換の条件"
+        }
+      ]
+    },
+    {
+      "heading": "受け入れ基準",
+      "entries": [
+        {
+          "id": "AC-001",
+          "title": "正しい認証情報でログイン",
+          "source": "#580 AS-001",
+          "text": [
+            "```gherkin\n",
+            "Given llmlbサーバーが起動している\n",
+            "When 正しいユーザー名とパスワードでPOST /api/auth/loginを送信する\n",
+            "Then HTTP 200が返却される\n",
+            "And JWTトークンが返却される\n",
+            "And Cookie（HttpOnly, SameSite=Lax）にトークンが設定される\n",
+            "And ユーザー情報（id, username, role）が返却される\n",
+            "```\n",
+            "\n",
+            "（検証方法：認証の契約テスト（`llmlb/tests/`）と Dashboard の E2E テスト）"
+          ]
+        },
+        {
+          "id": "AC-002",
+          "title": "無効な認証情報でログイン",
+          "source": "#580 AS-002",
+          "text": [
+            "```gherkin\n",
+            "Given llmlbサーバーが起動している\n",
+            "When 不正なユーザー名またはパスワードでPOST /api/auth/loginを送信する\n",
+            "Then HTTP 401 Unauthorizedが返却される\n",
+            "And エラーメッセージが返却される\n",
+            "```\n",
+            "\n",
+            "（検証方法：認証の契約テスト（`llmlb/tests/`）と Dashboard の E2E テスト）"
+          ]
+        },
+        {
+          "id": "AC-003",
+          "title": "有効なAPIキーでAPI呼び出し",
+          "source": "#580 AS-003",
+          "text": [
+            "```gherkin\n",
+            "Given 有効なAPIキーが発行されている\n",
+            "When Authorization: Bearer sk_xxxヘッダーで/v1/chat/completionsにリクエストする\n",
+            "Then 正常なレスポンスが返却される\n",
+            "```\n",
+            "\n",
+            "（検証方法：認証の契約テスト（`llmlb/tests/`）と Dashboard の E2E テスト）"
+          ]
+        },
+        {
+          "id": "AC-004",
+          "title": "無効なAPIキーでAPI呼び出し",
+          "source": "#580 AS-004",
+          "text": [
+            "```gherkin\n",
+            "Given 無効なAPIキーが使用された\n",
+            "When APIリクエストを送信する\n",
+            "Then HTTP 401 Unauthorizedが返却される\n",
+            "```\n",
+            "\n",
+            "（検証方法：認証の契約テスト（`llmlb/tests/`）と Dashboard の E2E テスト）"
+          ]
+        },
+        {
+          "id": "AC-005",
+          "title": "viewer権限でadmin操作",
+          "source": "#580 AS-005",
+          "text": [
+            "```gherkin\n",
+            "Given viewerロールのユーザーがJWT認証済みである\n",
+            "When 管理者専用API（ユーザー作成、エンドポイント削除等）にアクセスする\n",
+            "Then HTTP 403 Forbiddenが返却される\n",
+            "```\n",
+            "\n",
+            "（検証方法：認証の契約テスト（`llmlb/tests/`）と Dashboard の E2E テスト）"
+          ]
+        },
+        {
+          "id": "AC-006",
+          "title": "期限切れAPIキーでのアクセス",
+          "source": "#580 AS-006",
+          "text": [
+            "```gherkin\n",
+            "Given 有効期限が切れたAPIキーが存在する\n",
+            "When そのキーでAPIリクエストを送信する\n",
+            "Then HTTP 401 Unauthorizedが返却される\n",
+            "```\n",
+            "\n",
+            "（検証方法：認証の契約テスト（`llmlb/tests/`）と Dashboard の E2E テスト）"
+          ]
+        },
+        {
+          "id": "AC-007",
+          "title": "最後の管理者の削除防止",
+          "source": "#580 AS-007",
+          "text": [
+            "```gherkin\n",
+            "Given 管理者ロールのユーザーが1人のみ存在する\n",
+            "When そのユーザーの削除を試みる\n",
+            "Then HTTP 400エラーが返却される\n",
+            "And 「最後の管理者は削除できません」旨のメッセージが返却される\n",
+            "```\n",
+            "\n",
+            "---（検証方法：認証の契約テスト（`llmlb/tests/`）と Dashboard の E2E テスト）"
+          ]
+        },
+        {
+          "id": "AC-008",
+          "title": "権限付きAPIキーでのアクセス制御",
+          "source": "#580 AS-008",
+          "text": [
+            "```gherkin\n",
+            "Given 管理者が`permissions: [\"openai.inference\"]`でAPIキーを発行した\n",
+            "When キーを使って`/v1/chat/completions`にリクエストする\n",
+            "Then 正常に推論が実行される\n",
+            "```\n",
+            "\n",
+            "（検証方法：認証の契約テスト（`llmlb/tests/`）と Dashboard の E2E テスト）"
+          ]
+        },
+        {
+          "id": "AC-009",
+          "title": "権限不足時の拒否",
+          "source": "#580 AS-009",
+          "text": [
+            "```gherkin\n",
+            "Given 管理者が`permissions: [\"openai.inference\"]`のみのキーを発行した\n",
+            "When キーを使って`/api/endpoints`にリクエストする\n",
+            "Then HTTP 403 Forbiddenが返される\n",
+            "```\n",
+            "\n",
+            "（検証方法：認証の契約テスト（`llmlb/tests/`）と Dashboard の E2E テスト）"
+          ]
+        },
+        {
+          "id": "AC-010",
+          "title": "Viewer固定権限の自動付与",
+          "source": "#580 AS-010",
+          "text": [
+            "```gherkin\n",
+            "Given 閲覧者がAPIキーを発行する\n",
+            "When `permissions`を指定せずにリクエストする\n",
+            "Then `openai.inference`と`openai.models.read`の権限が自動付与される\n",
+            "```\n",
+            "\n",
+            "（検証方法：認証の契約テスト（`llmlb/tests/`）と Dashboard の E2E テスト）"
+          ]
+        },
+        {
+          "id": "AC-011",
+          "title": "レガシーscopes拒否",
+          "source": "#580 AS-011",
+          "text": [
+            "```gherkin\n",
+            "Given クライアントが`scopes`フィールドを含むリクエストを送信する\n",
+            "When APIキー発行エンドポイントにPOSTする\n",
+            "Then HTTP 400 Bad Requestが返される\n",
+            "And 「scopes is deprecated」メッセージが含まれる\n",
+            "```\n",
+            "\n",
+            "（検証方法：認証の契約テスト（`llmlb/tests/`）と Dashboard の E2E テスト）"
+          ]
+        },
+        {
+          "id": "AC-012",
+          "title": "permissions空配列の拒否",
+          "source": "#580 AS-012",
+          "text": [
+            "```gherkin\n",
+            "Given 管理者が`permissions`を空配列で指定する\n",
+            "When APIキー発行リクエストを送信する\n",
+            "Then HTTP 400エラーで「少なくとも1つの権限が必要」と応答する\n",
+            "```\n",
+            "\n",
+            "（検証方法：認証の契約テスト（`llmlb/tests/`）と Dashboard の E2E テスト）"
+          ]
+        },
+        {
+          "id": "AC-013",
+          "title": "permissionsフィールド未指定の拒否（Admin）",
+          "source": "#580 AS-013",
+          "text": [
+            "```gherkin\n",
+            "Given 管理者が`permissions`フィールドなしでリクエストする\n",
+            "When APIキー発行リクエストを送信する\n",
+            "Then HTTP 400エラーで「permissionsフィールドは必須」と応答する\n",
+            "```\n",
+            "\n",
+            "（検証方法：認証の契約テスト（`llmlb/tests/`）と Dashboard の E2E テスト）"
+          ]
+        },
+        {
+          "id": "AC-014",
+          "title": "forgot-password でリセットトークン発行",
+          "source": "#580 AS-014",
+          "text": [
+            "```gherkin\n",
+            "Given ユーザーアカウントが存在する\n",
+            "When forgot-passwordエンドポイントにメールIDを送信する\n",
+            "Then リセットトークンが発行される\n",
+            "```\n",
+            "\n",
+            "（検証方法：認証の契約テスト（`llmlb/tests/`）と Dashboard の E2E テスト）"
+          ]
+        },
+        {
+          "id": "AC-015",
+          "title": "リセットトークンで新パスワード設定",
+          "source": "#580 AS-015",
+          "text": [
+            "```gherkin\n",
+            "Given 有効なリセットトークンが発行されている\n",
+            "When トークンと新パスワードでリセットAPIを呼び出す\n",
+            "Then パスワードが更新される\n",
+            "And リセットトークンが無効化される\n",
+            "```\n",
+            "\n",
+            "（検証方法：認証の契約テスト（`llmlb/tests/`）と Dashboard の E2E テスト）"
+          ]
+        },
+        {
+          "id": "AC-016",
+          "title": "期限切れトークンでリセット試行",
+          "source": "#580 AS-016",
+          "text": [
+            "```gherkin\n",
+            "Given リセットトークンの有効期限が切れている\n",
+            "When トークンと新パスワードでリセットAPIを呼び出す\n",
+            "Then エラーが返却される\n",
+            "And パスワードは変更されない\n",
+            "```\n",
+            "\n",
+            "（検証方法：認証の契約テスト（`llmlb/tests/`）と Dashboard の E2E テスト）"
+          ]
+        },
+        {
+          "id": "AC-017",
+          "title": "in-session でパスワード変更",
+          "source": "#580 AS-017",
+          "text": [
+            "```gherkin\n",
+            "Given ユーザーがJWT認証済みである\n",
+            "When 現在のパスワードと新しいパスワードでパスワード変更APIを呼び出す\n",
+            "Then パスワードが更新される\n",
+            "```\n",
+            "\n",
+            "---（検証方法：認証の契約テスト（`llmlb/tests/`）と Dashboard の E2E テスト）"
+          ]
+        },
+        {
+          "id": "AC-018",
+          "title": "未認証でのAPIキー作成は401",
+          "source": "#580 AS-018",
+          "text": [
+            "```gherkin\n",
+            "Given llmlb が既定構成で起動している\n",
+            "And リクエストに有効な JWT / API キーが付与されていない\n",
+            "When POST /api/me/api-keys を送信する\n",
+            "Then HTTP 401 Unauthorized が返される\n",
+            "And 匿名 admin として API キーは作成されない（従来の 500 が発生しない）\n",
+            "```\n",
+            "\n",
+            "（検証方法：認証の契約テスト（`llmlb/tests/`）と Dashboard の E2E テスト）"
+          ]
+        },
+        {
+          "id": "AC-019",
+          "title": "認証済みadminでのAPIキー作成は201",
+          "source": "#580 AS-019",
+          "text": [
+            "```gherkin\n",
+            "Given 実在する admin がログイン済みである（実 users 行・実 UUID）\n",
+            "When permissions を指定して POST /api/me/api-keys を送信する\n",
+            "Then HTTP 201 が返される\n",
+            "And api_keys に created_by=実 UUID の行が作成される\n",
+            "```\n",
+            "\n",
+            "（検証方法：認証の契約テスト（`llmlb/tests/`）と Dashboard の E2E テスト）"
+          ]
+        },
+        {
+          "id": "AC-020",
+          "title": "未認証でのダッシュボードAPIは401でログイン誘導",
+          "source": "#580 AS-020",
+          "text": [
+            "```gherkin\n",
+            "Given llmlb が起動している\n",
+            "And 未認証である\n",
+            "When ダッシュボードが保護APIにアクセスする\n",
+            "Then HTTP 401 が返される\n",
+            "And ダッシュボードはログイン画面へ誘導する\n",
+            "```\n",
+            "\n",
+            "（検証方法：認証の契約テスト（`llmlb/tests/`）と Dashboard の E2E テスト）"
+          ]
+        },
+        {
+          "id": "AC-021",
+          "source": "#509 SC-001",
+          "text": "11種類全ての権限がserde往復テストに合格すること（検証方法：権限の変換と移行の単体テスト）"
+        },
+        {
+          "id": "AC-022",
+          "source": "#509 SC-005",
+          "text": "DBマイグレーション（012）で旧キーのpermissionsが正しく変換されること（検証方法：権限の変換と移行の単体テスト）"
+        },
+        {
+          "id": "AC-023",
+          "source": "#526 受入 US-01",
+          "text": [
+            "ログアウトで認証 Cookie が削除され、`GET /api/auth/me` が認証済みユーザーの情報を返す。",
+            "（検証方法：Rust の契約・統合テスト）"
+          ]
+        },
+        {
+          "id": "AC-024",
+          "source": "#526 受入 US-02",
+          "text": [
+            "重複するユーザー名での作成は 409 を返す。",
+            "（検証方法：Rust の契約・統合テスト）"
+          ]
+        },
+        {
+          "id": "AC-025",
+          "source": "#526 受入 US-03、#509 受入 AC-008",
+          "text": [
+            "admin が権限を指定しない、または空の配列で API キーを発行すると、バリデーションエラーになる。",
+            "viewer は権限を指定できず、固定の権限が付く。",
+            "（検証方法：Rust の契約・統合テスト）"
+          ]
+        },
+        {
+          "id": "AC-026",
+          "source": "#526 受入 US-04",
+          "text": [
+            "API キーは `X-API-Key` ヘッダーと Bearer ヘッダーの両方で受け付ける。",
+            "（検証方法：Rust の契約・統合テスト）"
+          ]
+        },
+        {
+          "id": "AC-027",
+          "source": "#526 受入 US-06",
+          "text": [
+            "パスワードの変更後に `must_change_password` が解除される。",
+            "（検証方法：Rust の契約・統合テスト）"
+          ]
+        },
+        {
+          "id": "AC-028",
+          "source": "#526 受入 US-07、#509 受入 AC-019",
+          "text": [
+            "デバッグビルドだけで `admin` / `test` と `sk_debug` が使え、開発用の admin ユーザーが自動で作られる。",
+            "（検証方法：Rust の契約・統合テスト）"
+          ]
+        },
+        {
+          "id": "AC-029",
+          "source": "#509 受入 AC-012・AC-013",
+          "text": [
+            "自分のキーの一覧の取得と、キーの名前・有効期限の更新ができる。",
+            "（検証方法：Rust の契約・統合テスト）"
+          ]
+        },
+        {
+          "id": "AC-030",
+          "source": "#509 受入 AC-023",
+          "text": [
+            "キー名の更新で、そのキー自身の現在の名前は重複として扱わない。",
+            "（検証方法：Rust の契約・統合テスト）"
+          ]
+        },
+        {
+          "id": "AC-031",
+          "source": "#505 受入 FR-008（#502・#504 にも同じ記録）",
+          "text": [
+            "未認証のダッシュボードへのアクセスはログインページへ移る。",
+            "初回のログインではパスワードの変更を求める。",
+            "（検証方法：Playwright の E2E テスト）"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "非機能要件",
+      "entries": [
+        {
+          "id": "NF-001",
+          "source": "#580 NFR-006",
+          "text": "権限チェックのレイテンシは1ms以内であること（メモリ内比較）（測定条件：API キー 1 件の権限照合）"
+        }
+      ]
+    },
+    {
+      "heading": "依存仕様",
+      "entries": [
+        {
+          "text": "なし"
+        }
+      ]
+    },
+    {
+      "heading": "変更履歴",
+      "entries": [
+        {
+          "version": 1,
+          "revision": 1,
+          "text": [
+            "（2027-01-01）：初版。",
+            "Issue #1094：#580 の現行要件と、統合元 #509・#526 の API キー権限・認証の要件を移した。",
+            "#560 の招待コードは廃止のまま扱う。"
+          ]
+        }
+      ]
+    }
+  ]
+}

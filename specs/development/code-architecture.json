@@ -1,0 +1,805 @@
+{
+  "id": "code-architecture",
+  "title": "コードの構造と共通の基盤",
+  "area": "development",
+  "version": 1,
+  "revision": 1,
+  "status": "current",
+  "depends_on": [
+    "ci-release"
+  ],
+  "issues": [
+    586,
+    699
+  ],
+  "supersedes_issues": [
+    506,
+    536,
+    586,
+    699
+  ],
+  "intro": [],
+  "sections": [
+    {
+      "heading": "目的と対象範囲",
+      "entries": [
+        {
+          "item": [
+            "マルチエンドポイント対応・ダッシュボード・認証基盤の整備でコードベースが肥大化し、型定義の散在、エラーハンドリングの不統一、API層の肥大化、DB層のテスタビリティ不足、用語の不統一（node vs endpoint）が顕在化。",
+            "8フェーズで刷新を実施した。",
+            "（出典：#586 Background）"
+          ]
+        },
+        {
+          "item": [
+            "llmlbは当初、単一LLMノードとの通信を前提とした構造で開発されたが、\n",
+            "  マルチエンドポイント対応・ダッシュボード機能追加・認証基盤の整備により\n",
+            "  コードベースが肥大化し、以下の課題が顕在化した。\n",
+            "  （出典：#536 背景）"
+          ]
+        },
+        {
+          "item": "**型定義の散在**: エンドポイント・モデル・ヘルスメトリクスの型が複数箇所に重複定義（出典：#536 背景）"
+        },
+        {
+          "item": "**エラーハンドリングの不統一**: API層・DB層・共通層で異なるエラー型が混在し、レスポンス形式が不統一（出典：#536 背景）"
+        },
+        {
+          "item": "**API層の肥大化**: ルーティング・ビジネスロジック・バリデーションが単一ファイルに集約（出典：#536 背景）"
+        },
+        {
+          "item": "**DB層のテスタビリティ不足**: 直接SQLiteアクセスのためモック困難（出典：#536 背景）"
+        },
+        {
+          "item": "**用語の不統一**: \"node\" と \"endpoint\" が混在（出典：#536 背景）"
+        },
+        {
+          "item": "**レガシーコードの残存**: 廃止されたRuntimeType enum等が残存（出典：#536 背景）"
+        },
+        {
+          "item": [
+            "**巨大ファイルの存在**: `update/mod.rs`（4,691行）、`db/audit_log.rs`（3,322行）、\n",
+            "     `api/openai.rs`（3,131行）、`balancer/mod.rs`（2,896行）など、単一ファイルが\n",
+            "     3,000行を超えるケースが複数存在\n",
+            "  （出典：#506 背景）"
+          ]
+        },
+        {
+          "item": [
+            "**AppStateの肥大化**: `lib.rs`の`AppState`が13フィールドを持ち、\n",
+            "     全コンポーネントへの依存が集中している\n",
+            "  （出典：#506 背景）"
+          ]
+        },
+        {
+          "item": [
+            "**APIハンドラーの責務混在**: `api/mod.rs`でルーティング定義・ミドルウェア適用・\n",
+            "     静的アセット配信が854行に渡り混在\n",
+            "  （出典：#506 背景）"
+          ]
+        },
+        {
+          "item": [
+            "**プラットフォーム分岐の重複**: `main.rs`と`bootstrap.rs`で\n",
+            "     `#[cfg(any(target_os = \"windows\", target_os = \"macos\"))]`による\n",
+            "     ほぼ同一のコード重複が存在\n",
+            "  （出典：#506 背景）"
+          ]
+        },
+        {
+          "item": [
+            "**モジュール構造の不統一**: `mod.rs`に全ロジックを詰め込むモジュール\n",
+            "     （`balancer`、`update`、`lock`）と適切に分割されたモジュールが混在\n",
+            "  （出典：#506 背景）"
+          ]
+        },
+        {
+          "item": "**型定義の分散**: `types/`、`common/`、`registry/`に型定義が分散（出典：#506 背景）"
+        },
+        {
+          "item": [
+            "本SPECはv6.0メジャーバージョンアップとして、保守性・テスタビリティ・\n",
+            "  開発者体験を抜本的に改善するリファクタリングの全体仕様を定義する。\n",
+            "  （出典：#506 背景）"
+          ]
+        },
+        {
+          "item": [
+            "巨大化した Rust モジュールを分割し、コード構造を標準化する。",
+            "旧 #506 が Phase: Planned のまま close され、#586 の US-009〜US-013 が追跡から外れていたため、後継 SPEC として起票 (#586 監査 2026-08-11 に基づく)。",
+            "（出典：#699 概要 (What / Why)（BODY））"
+          ]
+        },
+        {
+          "group": "利用者と目的"
+        },
+        {
+          "item": [
+            "**統一型システム**：\n",
+            "  **As a** 開発者\n",
+            "  **I want to** エンドポイント・モデル・ヘルスメトリクスの型定義が`types/`モジュールに集約されていること\n",
+            "  **So that** 型の重複や不整合なく開発でき、コードの発見性が向上する\n",
+            "  - `types/endpoint.rs`: Endpoint, EndpointStatus, EndpointModel 等\n",
+            "  - `types/model.rs`: ModelCapabilities, ModelType 等\n",
+            "  - `types/health.rs`: HealthMetrics, Request, RequestStatus\n",
+            "  - `types/media.rs`: AudioFormat, ImageQuality 等\n",
+            "  - `types/mod.rs`でre-export\n",
+            "  （出典：#586 US-001）"
+          ]
+        },
+        {
+          "item": [
+            "**統一エラーハンドリング**：\n",
+            "  **As a** API利用者\n",
+            "  **I want to** すべてのAPIエンドポイントから一貫したJSON形式のエラーレスポンス（`{\"error\": \"message\"}`）を受け取ること\n",
+            "  **So that** エラーハンドリングを統一的に実装でき、予測可能なAPIインターフェースを利用できる\n",
+            "  - HTTPステータスコード: 400/401/404/409/500/502/504を適切に設定\n",
+            "  - 内部情報（IPアドレス、スタックトレース等）は漏洩させない\n",
+            "  - `common/error.rs`にCommonError/LbError統一\n",
+            "  - `api/error.rs`にAppError定義、axum IntoResponse実装\n",
+            "  （出典：#586 US-002）"
+          ]
+        },
+        {
+          "item": [
+            "**API層の責務分離**：\n",
+            "  **As a** 開発者\n",
+            "  **I want to** APIハンドラーがルーティング・バリデーション・ビジネスロジックの各責務に分離されていること\n",
+            "  **So that** 変更影響範囲を限定して開発でき、新規API追加が容易になる\n",
+            "  - リソース単位で独立ファイルに配置\n",
+            "  - `openai.rs`からユーティリティを`openai_util.rs`に抽出\n",
+            "  - `cloud_proxy.rs`にCloudProvider trait新設\n",
+            "  - 認証ミドルウェアを`auth/middleware.rs`に集約\n",
+            "  （出典：#586 US-003）"
+          ]
+        },
+        {
+          "item": [
+            "**DB層のテスタビリティ**：\n",
+            "  **As a** 開発者\n",
+            "  **I want to** Repository traitパターンによりDB操作が抽象化されていること\n",
+            "  **So that** ユニットテストでモック置換が容易にでき、テスタビリティが向上する\n",
+            "  - 9つのRepository trait（EndpointRepository, ModelRepository, UserRepository, ApiKeyRepository, RequestHistoryRepository, InvitationRepository, SettingsRepository, AuditLogRepository, DownloadTaskRepository）を定義\n",
+            "  - SqlitePool実装を提供\n",
+            "  - テストではインメモリSQLiteで検証可能\n",
+            "  （出典：#586 US-004）"
+          ]
+        },
+        {
+          "item": [
+            "**用語の統一**：\n",
+            "  **As a** 開発者\n",
+            "  **I want to** コードベース全体で\"endpoint\"という統一用語が使用されていること\n",
+            "  **So that** 認知負荷なくコードを理解でき、ドキュメントとコードの一貫性が保たれる\n",
+            "  - DBマイグレーション020: request_historyテーブルのnode_id, node_machine_name, node_ipをendpoint_id, endpoint_name, endpoint_ipにリネーム\n",
+            "  （出典：#586 US-005）"
+          ]
+        },
+        {
+          "item": [
+            "**レガシーコード除去**：\n",
+            "  **As a** 開発者\n",
+            "  **I want to** 廃止された型・関数・モジュール（RuntimeType enum等）が完全に削除されていること\n",
+            "  **So that** 不要な依存や混乱なく開発できる\n",
+            "  （出典：#586 US-006）"
+          ]
+        },
+        {
+          "item": [
+            "**ダッシュボードのリファクタリング**：\n",
+            "  **As a** ダッシュボード利用者\n",
+            "  **I want to** リファクタリング後もすべての管理機能（エンドポイント管理、モデル管理、ユーザー管理、Playground）が正常に動作すること\n",
+            "  **So that** 運用に支障なく利用できる\n",
+            "  - EndpointPlaygroundのコード整理・重複排除\n",
+            "  - LoadBalancerPlaygroundのコード整理・重複排除\n",
+            "  - API呼び出しヘルパーの抽出（`lib/api/system.ts`, `lib/api/users.ts`）\n",
+            "  （出典：#586 US-007）"
+          ]
+        },
+        {
+          "item": [
+            "**グレースフルシャットダウン**：\n",
+            "  **As a** 運用担当者\n",
+            "  **I want to** サーバーがCtrl+C/SIGTERMで安全に停止し、処理中リクエストが完了してからシャットダウンすること\n",
+            "  **So that** データ損失を防げる\n",
+            "  - `server.rs`にaxumサーバー起動・シャットダウンハンドリングを分離\n",
+            "  - `shutdown.rs`にShutdownController実装\n",
+            "  - `inference_gate.rs`にInferenceGate（更新中の推論抑制）実装\n",
+            "  （出典：#586 US-008）"
+          ]
+        },
+        {
+          "item": [
+            "**巨大ファイルの分割**：\n",
+            "  **As a** 開発者\n",
+            "  **I want to** 3,000行を超えるファイルが責務ごとに分割されていること\n",
+            "  **So that** コードの発見性と変更影響範囲の把握が容易になる\n",
+            "  （出典：#586 US-009）"
+          ]
+        },
+        {
+          "item": [
+            "**AppStateのスリム化**：\n",
+            "  **As a** 開発者\n",
+            "  **I want to** AppStateがドメイン単位のサブステートに分割されていること\n",
+            "  **So that** 各コンポーネントが必要な依存のみを受け取り、テスタビリティが向上する\n",
+            "  **目標**: ドメイン単位のサブステート（BalancerState, AuthState, AuditState等）に分割\n",
+            "  （出典：#586 US-010）"
+          ]
+        },
+        {
+          "item": [
+            "**プラットフォーム分岐の統一**：\n",
+            "  **As a** 開発者\n",
+            "  **I want to** プラットフォーム固有の分岐が最小限の箇所に集約されていること\n",
+            "  **So that** ビジネスロジックへの影響なくプラットフォーム対応ができる\n",
+            "  （出典：#586 US-011）"
+          ]
+        },
+        {
+          "item": [
+            "**APIルーティングの構造化**：\n",
+            "  **As a** 開発者\n",
+            "  **I want to** APIルーティングがドメイン別に整理され、ミドルウェア適用ルールが明確に分離されていること\n",
+            "  **So that** 新規APIの追加が容易になる\n",
+            "  - 各ドメインモジュールがRouterを返す関数を公開\n",
+            "  - ミドルウェア適用は各ドメイン内で完結\n",
+            "  （出典：#586 US-012）"
+          ]
+        },
+        {
+          "item": [
+            "**モジュール構造の標準化**：\n",
+            "  **As a** 開発者\n",
+            "  **I want to** すべてのモジュールが統一されたファイル構成パターンに従っていること\n",
+            "  **So that** 新規モジュールの追加時に迷わず構成を決められる\n",
+            "  - 各モジュール: `mod.rs`（公開API）+ 機能別ファイル\n",
+            "  （出典：#586 US-013）"
+          ]
+        },
+        {
+          "item": [
+            "**テスト基盤の改善**：\n",
+            "  開発者として、テスト用のAppState構築が簡潔で、\n",
+            "  必要なコンポーネントのみをモックできることで、\n",
+            "  テスト作成のコストが低減する。\n",
+            "  （出典：#506 US-006）"
+          ]
+        },
+        {
+          "item": [
+            "**破壊的変更のドキュメント化**：\n",
+            "  ユーザーとして、v5.x→v6.0の破壊的変更がCHANGELOGに明記されていることで、\n",
+            "  アップグレード時の影響を事前に把握できる。\n",
+            "  （出典：#506 US-007）"
+          ]
+        },
+        {
+          "group": "確認が必要な点"
+        },
+        {
+          "item": [
+            "**U-35**：#536・#586 は Repository trait を 9 種類とし、招待用を含む。",
+            "招待コードは後に廃止された。",
+            "現行の `db/traits.rs` には 7 種類があり、ApiKey・Invitation・AuditLog 用は無く、EndpointDailyStats 用がある。",
+            "一覧の改訂要否は決まっていない。",
+            "（確認先：PM）"
+          ]
+        },
+        {
+          "item": [
+            "**U-36**：プラットフォーム分岐の統一（#586 US-011・FR-013）は、#699 の受け入れ基準に含まれない。",
+            "対応表は #586 で実装済みと記録している。",
+            "（確認先：PM）"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "対象外",
+      "entries": [
+        {
+          "item": "新機能の追加（純粋なリファクタリングに限定）（出典：#506 スコープ外）"
+        },
+        {
+          "item": "xLLM（外部リポジトリ）への変更（出典：#506 スコープ外）"
+        },
+        {
+          "item": "ダッシュボードUIの機能変更（内部構造の変更のみ）（出典：#506 スコープ外）"
+        },
+        {
+          "item": "データベーススキーマの変更（出典：#506 スコープ外）"
+        },
+        {
+          "item": [
+            "レイテンシの悪化 5% 以内の測定。",
+            "測定方法と着手前の基準値が無いため、#699 の裁定で測定の対象外とした。",
+            "条件の文は非機能要件に残す（出典：#699 受け入れ基準 4）。"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "用語",
+      "entries": [
+        {
+          "item": "**サブステート**：`AppState` をドメインごとに分けたまとまり（BalancerState、AuthState、LifecycleState、AuditState）。"
+        },
+        {
+          "item": "**公開 API シグネチャ**：HTTP エンドポイントのパス・メソッド・要求と応答の形、および `create_app()` のシグネチャ。`AppState` のフィールド構成は含まない（出典：#699 裁定）。"
+        }
+      ]
+    },
+    {
+      "heading": "振る舞い",
+      "entries": [
+        {
+          "item": "マイグレーション互換性 — 既存DBからのマイグレーション（020: node→endpoint リネーム）が既存データを破壊せずに適用される（出典：#586 EC-001）"
+        },
+        {
+          "item": [
+            "エラーレスポンスのセキュリティ — Database/Internal/Httpエラーの詳細メッセージがレスポンスに含まれない。",
+            "IPアドレス・スタックトレースがレスポンスから除外される（出典：#586 EC-002）"
+          ]
+        },
+        {
+          "item": "後方互換性 — 破壊的変更（エラーレスポンス形式、DBスキーマ）はバージョンアップ時にマイグレーションで自動適用される（出典：#586 EC-003）"
+        }
+      ]
+    },
+    {
+      "heading": "機能要件",
+      "entries": [
+        {
+          "group": "型・エラー・責務の分離"
+        },
+        {
+          "id": "FR-001",
+          "title": "型基盤リファクタリング（Phase 1）",
+          "source": "#536 FR-001",
+          "text": [
+            "`types/` モジュールにドメイン型を集約\n",
+            "  - `types/endpoint.rs`: Endpoint, EndpointStatus, EndpointModel, EndpointHealthCheck, SupportedAPI, DeviceInfo, DeviceType, GpuDevice, EndpointType\n",
+            "  - `types/model.rs`: ModelCapabilities, ModelCapability, ModelType, SyncProgress, SyncState\n",
+            "  - `types/health.rs`: HealthMetrics, Request, RequestStatus\n",
+            "  - `types/media.rs`: AudioFormat, ImageQuality, ImageResponseFormat, ImageSize, ImageStyle\n",
+            "- `types/mod.rs` で re-export"
+          ]
+        },
+        {
+          "id": "FR-002",
+          "title": "エラー基盤リファクタリング（Phase 2）",
+          "source": "#536 FR-002",
+          "text": [
+            "`common/error.rs` に `CommonError` と `LbError` を統一定義\n",
+            "- `api/error.rs` に `AppError` を定義し、axum IntoResponse を実装\n",
+            "- エラーレスポンス形式を `{\"error\": \"message\"}` に統一\n",
+            "- HTTPステータスコードマッピング:\n",
+            "  - LbError::Database → 500\n",
+            "  - LbError::Http → 502\n",
+            "  - LbError::Timeout → 504\n",
+            "  - LbError::NotFound → 404\n",
+            "  - LbError::Conflict → 409\n",
+            "  - LbError::Unauthorized → 401\n",
+            "  - LbError::Forbidden → 403\n",
+            "- セキュリティ: 内部エラーメッセージをレスポンスに含めない"
+          ]
+        },
+        {
+          "id": "FR-003",
+          "title": "API層リファクタリング（Phase 3）",
+          "source": "#536 FR-003",
+          "text": [
+            "APIハンドラーをリソース単位で独立ファイルに分離\n",
+            "- `openai.rs` からユーティリティを `openai_util.rs` に抽出\n",
+            "- `cloud_proxy.rs` を新設し、CloudProvider trait で抽象化\n",
+            "- `common/protocol.rs` にリクエスト/レスポンス記録型を定義\n",
+            "- 認証ミドルウェアを `auth/middleware.rs` に集約"
+          ]
+        },
+        {
+          "id": "FR-004",
+          "title": "DB層リファクタリング（Phase 4）",
+          "source": "#536 FR-004",
+          "text": [
+            "`db/traits.rs` に9つのRepository traitを定義:\n",
+            "  - EndpointRepository, ModelRepository, UserRepository,\n",
+            "    ApiKeyRepository, RequestHistoryRepository,\n",
+            "    InvitationRepository, SettingsRepository,\n",
+            "    AuditLogRepository, DownloadTaskRepository\n",
+            "- SqlitePool実装を提供\n",
+            "- async_trait を使用\n",
+            "- DBマイグレーション 020: request_history の node_* → endpoint_* カラムリネーム"
+          ]
+        },
+        {
+          "id": "FR-005",
+          "title": "構造リファクタリング（Phase 5/6/7）",
+          "source": "#536 FR-005",
+          "text": [
+            "`server.rs` を新設し、axumサーバー起動・シャットダウンハンドリングを分離\n",
+            "- `bootstrap.rs` を `auth/bootstrap.rs` に移動\n",
+            "- `shutdown.rs` にShutdownController を実装\n",
+            "- `inference_gate.rs` にInferenceGate（更新中の推論抑制）を実装\n",
+            "- テストヘルパーの共通化（`tests/support/`）"
+          ]
+        },
+        {
+          "id": "FR-006",
+          "title": "ダッシュボードリファクタリング（Phase 8）",
+          "source": "#536 FR-006",
+          "text": [
+            "EndpointPlayground のコード整理・重複排除\n",
+            "- LoadBalancerPlayground のコード整理・重複排除\n",
+            "- API呼び出しヘルパーの抽出（`lib/api/system.ts`, `lib/api/users.ts`）\n",
+            "- 静的アセットの再ビルド・埋め込み"
+          ]
+        },
+        {
+          "id": "FR-007",
+          "source": "#586 FR-002",
+          "text": [
+            "`common/error.rs`にCommonError/LbError統一、`api/error.rs`にAppError、レスポンス形式統一\n",
+            "  - LbError::Database → 500, LbError::Http → 502, LbError::Timeout → 504\n",
+            "  - LbError::NotFound → 404, LbError::Conflict → 409, LbError::Unauthorized → 401, LbError::Forbidden → 403"
+          ]
+        },
+        {
+          "id": "FR-008",
+          "source": "#586 FR-009",
+          "text": [
+            "単一ファイルは原則1,500行以下。",
+            "超える場合は責務単位で分割"
+          ]
+        },
+        {
+          "id": "FR-009",
+          "source": "#586 FR-010",
+          "text": "`mod.rs`はre-exportと型の公開のみ、ロジックは含めない"
+        },
+        {
+          "id": "FR-010",
+          "source": "#586 FR-011",
+          "text": "AppStateをドメイン単位のサブステートに分割し、各APIハンドラーは必要なサブステートのみをExtractする"
+        },
+        {
+          "id": "FR-011",
+          "source": "#586 FR-012",
+          "text": "`api/mod.rs`のルーティング定義をドメイン別ファイルに分割"
+        },
+        {
+          "id": "FR-012",
+          "source": "#586 FR-013",
+          "text": "プラットフォーム分岐をトレイト/関数で抽象化"
+        },
+        {
+          "id": "FR-013",
+          "source": "#586 FR-014",
+          "text": "公開API（CLIインターフェース、設定ファイル形式、環境変数名）の変更を列挙しマイグレーションガイドを提供"
+        },
+        {
+          "id": "FR-014",
+          "title": "AppState分割",
+          "source": "#506 FR-002",
+          "text": [
+            "`AppState`をドメイン単位のサブステートに分割する\n",
+            "- 各APIハンドラーは必要なサブステートのみを`Extract`する\n",
+            "- 後方互換のため`AppState`からのアクセスパスは維持可能とする"
+          ]
+        },
+        {
+          "id": "FR-015",
+          "title": "ルーティング構造化",
+          "source": "#506 FR-003",
+          "text": [
+            "`api/mod.rs`のルーティング定義をドメイン別ファイルに分割する\n",
+            "- 各ドメインモジュールが`Router`を返す関数を公開する\n",
+            "- ミドルウェア適用は各ドメインモジュール内で完結させる"
+          ]
+        },
+        {
+          "id": "FR-016",
+          "title": "モジュール構成パターン",
+          "source": "#506 FR-005",
+          "text": [
+            "各モジュールは `mod.rs`（公開API）+ 機能別ファイルの構成とする\n",
+            "- テストは `tests/` サブモジュールまたはファイル末尾の `#[cfg(test)]` モジュールに配置"
+          ]
+        },
+        {
+          "id": "FR-017",
+          "source": "#586 NFR-003",
+          "text": [
+            "セキュリティ — エラーレスポンスに内部情報（IP、スタックトレース、DB接続文字列等）を含めない。",
+            "認証フローをスキップするバイパスを設けない"
+          ]
+        },
+        {
+          "id": "FR-018",
+          "source": "#586 NFR-004",
+          "text": [
+            "後方互換性 — DBマイグレーションにより既存データが自動的に新スキーマに移行される。",
+            "APIレスポンス形式の変更はBREAKING CHANGEとして明示"
+          ]
+        },
+        {
+          "id": "FR-019",
+          "source": "#586 NFR-008",
+          "text": [
+            "後方互換性 — OpenAI互換API（`/v1/*`）の動作は変更しない。",
+            "ダッシュボードAPI（`/api/*`）のレスポンス形式は変更しない。",
+            "CLI引数・環境変数の変更がある場合は非推奨警告を経由する"
+          ]
+        },
+        {
+          "group": "分割と構造の標準"
+        },
+        {
+          "group": "品質・安全・互換の条件"
+        }
+      ]
+    },
+    {
+      "heading": "受け入れ基準",
+      "entries": [
+        {
+          "id": "AC-001",
+          "title": "型定義の集約",
+          "source": "#586 AC-001",
+          "text": [
+            "```gherkin\n",
+            "Given llmlbのコードベース\n",
+            "When types/ モジュール配下を確認する\n",
+            "Then Endpoint, EndpointStatus, EndpointModel, EndpointHealthCheck,\n",
+            "     HealthMetrics, ModelCapabilities, ModelType 等のドメイン型がすべて types/ に定義されている\n",
+            "And 他モジュールから re-export で参照されている\n",
+            "```\n",
+            "\n",
+            "（検証方法：構造検査（`scripts/checks/check-module-structure.sh`）と `make quality-checks`）"
+          ]
+        },
+        {
+          "id": "AC-002",
+          "title": "エラーレスポンスの統一",
+          "source": "#586 AC-002",
+          "text": [
+            "```gherkin\n",
+            "Given llmlbサーバーが起動している\n",
+            "When 不正なリクエストを送信する\n",
+            "Then レスポンスは {\"error\": \"<メッセージ>\"} 形式のJSONである\n",
+            "And HTTPステータスコードはエラー種別に応じて適切に設定されている\n",
+            "  (400: バリデーション, 401: 認証, 404: NotFound, 409: Conflict,\n",
+            "   500: 内部エラー, 502: バックエンド障害, 504: タイムアウト)\n",
+            "And 内部情報（IPアドレス、スタックトレース等）が漏洩していない\n",
+            "```\n",
+            "\n",
+            "（検証方法：構造検査（`scripts/checks/check-module-structure.sh`）と `make quality-checks`）"
+          ]
+        },
+        {
+          "id": "AC-003",
+          "title": "Repository traitパターン",
+          "source": "#586 AC-003",
+          "text": [
+            "```gherkin\n",
+            "Given DB操作のRepository traitが定義されている\n",
+            "When db/traits.rs を確認する\n",
+            "Then EndpointRepository, ModelRepository, UserRepository,\n",
+            "     ApiKeyRepository, RequestHistoryRepository,\n",
+            "     InvitationRepository, SettingsRepository,\n",
+            "     AuditLogRepository, DownloadTaskRepository の\n",
+            "     9つのtraitが定義されている\n",
+            "And 各traitにはSqlitePool実装が提供されている\n",
+            "And テストではインメモリSQLiteで検証可能である\n",
+            "```\n",
+            "\n",
+            "（検証方法：構造検査（`scripts/checks/check-module-structure.sh`）と `make quality-checks`）"
+          ]
+        },
+        {
+          "id": "AC-004",
+          "title": "用語統一（node → endpoint）",
+          "source": "#586 AC-004",
+          "text": [
+            "```gherkin\n",
+            "Given llmlbのDBスキーマ\n",
+            "When request_historyテーブルを確認する\n",
+            "Then node_id, node_machine_name, node_ip カラムが\n",
+            "     endpoint_id, endpoint_name, endpoint_ip にリネームされている\n",
+            "And マイグレーション020が適用されている\n",
+            "```\n",
+            "\n",
+            "（検証方法：構造検査（`scripts/checks/check-module-structure.sh`）と `make quality-checks`）"
+          ]
+        },
+        {
+          "id": "AC-005",
+          "title": "API層の構造化",
+          "source": "#586 AC-005",
+          "text": [
+            "```gherkin\n",
+            "Given llmlb/src/api/ ディレクトリ\n",
+            "When モジュール構成を確認する\n",
+            "Then 各リソース（endpoints, models, users, api_keys, auth等）が独立ファイルに分離されている\n",
+            "And openai.rs からユーティリティが openai_util.rs に抽出されている\n",
+            "And cloud_proxy.rs がCloudProvider traitで抽象化されている\n",
+            "```\n",
+            "\n",
+            "（検証方法：構造検査（`scripts/checks/check-module-structure.sh`）と `make quality-checks`）"
+          ]
+        },
+        {
+          "id": "AC-006",
+          "title": "ダッシュボード機能維持",
+          "source": "#586 AC-006",
+          "text": [
+            "```gherkin\n",
+            "Given リファクタリング後のダッシュボード\n",
+            "When 各ページ（エンドポイント管理、モデル管理、ユーザー管理等）を操作する\n",
+            "Then すべての管理機能が正常に動作する\n",
+            "And EndpointPlayground と LoadBalancerPlayground が正常に動作する\n",
+            "```\n",
+            "\n",
+            "（検証方法：構造検査（`scripts/checks/check-module-structure.sh`）と `make quality-checks`）"
+          ]
+        },
+        {
+          "id": "AC-007",
+          "title": "テストカバレッジ維持",
+          "source": "#586 AC-007",
+          "text": [
+            "```gherkin\n",
+            "Given リファクタリング後のコードベース\n",
+            "When cargo test を実行する\n",
+            "Then 既存テスト（contract/integration/unit/e2e）がすべてパスする\n",
+            "And テスト数が3300件以上である\n",
+            "```\n",
+            "\n",
+            "（検証方法：構造検査（`scripts/checks/check-module-structure.sh`）と `make quality-checks`）"
+          ]
+        },
+        {
+          "id": "AC-008",
+          "source": "#699 受け入れ基準（BODY）",
+          "text": "全 Rust ソースが 1,500 行以下 (FR-009)、mod.rs は re-export のみ (FR-010) — T008 実測 (develop 12a24a11): llmlb/src の本体ソース (tests.rs は PM 裁定で対象外) で 1,500 行超 0 件 (最大 cli/assistant.rs 1,498 行)、実装を含む mod.rs 0 件、check-module-structure.sh GREEN、許可リスト 0 件（検証方法：構造検査（`scripts/checks/check-module-structure.sh`）と `make quality-checks`）"
+        },
+        {
+          "id": "AC-009",
+          "source": "#699 受け入れ基準（BODY）",
+          "text": "AppState のドメイン別サブステート化 (FR-011) — PR #762 (BalancerState / AuthState / LifecycleState / AuditState)（検証方法：構造検査（`scripts/checks/check-module-structure.sh`）と `make quality-checks`）"
+        },
+        {
+          "id": "AC-010",
+          "source": "#699 受け入れ基準（BODY）",
+          "text": "create_app() のドメイン別 Router 分割 (FR-012) — PR #764 (api/router/{auth,system,dashboard,endpoints,models,metrics,inference}.rs)（検証方法：構造検査（`scripts/checks/check-module-structure.sh`）と `make quality-checks`）"
+        },
+        {
+          "id": "AC-011",
+          "source": "#699 受け入れ基準（BODY）",
+          "text": [
+            "挙動不変: cargo test 全 GREEN、公開 API シグネチャ変更なし、レイテンシ回帰 5% 以内 — cargo test 全 GREEN: 実測 (develop 12a24a11 で make quality-checks exit 0、3,557 passed / 0 failed)。",
+            "公開 API シグネチャ: PM 裁定 (Board decision、エスカレーション a6d37a8f) により、本基準の「公開 API シグネチャ」は HTTP エンドポイントのパス/メソッド/リクエスト・レスポンス形状と create_app() のシグネチャを指し、AppState のフィールド構成は含まないと確定。",
+            "これらは不変で、FR-011 による AppState 再構成は違反にあたらない。",
+            "レイテンシ回帰: PM 裁定により測定対象外 (測定方法が SPEC に未定義で、着手前ベースラインが存在しないため)。",
+            "代替根拠: ルート定義とミドルウェア層の数・順序が逐語で不変 (旧 api/mod.rs と新 api/router/* の行集合比較で差分は合成単位・import・シグネチャ・doc のみ) かつ make quality-checks exit 0 (3,557 passed)。",
+            "いずれも PM の判断であり、担当者が基準を緩めたものではない（検証方法：構造検査（`scripts/checks/check-module-structure.sh`）と `make quality-checks`）"
+          ]
+        },
+        {
+          "id": "AC-012",
+          "title": "型集約",
+          "source": "#536 SC-001",
+          "text": [
+            "`types/` モジュールに全ドメイン型が集約され、他モジュールからの重複定義が排除されている。",
+            "（検証方法：構造検査（`scripts/checks/check-module-structure.sh`）と `make quality-checks`）"
+          ]
+        },
+        {
+          "id": "AC-013",
+          "title": "エラー統一",
+          "source": "#536 SC-002",
+          "text": [
+            "全APIエンドポイントが `{\"error\": \"message\"}` 形式で一貫したエラーレスポンスを返す。",
+            "（検証方法：構造検査（`scripts/checks/check-module-structure.sh`）と `make quality-checks`）"
+          ]
+        },
+        {
+          "id": "AC-014",
+          "title": "Repository trait",
+          "source": "#536 SC-003",
+          "text": [
+            "9つのRepository traitが定義・実装され、テストで利用可能である。",
+            "（検証方法：構造検査（`scripts/checks/check-module-structure.sh`）と `make quality-checks`）"
+          ]
+        },
+        {
+          "id": "AC-015",
+          "title": "用語統一",
+          "source": "#536 SC-004",
+          "text": [
+            "コードベースおよびDBスキーマから \"node\" の用語が排除され、\"endpoint\" に統一されている。",
+            "（検証方法：構造検査（`scripts/checks/check-module-structure.sh`）と `make quality-checks`）"
+          ]
+        },
+        {
+          "id": "AC-016",
+          "title": "ダッシュボード機能維持",
+          "source": "#536 SC-006",
+          "text": [
+            "リファクタリング後のダッシュボードが全機能を正常に提供している。",
+            "（検証方法：構造検査（`scripts/checks/check-module-structure.sh`）と `make quality-checks`）"
+          ]
+        },
+        {
+          "id": "AC-017",
+          "source": "#586 Success Criteria",
+          "text": "1,500行超のRustソースファイルが存在しないこと（検証方法：構造検査（`scripts/checks/check-module-structure.sh`）と `make quality-checks`）"
+        },
+        {
+          "id": "AC-018",
+          "source": "#586 Success Criteria",
+          "text": "`cargo test`で全テストがパスすること（検証方法：構造検査（`scripts/checks/check-module-structure.sh`）と `make quality-checks`）"
+        },
+        {
+          "id": "AC-019",
+          "source": "#586 Success Criteria",
+          "text": "`cargo clippy -- -D warnings`で警告ゼロ（検証方法：構造検査（`scripts/checks/check-module-structure.sh`）と `make quality-checks`）"
+        },
+        {
+          "id": "AC-020",
+          "source": "#586 Success Criteria",
+          "text": "OpenAI互換APIテスト全件パス（検証方法：構造検査（`scripts/checks/check-module-structure.sh`）と `make quality-checks`）"
+        },
+        {
+          "id": "AC-021",
+          "source": "#586 Success Criteria",
+          "text": "ダッシュボード全機能が正常動作すること（検証方法：構造検査（`scripts/checks/check-module-structure.sh`）と `make quality-checks`）"
+        }
+      ]
+    },
+    {
+      "heading": "非機能要件",
+      "entries": [
+        {
+          "id": "NF-001",
+          "source": "#586 NFR-002",
+          "text": "（測定条件：`cargo test` の全件）"
+        },
+        {
+          "id": "NF-002",
+          "source": "#586 NFR-005",
+          "text": [
+            "パフォーマンス — リクエストレイテンシが5%以上悪化しないこと（測定条件：変更の前後の同じリクエスト。",
+            "#699 では測定の対象外）"
+          ]
+        },
+        {
+          "id": "NF-003",
+          "source": "#586 NFR-007",
+          "text": "ビルド時間 — インクリメンタルビルド時間がリファクタリング前の120%以内であること（測定条件：同じ環境でのインクリメンタルビルド）"
+        }
+      ]
+    },
+    {
+      "heading": "依存仕様",
+      "entries": [
+        {
+          "item": "`ci-release`：構造検査とテストを実行する品質ゲート。"
+        }
+      ]
+    },
+    {
+      "heading": "変更履歴",
+      "entries": [
+        {
+          "version": 1,
+          "revision": 1,
+          "text": [
+            "（2027-01-01）：初版。",
+            "Issue #1094：#586 の型・エラー・責務分離と、#506 から #699 が引き継いだ分割・構造標準化の要件を移した。"
+          ]
+        }
+      ]
+    }
+  ]
+}

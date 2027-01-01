@@ -1,0 +1,361 @@
+{
+  "id": "playground-conversation",
+  "title": "LB Playground の会話の保存と復元",
+  "area": "dashboard",
+  "version": 1,
+  "revision": 1,
+  "status": "current",
+  "depends_on": [
+    "playground",
+    "api-authentication"
+  ],
+  "issues": [
+    945
+  ],
+  "supersedes_issues": [
+    945
+  ],
+  "intro": [],
+  "sections": [
+    {
+      "heading": "目的と対象範囲",
+      "entries": [
+        {
+          "item": [
+            "ユーザーはLB Playgroundのチャット履歴が残ることを希望している。",
+            "現在はuseState内のみのため再読み込みや画面離脱で失われる。",
+            "親 Issue #582 の Dashboard/Web UI の独立配送単位として実装する。",
+            "（出典：#945 背景（BODY））"
+          ]
+        },
+        {
+          "group": "利用者と目的"
+        },
+        {
+          "item": [
+            "利用者として、再読み込みや画面を閉じた後も会話を続けたい。\n",
+            "    - Given 送受信済み会話、When 画面再読み込み/再入場、Then 本文と添付/設定を復元し次の発言へ引き継ぐ。\n",
+            "  （出典：#945 US-001（BODY））"
+          ]
+        },
+        {
+          "item": [
+            "利用者として、自分の会話だけを復元し不要な会話を消したい。\n",
+            "    - Given 別userまたは別Playground、When 画面を開く、Then 他の会話は復元しない。\n",
+            "    - Given Clear Chat、When 再読み込み、Then 消去した会話は復活しない。\n",
+            "  （出典：#945 US-002（BODY））"
+          ]
+        },
+        {
+          "item": [
+            "利用者として、処理中に画面を閉じた場合や保存失敗時にも状況を把握したい。\n",
+            "    - Given 部分streamを保存後に離脱、When 再入場、Then 部分回答は停止済みとして復元し自動再送しない。\n",
+            "    - Given 容量不足/壊れた保存データ、When 保存/復元、Then 画面は動作を続け、保存不能は通知される。\n",
+            "  （出典：#945 US-003（BODY））"
+          ]
+        },
+        {
+          "group": "進み具合と残りの作業（2027-01-01 時点）"
+        },
+        {
+          "item": [
+            "develop には未配送で、#945 は Open である。",
+            "実装は作業ブランチ（`d65a6478`）に保全されている。",
+            "AC-1〜AC-6 はすべて未完了の印のままである。",
+            "（出典：#945、移行対応表）"
+          ]
+        },
+        {
+          "item": [
+            "2026-10-26 の測定は、依存ライブラリーの監査（RUSTSEC-2026-0387）と、明暗の測定数が 0 と記録される gwt 側の問題で正式な合格になっていない。",
+            "監査の問題は #948（PR #951・PR #952）で解消済みである。",
+            "（出典：#945 2026-10-26 の測定記録、移行対応表）"
+          ]
+        },
+        {
+          "item": [
+            "完了の印：T001 [US-001/US-002/US-003] 現行LB VM/hook・auth・添付を確認し、保存formatと状態遷移を固定する（AC-1/2/3/4/5）。",
+            "（出典：#945 実装タスク）"
+          ]
+        },
+        {
+          "item": [
+            "完了の印：T002 [US-001/US-002] adapterの保存/復元/clear・version・user分離のRED→GREENを行う（AC-1/2/4/5）。",
+            "（出典：#945 実装タスク）"
+          ]
+        },
+        {
+          "item": [
+            "完了の印：T003 [US-001/US-002] LB VMへ接続し、共有hookのI/O-free境界と次送信context/モデル優先順を維持する（AC-1/2/3）。",
+            "（出典：#945 実装タスク）"
+          ]
+        },
+        {
+          "item": [
+            "完了の印：T004 [US-003] stream中断/部分回答、添付、quota/破損/保存不可のテストと通知を実装する（AC-4/5）。",
+            "（出典：#945 実装タスク）"
+          ]
+        },
+        {
+          "item": [
+            "未完了：T005 実LB画面のreload/再入場と送信継続を明暗のheadedブラウザで検証し、必要な全品質を確認する（AC-6）。",
+            "（出典：#945 実装タスク）"
+          ]
+        },
+        {
+          "item": [
+            "未完了：T006 親 Issue #582 のspec/plan/tasksへ要件と配送/検証結果を反映しreadbackする（AC-6）。",
+            "（出典：#945 実装タスク）"
+          ]
+        },
+        {
+          "item": [
+            "未完了：T007 最終Work、commit/push後fresh検証、Ready PR、CI/review/merge gateを通じて配送する。",
+            "（出典：#945 実装タスク）"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "対象外",
+      "entries": [
+        {
+          "item": [
+            "Endpoints 一覧の並び順は `endpoint-request-order` が定める。",
+            "本仕様は LB Playground の会話だけを扱う。"
+          ]
+        },
+        {
+          "item": [
+            "複数の過去会話一覧、端末間同期、新しいserver保存API。",
+            "（出典：#945 Out of Scope（BODY））"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "用語",
+      "entries": [
+        {
+          "item": [
+            "保存会話: 同一origin・認証user.idに属する現在の1会話。",
+            "user/assistant本文、reasoning、送信済み添付と必要な会話設定を含む。",
+            "（出典：#945 ユビキタス言語（BODY））"
+          ]
+        },
+        {
+          "item": [
+            "復元: 保存会話の再表示と次の送信contextへの再利用。",
+            "通信の自動再開を意味しない。",
+            "（出典：#945 ユビキタス言語（BODY））"
+          ]
+        },
+        {
+          "item": [
+            "Clear Chat: 表示と永続会話の両方の明示消去。",
+            "（出典：#945 ユビキタス言語（BODY））"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "振る舞い",
+      "entries": [
+        {
+          "item": [
+            "認証未確定/別user/他Playgroundでは復元しない。",
+            "モデル失効時は既存優先規則で利用可能モデルへ合わせる。",
+            "部分streamの中断は停止済みとして復元し自動再送しない。",
+            "4MB添付・容量超過・保存不可・破損・未対応versionは通知/安全な読取りで扱い、Clear Chat後に会話を復活させない。",
+            "（出典：#945 Edge Cases（BODY））"
+          ]
+        },
+        {
+          "group": "実装の計画（原典の記録）"
+        },
+        {
+          "item": [
+            "React/TypeScript。",
+            "共有usePlaygroundは保存I/O-freeとし、LB専用useLoadBalancerConversationからplaygroundConversationStorageへ接続する。",
+            "authのisLoading=false/user.id確定後だけ復元し、復元完了まで送信しない。",
+            "（出典：#945 Technical Context（計画））"
+          ]
+        },
+        {
+          "item": [
+            "IndexedDB llmlb-playground version 1 / conversations / lb:<user.id>。",
+            "originはブラウザで分離。",
+            "version:1、messages（role/content/reasoning/送信済みimage/audio添付）、settings（selectedModel/systemPrompt/streamEnabled/temperature/maxTokens/useMaxContext）のみをJSON文字列保存し、読書きともwhitelistで再構築する。",
+            "JWT/API key/controller/入力draft/未送信添付/Load Test結果は保存しない。\n",
+            "  4MB添付をbase64のまま保持しlocalStorage quotaを避ける。",
+            "独自の添付切捨て/会話件数上限は設けずIndexedDB quotaに従う。",
+            "容量/利用不可は一度通知し推論は継続、保存欠落を黙認しない。",
+            "破損/未対応versionは復元警告し新会話を許可する。\n",
+            "  （出典：#945 Data Model / Storage Contract（計画））"
+          ]
+        },
+        {
+          "item": [
+            "認証未確定→読書きなし、確定→load→ready。",
+            "scope切替は表示/設定を同期リセットし旧controller/FileReader/Load Test callbacksを失効する。",
+            "route modelは既存優先順、無効saved modelは利用可能モデルへ矯正する。",
+            "stream runtimeは復元せず部分回答は停止済み。",
+            "150ms throttleとpagehide/unmount flushで保存し、自動再送しない。\n",
+            "  Clearは進行controller/readersとpending restore/timerを失効して表示と永続recordを削除する。",
+            "adapterはuserごとの操作を直列化し、先行saveがclear後に復活しない。\n",
+            "  （出典：#945 State Transitions（計画））"
+          ]
+        },
+        {
+          "item": [
+            "ブラウザnative IndexedDB adapterを追加し本番依存なし。",
+            "fake-indexeddbはテスト限定。",
+            "共有hookにはscope state reset/既存FileReader cancelだけを追加。",
+            "次期開発versionは既存release-version gateに従い6.6.0。",
+            "（出典：#945 Complexity Tracking（計画））"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "機能要件",
+      "entries": [
+        {
+          "id": "FR-001",
+          "source": "#945 FR-001（BODY）",
+          "text": "同一origin・認証user.id・LB専用scopeの現在会話を永続化/復元する。"
+        },
+        {
+          "id": "FR-002",
+          "source": "#945 FR-002（BODY）",
+          "text": "復元後の次の送信へ会話contextと必要な会話設定を渡す。"
+        },
+        {
+          "id": "FR-003",
+          "source": "#945 FR-003（BODY）",
+          "text": "Clear Chat、部分streamの中断、別user/他画面分離を扱う。"
+        },
+        {
+          "id": "FR-004",
+          "source": "#945 FR-004（BODY）",
+          "text": "version付き保存format、容量/破損/保存不能の扱いを定め、実行状態と認証情報を保存対象から除く。"
+        }
+      ]
+    },
+    {
+      "heading": "受け入れ基準",
+      "entries": [
+        {
+          "id": "AC-001",
+          "source": "#945 AC-1（BODY）",
+          "text": [
+            "LB Playgroundの現在の1会話（user/assistant本文、reasoning、送信済み添付と必要な会話設定）を同じorigin・認証user.idに限定してブラウザへ保存し、LB画面から離れて戻る/再読込/ブラウザを閉じて開くと復元する。",
+            "複数過去会話一覧とserver同期は範囲外。",
+            "【未完了】（検証方法：adapter・ViewModel のテストと明暗の headed Chromium）"
+          ]
+        },
+        {
+          "id": "AC-002",
+          "source": "#945 AC-2（BODY）",
+          "text": [
+            "認証確定前や別userへの復元を禁止し、Endpoint PlaygroundやLoad Testの状態と混ざらない。",
+            "JWT/API key/進行中controllerなど実行状態は保存しない。",
+            "【未完了】（検証方法：adapter・ViewModel のテストと明暗の headed Chromium）"
+          ]
+        },
+        {
+          "id": "AC-003",
+          "source": "#945 AC-3（BODY）",
+          "text": [
+            "復元後の次の送信は復元した会話contextを引き継ぐ。",
+            "モデル指定routeは既存優先順を守り、失効モデルは利用可能モデルへ安全に合わせる。",
+            "【未完了】（検証方法：adapter・ViewModel のテストと明暗の headed Chromium）"
+          ]
+        },
+        {
+          "id": "AC-004",
+          "source": "#945 AC-4（BODY）",
+          "text": [
+            "Clear Chatで画面と永続データの両方が消え、再読込で復活しない。",
+            "stream中断/画面離脱後の保存された部分応答は停止済みとして復元し、自動再送しない。",
+            "【未完了】（検証方法：adapter・ViewModel のテストと明暗の headed Chromium）"
+          ]
+        },
+        {
+          "id": "AC-005",
+          "source": "#945 AC-5（BODY）",
+          "text": [
+            "壊れたJSON/未対応version/保存不可・容量超過で画面を落とさず、保存できなかった場合は利用者が分かる通知を出す。",
+            "添付4MB制限を踏まえ、永続層と容量方針をplanに明記して欠落を黙認しない。",
+            "【未完了】（検証方法：adapter・ViewModel のテストと明暗の headed Chromium）"
+          ]
+        },
+        {
+          "id": "AC-006",
+          "source": "#945 AC-6（BODY）",
+          "text": [
+            "同一user再読込、別user分離、clear、部分stream/中断、保存失敗と実LB画面の送信継続をテストし、親SPEC #582のspec/plan/tasksに仕様と配送を登録する。",
+            "【未完了】（検証方法：adapter・ViewModel のテストと明暗の headed Chromium）"
+          ]
+        },
+        {
+          "id": "AC-007",
+          "source": "#945 SC-001（BODY）",
+          "text": [
+            "同一userで再読み込み後に会話を表示し、続きのリクエストへ引き継げる。",
+            "（検証方法：adapter・ViewModel のテストと明暗の headed Chromium）"
+          ]
+        },
+        {
+          "id": "AC-008",
+          "source": "#945 SC-002（BODY）",
+          "text": [
+            "別user分離、Clear Chat、部分stream、保存失敗の検証がPASSする。",
+            "（検証方法：adapter・ViewModel のテストと明暗の headed Chromium）"
+          ]
+        },
+        {
+          "id": "AC-009",
+          "source": "#945 SC-003（BODY）",
+          "text": [
+            "添付を含む保存と明暗テーマの実ブラウザ確認がPASSする。",
+            "（検証方法：adapter・ViewModel のテストと明暗の headed Chromium）"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "非機能要件",
+      "entries": [
+        {
+          "text": "なし"
+        }
+      ]
+    },
+    {
+      "heading": "依存仕様",
+      "entries": [
+        {
+          "item": "`playground`：会話の画面と添付の上限。"
+        },
+        {
+          "item": "`api-authentication`：利用者の識別。"
+        }
+      ]
+    },
+    {
+      "heading": "変更履歴",
+      "entries": [
+        {
+          "version": 1,
+          "revision": 1,
+          "text": [
+            "（2027-01-01）：初版。",
+            "Issue #1094：未完了の #945 の要件・計画・残タスクを移した。",
+            "#945 は Open のまま変更していない。"
+          ]
+        }
+      ]
+    }
+  ]
+}

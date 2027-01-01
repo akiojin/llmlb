@@ -1,0 +1,1005 @@
+{
+  "id": "cli",
+  "title": "コマンドラインの操作とサーバーの起動・停止",
+  "area": "operations",
+  "version": 1,
+  "revision": 1,
+  "status": "current",
+  "depends_on": [
+    "api-authentication"
+  ],
+  "issues": [
+    584
+  ],
+  "supersedes_issues": [
+    480,
+    501,
+    507,
+    584
+  ],
+  "intro": [],
+  "sections": [
+    {
+      "heading": "目的と対象範囲",
+      "entries": [
+        {
+          "item": [
+            "llmlb CLIコマンド体系、サーバーライフサイクル管理、自動アップデート機構を提供するドメイン。",
+            "（出典：#584 Background）"
+          ]
+        },
+        {
+          "item": [
+            "従来、llmlbはNode.js製のMCPサーバー（`@llmlb/mcp-server`）を通じてAIアシスタント（Claude Code等）にAPI操作機能を提供していた。",
+            "しかし以下の課題があった：（出典：#480 背景と動機）"
+          ]
+        },
+        {
+          "item": "npm依存によるセットアップの複雑さ（Node.jsランタイム必須）（出典：#480 背景と動機）"
+        },
+        {
+          "item": "MCPサーバープロセスの起動・管理コスト（出典：#480 背景と動機）"
+        },
+        {
+          "item": "llmlb本体（Rust製バイナリ）との二重メンテナンス（出典：#480 背景と動機）"
+        },
+        {
+          "item": "セキュリティ面の懸念（MCP経由の任意コマンド実行リスク）（出典：#480 背景と動機）"
+        },
+        {
+          "item": [
+            "本仕様では、MCPサーバーの機能をllmlb CLIの`assistant`サブコマンドとして完全移行し、単一バイナリで完結するアーキテクチャを実現する。",
+            "（出典：#480 背景と動機）"
+          ]
+        },
+        {
+          "item": [
+            "llmlbはRust製のLLMロードバランサーであり、サーバー起動・停止・状態確認・AIアシスタント支援などの操作をCLIから実行できる必要がある。",
+            "ユーザーはターミナルから直感的にロードバランサーを管理し、開発・運用の両フェーズで効率的に作業できることを求めている。",
+            "（出典：#501 背景）"
+          ]
+        },
+        {
+          "item": [
+            "llmlb serveコマンドは、同一ポートでの複数インスタンスの同時起動を防止する必要がある。",
+            "複数インスタンスが同じポートでリッスンしようとすると、ポートバインドの競合やデータベースの破損、予測不能な動作が発生する。",
+            "ファイルロックベースの排他制御により、同一ポートでは常に1つのサーバーインスタンスのみが動作することを保証する。",
+            "（出典：#507 背景）"
+          ]
+        },
+        {
+          "group": "利用者と目的"
+        },
+        {
+          "item": [
+            "**MCPサーバーのCLI完全移行**：\n",
+            "  **As a** llmlbユーザー\n",
+            "  **I want** MCP（Node.js/npm）の全機能がllmlb CLIのassistantサブコマンドとしてRust実装に移行されている\n",
+            "  **So that** 単一バイナリで完結し、Node.js/npm依存を排除できる\n",
+            "  （出典：#584 US-001）"
+          ]
+        },
+        {
+          "item": [
+            "**CLIコマンド**：\n",
+            "  **As a** llmlbユーザー\n",
+            "  **I want** サブコマンド構造（serve/stop/status/assistant/__internal）がclapクレートで実装されている\n",
+            "  **So that** 直感的なCLI操作でサーバーの管理ができる\n",
+            "  （出典：#584 US-002）"
+          ]
+        },
+        {
+          "item": [
+            "**serveコマンドのシングル実行制約**：\n",
+            "  **As a** llmlbオペレーター\n",
+            "  **I want** serveコマンドが同時に1つしか実行できないようファイルロックで制約されている\n",
+            "  **So that** 複数インスタンスの競合によるポート衝突やデータ破損を防止できる\n",
+            "  （出典：#584 US-003）"
+          ]
+        },
+        {
+          "item": [
+            "AIアシスタントユーザーとして、`llmlb assistant curl`コマンドでllmlb APIに安全にリクエストを送信したい。",
+            "セキュリティチェック（シェルインジェクション防止・ホスト制限・禁止オプション検出）が自動適用されるため。",
+            "（出典：#480 US-01）"
+          ]
+        },
+        {
+          "item": [
+            "AIアシスタントユーザーとして、`llmlb assistant openapi`コマンドでOpenAPI仕様を取得したい。",
+            "API構造を理解してから正確なリクエストを構築できるため。",
+            "（出典：#480 US-02）"
+          ]
+        },
+        {
+          "item": [
+            "AIアシスタントユーザーとして、`llmlb assistant guide`コマンドでカテゴリ別APIガイドを参照したい。",
+            "各APIの使い方を素早く把握できるため。",
+            "（出典：#480 US-03）"
+          ]
+        },
+        {
+          "item": [
+            "AIアシスタントユーザーとして、環境変数（`LLMLB_API_KEY`等）を設定するだけで認証ヘッダーが自動注入されてほしい。",
+            "手動でヘッダーを組み立てる手間を省きたいため。",
+            "（出典：#480 US-04）"
+          ]
+        },
+        {
+          "item": [
+            "AIアシスタントユーザーとして、curlコマンドの実行結果をJSON形式（`--json`フラグ）で受け取りたい。",
+            "自動処理パイプラインに組み込みやすくするため。",
+            "（出典：#480 US-05）"
+          ]
+        },
+        {
+          "item": [
+            "プラグイン利用者として、Claude Code向けプラグイン（`.claude-plugin/`）とCodex向けスキル（`.codex/skills/llmlb-cli-usage/`）の利用ガイドを参照したい。",
+            "各AIツールに最適化された手順で操作したいため。",
+            "（出典：#480 US-06）"
+          ]
+        },
+        {
+          "item": [
+            "運用者として、npm配布のMCPサーバーを完全廃止し、llmlbバイナリのみで運用したい。",
+            "依存関係を最小化してメンテナンスコストを下げたいため。",
+            "（出典：#480 US-07）"
+          ]
+        },
+        {
+          "item": [
+            "**サーバー起動**：\n",
+            "  **ユーザーとして**、llmlbサーバーをCLIから起動したい。\n",
+            "  **それにより**、LLM推論リクエストのルーティングを開始できる。\n",
+            "  - `llmlb serve` でデフォルト設定（ポート32768、全インターフェースバインド）で起動\n",
+            "  - `llmlb serve --port 8080 --host 127.0.0.1` でカスタム設定で起動\n",
+            "  - `llmlb serve --no-tray` でシステムトレイなし（ヘッドレスモード）で起動\n",
+            "  - 環境変数 `LLMLB_PORT`, `LLMLB_HOST` でも設定可能\n",
+            "  （出典：#501 US-001）"
+          ]
+        },
+        {
+          "item": [
+            "**サーバー停止**：\n",
+            "  **ユーザーとして**、実行中のllmlbサーバーをCLIから安全に停止したい。\n",
+            "  **それにより**、リソースを解放しプロセスを正常終了できる。\n",
+            "  - `llmlb stop --port 32768` で指定ポートのサーバーを停止\n",
+            "  - ロックファイルからPIDを取得し、プロセスにシグナルを送信\n",
+            "  - タイムアウト（デフォルト5秒）内に停止しない場合は警告を表示\n",
+            "  - 残留ロックファイル（プロセスが存在しない）は自動クリーンアップ\n",
+            "  （出典：#501 US-002）"
+          ]
+        },
+        {
+          "item": [
+            "**サーバー状態確認**：\n",
+            "  **ユーザーとして**、実行中のllmlbサーバーの状態をCLIから確認したい。\n",
+            "  **それにより**、システムの健全性を把握できる。\n",
+            "  - `llmlb status` で全サーバーの一覧と状態を表示\n",
+            "  - `llmlb status --port 32768` で特定ポートのサーバー状態を表示\n",
+            "  - 状態ラベル: Running / Starting / Unreachable / Stale / Unknown\n",
+            "  - HTTPヘルスチェックによる到達性確認を含む\n",
+            "  （出典：#501 US-003）"
+          ]
+        },
+        {
+          "item": [
+            "**AIアシスタント支援**：\n",
+            "  **ユーザーとして**、AIアシスタント（Claude等）がllmlb APIを安全に呼び出せるヘルパーCLIを使いたい。\n",
+            "  **それにより**、AIアシスタントが直接curlを実行するリスクを低減できる。\n",
+            "  - `llmlb assistant curl --command \"curl ...\"` でサンドボックス化されたcurl実行\n",
+            "  - `llmlb assistant openapi` でOpenAPI仕様のJSON出力\n",
+            "  - `llmlb assistant guide --category overview` でAPIガイドテキスト出力\n",
+            "  - localhost制限・コマンドインジェクション防止・認証ヘッダ自動注入\n",
+            "  （出典：#501 US-004）"
+          ]
+        },
+        {
+          "item": [
+            "**重複起動防止（優先度: P1）**：ユーザーとして、同じポートでllmlb serveを2回実行した場合に、明確なエラーメッセージと対処方法が表示され、2つ目のインスタンスが起動しないことを期待する。",
+            "これにより、意図しない重複起動によるデータ不整合を防止する。",
+            "（出典：#507 US-1）"
+          ]
+        },
+        {
+          "item": [
+            "**残留ロックの自動回復（優先度: P1）**：ユーザーとして、前回のサーバーがクラッシュ等で不正終了した場合でも、次回のserve起動時にロックファイルが自動的にクリーンアップされ、正常に起動できることを期待する。",
+            "（出典：#507 US-2）"
+          ]
+        },
+        {
+          "item": [
+            "**明示的な停止操作（優先度: P2）**：ユーザーとして、`llmlb stop --port <ポート番号>` コマンドで、指定ポートで稼働中のサーバーを安全に停止できることを期待する。",
+            "（出典：#507 US-3）"
+          ]
+        },
+        {
+          "item": [
+            "**サーバー状態の確認（優先度: P2）**：ユーザーとして、`llmlb status` コマンドで、現在稼働中の全サーバーのポート、PID、起動時刻、HTTP到達性を一覧で確認できることを期待する。",
+            "（出典：#507 US-4）"
+          ]
+        },
+        {
+          "item": [
+            "**グレースフルシャットダウン時のロック解放（優先度: P1）**：ユーザーとして、サーバーが正常終了（SIGTERM/taskkill）した場合にロックファイルが自動的に削除され、次回起動がブロックされないことを期待する。",
+            "（出典：#507 US-5）"
+          ]
+        },
+        {
+          "item": [
+            "**異なるポートでの並行稼働（優先度: P2）**：ユーザーとして、異なるポート番号を指定すれば複数のllmlbインスタンスを同時に稼働させることができることを期待する。",
+            "（出典：#507 US-6）"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "対象外",
+      "entries": [
+        {
+          "item": [
+            "Node.js 製の MCP サーバーと npm での配布。",
+            "CLI の `assistant` に置き換えて廃止した（出典：#480 US-07）。"
+          ]
+        },
+        {
+          "item": [
+            "更新の確認・適用・復元の規則は self-update が定める。",
+            "本仕様は、そのための隠しコマンドがあることだけを定める。"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "用語",
+      "entries": [
+        {
+          "item": "**残留ロック**：記録された PID のプロセスが動いていないロックファイル。"
+        },
+        {
+          "item": "**assistant**：AI アシスタントが llmlb の API を安全に呼ぶためのサブコマンド群。"
+        }
+      ]
+    },
+    {
+      "heading": "振る舞い",
+      "entries": [
+        {
+          "text": [
+            "```gherkin\n",
+            "Scenario: CLIサブコマンドが正しく動作する\n",
+            "  Given llmlbバイナリがビルドされている\n",
+            "  When llmlb <subcommand> を実行する\n",
+            "  Then 各サブコマンドが正しく機能する\n",
+            "\n",
+            "Scenario: ヘルプメッセージが表示される\n",
+            "  Given llmlbバイナリがビルドされている\n",
+            "  When llmlb --help を実行する\n",
+            "  Then 利用可能なサブコマンド一覧と説明が表示される（__internalは非表示）\n",
+            "\n",
+            "Scenario: サーバー起動\n",
+            "  Given llmlbバイナリがビルドされている\n",
+            "  When llmlb serve --port 8080 --host 127.0.0.1 を実行する\n",
+            "  Then 指定ポート・ホストでサーバーが起動する\n",
+            "\n",
+            "Scenario: サーバー停止\n",
+            "  Given llmlb serveが実行中である\n",
+            "  When llmlb stop --port 32768 を実行する\n",
+            "  Then ロックファイルからPIDを取得しシグナルを送信しタイムアウト内に停止する\n",
+            "\n",
+            "Scenario: サーバー状態確認\n",
+            "  Given llmlb serveが実行中である\n",
+            "  When llmlb status を実行する\n",
+            "  Then 全サーバーのポート、PID、起動時刻、HTTP到達性が表形式で表示される\n",
+            "\n",
+            "Scenario: 環境変数による設定\n",
+            "  Given LLMLB_PORT=8080, LLMLB_HOST=127.0.0.1 が設定されている\n",
+            "  When llmlb serve を実行する\n",
+            "  Then 環境変数の値でサーバーが起動する\n",
+            "```"
+          ]
+        },
+        {
+          "text": [
+            "```gherkin\n",
+            "Scenario: 2重起動がブロックされる\n",
+            "  Given llmlb serveが既に実行中である\n",
+            "  When 別プロセスでllmlb serveを実行する\n",
+            "  Then エラーメッセージと対処方法が表示され起動が拒否される\n",
+            "\n",
+            "Scenario: 残留ロックの自動回復\n",
+            "  Given 前回のサーバーがクラッシュしてロックファイルが残留している\n",
+            "  When serveを実行する\n",
+            "  Then 残留ロックが自動検出・削除され新しいインスタンスが正常に起動する\n",
+            "\n",
+            "Scenario: 正常終了後にロックが解放される\n",
+            "  Given llmlb serveが実行中である\n",
+            "  When プロセスが正常終了する\n",
+            "  Then ファイルロックがRAIIパターンで自動解放され再起動可能になる\n",
+            "\n",
+            "Scenario: 異なるポートでの並行稼働\n",
+            "  Given ポート32768でサーバーが稼働中である\n",
+            "  When ポート32769でserveを実行する\n",
+            "  Then 2つ目のインスタンスが正常に起動する\n",
+            "```"
+          ]
+        },
+        {
+          "text": [
+            "```gherkin\n",
+            "Scenario: assistantサブコマンドで旧MCP機能が利用可能\n",
+            "  Given llmlbバイナリがインストールされている\n",
+            "  When llmlb assistant <subcommand> を実行する\n",
+            "  Then 旧MCPサーバーと同等の機能が提供される\n",
+            "  And Node.js/npmへの依存がない\n",
+            "\n",
+            "Scenario: 安全なcurlコマンド実行\n",
+            "  Given llmlbバイナリがインストールされている\n",
+            "  When llmlb assistant curl を実行する\n",
+            "  Then curlが安全に実行されセキュリティチェックが自動適用される\n",
+            "\n",
+            "Scenario: シェルインジェクション防止\n",
+            "  Given llmlbバイナリがインストールされている\n",
+            "  When シェルメタ文字を含むcurlコマンドを実行する\n",
+            "  Then Security violation エラーが返されcurlは実行されない\n",
+            "\n",
+            "Scenario: 禁止オプション検出\n",
+            "  Given llmlbバイナリがインストールされている\n",
+            "  When --output等の禁止オプション付きcurlコマンドを実行する\n",
+            "  Then Forbidden option エラーが返される\n",
+            "\n",
+            "Scenario: ホスト制限\n",
+            "  Given LLMLB_URLがデフォルト（localhost:32768）である\n",
+            "  When 外部ホスト宛のcurlコマンドを実行する\n",
+            "  Then Host not allowed エラーが返される\n",
+            "\n",
+            "Scenario: 認証ヘッダー自動注入\n",
+            "  Given LLMLB_API_KEY が設定されている\n",
+            "  When curlコマンドを実行する\n",
+            "  Then 認証ヘッダーが自動注入される\n",
+            "\n",
+            "Scenario: OpenAPI仕様出力\n",
+            "  Given llmlbバイナリがインストールされている\n",
+            "  When llmlb assistant openapi を実行する\n",
+            "  Then OpenAPI 3.1.0形式のJSON仕様が標準出力に表示される\n",
+            "\n",
+            "Scenario: センシティブ情報マスク\n",
+            "  Given APIキーを含むcurlコマンドを実行した\n",
+            "  When 実行結果を確認する\n",
+            "  Then Bearer トークン、X-API-Key、sk_* がマスクされている\n",
+            "```"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "機能要件",
+      "entries": [
+        {
+          "group": "コマンド"
+        },
+        {
+          "id": "FR-001",
+          "source": "#584 FR-012",
+          "text": "clapクレートによるサブコマンド構造（serve/stop/status/assistant/__internal）"
+        },
+        {
+          "id": "FR-002",
+          "source": "#584 FR-013",
+          "text": "`llmlb serve`でロードバランサーサーバーをフォアグラウンド起動（--port, --host, --no-tray）"
+        },
+        {
+          "id": "FR-003",
+          "source": "#584 FR-014",
+          "text": "`llmlb stop --port <PORT>`によるサーバー停止（PID取得+シグナル送信+タイムアウト）"
+        },
+        {
+          "id": "FR-004",
+          "source": "#584 FR-015",
+          "text": "`llmlb status`による全サーバー/特定サーバーの状態表示（Running/Starting/Unreachable/Stale/Unknown）"
+        },
+        {
+          "id": "FR-005",
+          "source": "#584 FR-016",
+          "text": "内部ヘルパー`__internal`（apply-update/run-installer/rollback）— ヘルプ非表示の隠しサブコマンド"
+        },
+        {
+          "id": "FR-006",
+          "source": "#584 FR-017",
+          "text": "環境変数サポート（LLMLB_HOST, LLMLB_PORT, LLMLB_LOG_LEVEL, LLMLB_DATABASE_URL, LLMLB_JWT_SECRET等14種）"
+        },
+        {
+          "id": "FR-007",
+          "title": "サーバー起動 (serve)",
+          "source": "#501 FR-002",
+          "text": [
+            "`llmlb serve` でロードバランサーサーバーをフォアグラウンドで起動する。`--port`（デフォルト32768）、`--host`（デフォルト0.0.0.0）、`--no-tray`オプションをサポート。",
+            "環境変数 `LLMLB_PORT`, `LLMLB_HOST` からも設定可能。"
+          ]
+        },
+        {
+          "id": "FR-008",
+          "title": "サーバー停止 (stop)",
+          "source": "#501 FR-003",
+          "text": [
+            "`llmlb stop --port <PORT>` で実行中のサーバーを停止する。",
+            "ロックファイルからPID情報を読み取り、プロセス停止シグナルを送信。",
+            "タイムアウト（`--timeout`、デフォルト5秒）経過後も停止しない場合は手動kill案内を表示。"
+          ]
+        },
+        {
+          "id": "FR-009",
+          "title": "状態表示 (status)",
+          "source": "#501 FR-004",
+          "text": [
+            "`llmlb status` で全サーバー、`llmlb status --port <PORT>` で特定サーバーの状態を表示する。",
+            "ロックファイル情報とHTTPヘルスチェック結果を組み合わせ、Running/Starting/Unreachable/Stale/Unknownの状態ラベルを決定する。"
+          ]
+        },
+        {
+          "id": "FR-010",
+          "title": "内部ヘルパー (\\_\\_internal)",
+          "source": "#501 FR-006",
+          "text": [
+            "セルフアップデート機構から呼び出される隠しサブコマンド群。`apply-update`（バイナリ置換）、`run-installer`（インストーラー実行）、`rollback`（バックアップ復元）の3つ。",
+            "ヘルプ表示には含まれない。"
+          ]
+        },
+        {
+          "id": "FR-011",
+          "title": "環境変数",
+          "source": "#501 FR-007",
+          "text": [
+            "以下の環境変数をサポートする:\n",
+            "\n",
+            "| 変数 | 用途 |\n",
+            "|------|------|\n",
+            "| LLMLB_HOST | バインドアドレス |\n",
+            "| LLMLB_PORT | リッスンポート |\n",
+            "| LLMLB_LOG_LEVEL | ログレベル |\n",
+            "| LLMLB_DATABASE_URL | データベースURL |\n",
+            "| LLMLB_JWT_SECRET | JWT署名キー |\n",
+            "| LLMLB_ADMIN_USERNAME | 初期管理者ユーザー名 |\n",
+            "| LLMLB_ADMIN_PASSWORD | 初期管理者パスワード |\n",
+            "| LLMLB_DEFAULT_EMBEDDING_MODEL | デフォルト埋め込みモデル |\n",
+            "| LLMLB_URL | アシスタント用ルーターURL |\n",
+            "| LLMLB_API_KEY | アシスタント用APIキー |\n",
+            "| LLMLB_ADMIN_API_KEY | アシスタント用管理APIキー |\n",
+            "| LLMLB_JWT_TOKEN | アシスタント用JWTトークン |\n",
+            "| LLMLB_TIMEOUT | アシスタント用タイムアウト |\n",
+            "| LLMLB_OPENAPI_PATH | OpenAPIファイルパス |"
+          ]
+        },
+        {
+          "id": "FR-012",
+          "source": "#584 FR-018",
+          "text": "ロックファイルは`<TEMP_DIR>/llmlb/serve_<port>.lock`に配置"
+        },
+        {
+          "id": "FR-013",
+          "source": "#584 FR-019",
+          "text": "ロックファイルにJSON形式でPID・起動時刻（UTC）・ポート番号を記録"
+        },
+        {
+          "id": "FR-014",
+          "source": "#584 FR-020",
+          "text": "`fs2::FileExt::try_lock_exclusive`による非ブロッキング排他ロック"
+        },
+        {
+          "id": "FR-015",
+          "source": "#584 FR-021",
+          "text": "残留ロック（PID未生存）の自動検出・削除・新規ロック取得"
+        },
+        {
+          "id": "FR-016",
+          "source": "#584 FR-022",
+          "text": "ServerLockのRAIIパターンによるDrop時ロック解除・ファイル削除"
+        },
+        {
+          "id": "FR-017",
+          "source": "#584 FR-023",
+          "text": "UnixではSIGTERM、Windowsではtaskkill /PID /Fによるプロセス停止"
+        },
+        {
+          "id": "FR-018",
+          "source": "#584 FR-024",
+          "text": "statusコマンドでHTTP GETによるダッシュボード到達性チェック"
+        },
+        {
+          "id": "FR-019",
+          "source": "#584 FR-025",
+          "text": "起動30秒未満でHTTP未到達の場合は\"Starting\"表示"
+        },
+        {
+          "id": "FR-020",
+          "source": "#584 FR-026",
+          "text": "Unixではロックファイルのパーミッションを600に設定"
+        },
+        {
+          "id": "FR-021",
+          "source": "#584 FR-001",
+          "text": "`llmlb assistant curl`サブコマンドによるセキュアなcurl実行"
+        },
+        {
+          "id": "FR-022",
+          "source": "#584 FR-002",
+          "text": "コマンドサニタイズ（シェルインジェクションパターン検出、禁止オプション21種の検出）"
+        },
+        {
+          "id": "FR-023",
+          "source": "#584 FR-003",
+          "text": "ホスト検証（localhost + LLMLB_URL設定ホストのみ許可）"
+        },
+        {
+          "id": "FR-024",
+          "source": "#584 FR-004",
+          "text": "認証ヘッダー自動注入（パス別: /v1/* → API key, /api/* → admin key/JWT, /api/auth/* → JWT優先）"
+        },
+        {
+          "id": "FR-025",
+          "source": "#584 FR-005",
+          "text": "センシティブ情報マスク（Bearer, X-API-Key, X-Node-Token, sk_*, nt_*）"
+        },
+        {
+          "id": "FR-026",
+          "source": "#584 FR-006",
+          "text": "`llmlb assistant openapi`サブコマンドによるOpenAPI仕様出力（YAML/JSON読込、デフォルトスペックフォールバック）"
+        },
+        {
+          "id": "FR-027",
+          "source": "#584 FR-007",
+          "text": "`llmlb assistant guide`サブコマンドによるカテゴリ別APIガイド出力（overview, openai-compatible, endpoint-management, model-management, dashboard）"
+        },
+        {
+          "id": "FR-028",
+          "source": "#584 FR-008",
+          "text": "JSON出力モード（`--json`フラグ）"
+        },
+        {
+          "id": "FR-029",
+          "source": "#584 FR-009",
+          "text": "タイムアウト制御（`--timeout`フラグ、1-300秒、LLMLB_TIMEOUT環境変数）"
+        },
+        {
+          "id": "FR-030",
+          "source": "#584 FR-010",
+          "text": "Claude Code向けプラグイン定義"
+        },
+        {
+          "id": "FR-031",
+          "source": "#584 FR-011",
+          "text": "Codex向けスキル定義"
+        },
+        {
+          "id": "FR-032",
+          "source": "#480 FR-004",
+          "text": "認証ヘッダー自動注入（パス別: /v1/* → API key, /api/* → admin key/JWT, /api/auth/* → JWT優先）"
+        },
+        {
+          "id": "FR-033",
+          "source": "#480 FR-006",
+          "text": "`llmlb assistant openapi`サブコマンドによるOpenAPI仕様出力（YAML/JSON読込、デフォルトスペックフォールバック）"
+        },
+        {
+          "id": "FR-034",
+          "source": "#480 FR-007",
+          "text": "`llmlb assistant guide`サブコマンドによるカテゴリ別APIガイド出力（overview, openai-compatible, endpoint-management, model-management, dashboard）"
+        },
+        {
+          "id": "FR-035",
+          "source": "#480 FR-010",
+          "text": "Claude Code向けプラグイン定義（`.claude-plugin/plugins/llmlb-cli/`）"
+        },
+        {
+          "id": "FR-036",
+          "source": "#480 FR-011",
+          "text": "Codex向けスキル定義（`.codex/skills/llmlb-cli-usage/`）"
+        },
+        {
+          "id": "FR-037",
+          "source": "#584 NFR-001",
+          "text": "単一バイナリ完結（基準：Node.js/npm依存なし）"
+        },
+        {
+          "id": "FR-038",
+          "source": "#584 NFR-002",
+          "text": "シェルインジェクション防止（基準：正規表現パターン8種 + 禁止オプション21種）"
+        },
+        {
+          "id": "FR-039",
+          "source": "#584 NFR-003",
+          "text": "外部ホストリクエストブロック（基準：ホワイトリスト方式（localhost + LLMLB_URL））"
+        },
+        {
+          "id": "FR-040",
+          "source": "#584 NFR-005",
+          "text": "実行時間計測（基準：duration_msの計測・出力）"
+        },
+        {
+          "id": "FR-041",
+          "source": "#584 NFR-006",
+          "text": "ヘルプテキスト言語（基準：英語のみ（国際化対応））"
+        },
+        {
+          "id": "FR-042",
+          "source": "#584 NFR-008",
+          "text": "エラー出力（基準：stderrに出力、適切な終了コード（0=成功、1=エラー））"
+        },
+        {
+          "id": "FR-043",
+          "source": "#584 NFR-009",
+          "text": [
+            "クロスプラットフォーム（基準：Windows/macOS/Linuxで動作。",
+            "セルフアップデートはWindows(.exe)とmacOS(.pkg)サポート）"
+          ]
+        },
+        {
+          "id": "FR-044",
+          "source": "#584 NFR-011",
+          "text": "ロックファイル競合防止（基準：fs2排他ロックにより競合防止）"
+        },
+        {
+          "id": "FR-045",
+          "title": "ホスト制限",
+          "source": "#480 SC-04",
+          "text": [
+            "```gherkin\n",
+            "Given LLMLB_URLがデフォルト（localhost:32768）である\n",
+            "When `llmlb assistant curl --command \"curl http://example.com/api\"` を実行する\n",
+            "Then \"Host not allowed\" エラーが返される\n",
+            "And 外部ホストへのリクエストはブロックされる\n",
+            "```"
+          ]
+        },
+        {
+          "id": "FR-046",
+          "source": "#480 SC-004",
+          "text": "プロトコル制限 - HTTP/HTTPSのみ許可（FTP等は拒否）"
+        },
+        {
+          "id": "FR-047",
+          "title": "認証ヘッダー自動注入",
+          "source": "#480 SC-05",
+          "text": [
+            "```gherkin\n",
+            "Given LLMLB_API_KEY=\"sk_test\" が設定されている\n",
+            "When `llmlb assistant curl --command \"curl http://localhost:32768/v1/models\"` を実行する\n",
+            "Then curlコマンドに `-H \"X-API-Key: sk_test\"` が自動注入される\n",
+            "And 既存のAuthorizationヘッダーがある場合は注入をスキップする\n",
+            "```"
+          ]
+        },
+        {
+          "id": "FR-048",
+          "source": "#480 SC-005",
+          "text": "ファイル操作禁止 - curl `-o`, `-O`, `-K`等のファイル関連オプション排除"
+        },
+        {
+          "id": "FR-049",
+          "source": "#584 EC-001",
+          "text": "curlバイナリが存在しない環境での適切なエラーメッセージ"
+        },
+        {
+          "id": "FR-050",
+          "source": "#584 EC-002",
+          "text": "タイムアウト（1-300秒の範囲制限、デフォルト30秒）"
+        },
+        {
+          "id": "FR-051",
+          "source": "#584 EC-003",
+          "text": "OpenAPIファイルが見つからない場合のフォールバック（デフォルトスペック返却）"
+        },
+        {
+          "id": "FR-052",
+          "source": "#584 EC-004",
+          "text": "IPv6ローカルホスト（::1）の許可"
+        },
+        {
+          "id": "FR-053",
+          "source": "#584 EC-005",
+          "text": "--no-auto-authフラグによる認証注入の明示的無効化"
+        },
+        {
+          "id": "FR-054",
+          "source": "#584 EC-006",
+          "text": "既存の認証ヘッダーがある場合の二重注入防止"
+        },
+        {
+          "id": "FR-055",
+          "source": "#584 EC-007",
+          "text": "空のレスポンスボディの適切な処理"
+        },
+        {
+          "id": "FR-056",
+          "source": "#584 EC-008",
+          "text": "ロックファイルが破損（不正なJSON）→ LockError::Corruptedエラー"
+        },
+        {
+          "id": "FR-057",
+          "source": "#584 EC-009",
+          "text": "PID 0やu32::MAXなど境界値のPIDでパニックしない"
+        },
+        {
+          "id": "FR-058",
+          "source": "#584 EC-010",
+          "text": "Windowsでfs2排他ロック中のファイル読み取り不可 → LockError::FileLocked"
+        },
+        {
+          "id": "FR-059",
+          "source": "#584 EC-011",
+          "text": "stopコマンドでタイムアウト内にプロセス未停止 → 手動kill案内表示"
+        },
+        {
+          "id": "FR-060",
+          "source": "#584 EC-012",
+          "text": "ロックディレクトリ不在 → 自動作成"
+        },
+        {
+          "id": "FR-061",
+          "source": "#480 EC-08",
+          "text": "不正なHTTPステータスコードの処理"
+        },
+        {
+          "id": "FR-062",
+          "source": "#507 エッジケース",
+          "text": "ロックファイルに余分なフィールドが含まれている場合は無視して正常に読み取る"
+        },
+        {
+          "group": "多重起動の防止"
+        },
+        {
+          "group": "assistant"
+        },
+        {
+          "group": "品質・安全・互換の条件"
+        },
+        {
+          "group": "境界条件"
+        }
+      ]
+    },
+    {
+      "heading": "受け入れ基準",
+      "entries": [
+        {
+          "id": "AC-001",
+          "title": "安全なcurlコマンド実行",
+          "source": "#480 SC-01",
+          "text": [
+            "```gherkin\n",
+            "Given llmlbバイナリがインストールされている\n",
+            "When `llmlb assistant curl --command \"curl http://localhost:32768/v1/models\"` を実行する\n",
+            "Then curlが安全に実行され、レスポンスが表示される\n",
+            "And セキュリティチェック（サニタイズ・ホスト検証）が自動適用される\n",
+            "```\n",
+            "\n",
+            "（検証方法：CLI の単体・統合テスト（`llmlb/src/cli/`、`llmlb/tests/`））"
+          ]
+        },
+        {
+          "id": "AC-002",
+          "title": "シェルインジェクション防止",
+          "source": "#480 SC-02",
+          "text": [
+            "```gherkin\n",
+            "Given llmlbバイナリがインストールされている\n",
+            "When `llmlb assistant curl --command \"curl http://localhost:32768; rm -rf /\"` を実行する\n",
+            "Then \"Security violation\" エラーが返される\n",
+            "And curlコマンドは実行されない\n",
+            "```\n",
+            "\n",
+            "（検証方法：CLI の単体・統合テスト（`llmlb/src/cli/`、`llmlb/tests/`））"
+          ]
+        },
+        {
+          "id": "AC-003",
+          "title": "禁止オプション検出",
+          "source": "#480 SC-03",
+          "text": [
+            "```gherkin\n",
+            "Given llmlbバイナリがインストールされている\n",
+            "When `llmlb assistant curl --command \"curl --output=/tmp/file http://localhost:32768\"` を実行する\n",
+            "Then \"Forbidden option\" エラーが返される\n",
+            "And curlコマンドは実行されない\n",
+            "```\n",
+            "\n",
+            "（検証方法：CLI の単体・統合テスト（`llmlb/src/cli/`、`llmlb/tests/`））"
+          ]
+        },
+        {
+          "id": "AC-004",
+          "title": "ホスト制限",
+          "source": "#480 SC-04",
+          "text": [
+            "```gherkin\n",
+            "Given LLMLB_URLがデフォルト（localhost:32768）である\n",
+            "When `llmlb assistant curl --command \"curl http://example.com/api\"` を実行する\n",
+            "Then \"Host not allowed\" エラーが返される\n",
+            "And 外部ホストへのリクエストはブロックされる\n",
+            "```\n",
+            "\n",
+            "（検証方法：CLI の単体・統合テスト（`llmlb/src/cli/`、`llmlb/tests/`））"
+          ]
+        },
+        {
+          "id": "AC-005",
+          "title": "認証ヘッダー自動注入",
+          "source": "#480 SC-05",
+          "text": [
+            "```gherkin\n",
+            "Given LLMLB_API_KEY=\"sk_test\" が設定されている\n",
+            "When `llmlb assistant curl --command \"curl http://localhost:32768/v1/models\"` を実行する\n",
+            "Then curlコマンドに `-H \"X-API-Key: sk_test\"` が自動注入される\n",
+            "And 既存のAuthorizationヘッダーがある場合は注入をスキップする\n",
+            "```\n",
+            "\n",
+            "（検証方法：CLI の単体・統合テスト（`llmlb/src/cli/`、`llmlb/tests/`））"
+          ]
+        },
+        {
+          "id": "AC-006",
+          "title": "OpenAPI仕様出力",
+          "source": "#480 SC-06",
+          "text": [
+            "```gherkin\n",
+            "Given llmlbバイナリがインストールされている\n",
+            "When `llmlb assistant openapi` を実行する\n",
+            "Then OpenAPI 3.1.0形式のJSON仕様が標準出力に表示される\n",
+            "And パス定義とスキーマ定義が含まれる\n",
+            "```\n",
+            "\n",
+            "（検証方法：CLI の単体・統合テスト（`llmlb/src/cli/`、`llmlb/tests/`））"
+          ]
+        },
+        {
+          "id": "AC-007",
+          "title": "APIガイド出力",
+          "source": "#480 SC-07",
+          "text": [
+            "```gherkin\n",
+            "Given llmlbバイナリがインストールされている\n",
+            "When `llmlb assistant guide --category overview` を実行する\n",
+            "Then API概要（カテゴリ一覧・認証方法）がテキスト形式で表示される\n",
+            "```\n",
+            "\n",
+            "（検証方法：CLI の単体・統合テスト（`llmlb/src/cli/`、`llmlb/tests/`））"
+          ]
+        },
+        {
+          "id": "AC-008",
+          "title": "JSON出力モード",
+          "source": "#480 SC-08",
+          "text": [
+            "```gherkin\n",
+            "Given llmlbバイナリがインストールされている\n",
+            "When `llmlb assistant curl --command \"curl http://localhost:32768/v1/models\" --json` を実行する\n",
+            "Then 実行結果がJSON形式（success, status_code, body, duration_ms等）で出力される\n",
+            "```\n",
+            "\n",
+            "（検証方法：CLI の単体・統合テスト（`llmlb/src/cli/`、`llmlb/tests/`））"
+          ]
+        },
+        {
+          "id": "AC-009",
+          "title": "センシティブ情報のマスク",
+          "source": "#480 SC-09",
+          "text": [
+            "```gherkin\n",
+            "Given APIキーを含むcurlコマンドを実行した\n",
+            "When 実行結果のexecuted_commandフィールドを確認する\n",
+            "Then Bearer トークン、X-API-Key、X-Node-Token、sk_*、nt_* がマスクされている\n",
+            "```\n",
+            "\n",
+            "（検証方法：CLI の単体・統合テスト（`llmlb/src/cli/`、`llmlb/tests/`））"
+          ]
+        },
+        {
+          "id": "AC-010",
+          "title": "CLIヘルプ表示",
+          "source": "#501 SC-001",
+          "text": [
+            "`llmlb --help` で全公開サブコマンド（serve, stop, status, assistant）と環境変数が表示される。`__internal` は表示されない。",
+            "（検証方法：CLI の単体・統合テスト（`llmlb/src/cli/`、`llmlb/tests/`））"
+          ]
+        },
+        {
+          "id": "AC-011",
+          "title": "サーバーライフサイクル",
+          "source": "#501 SC-002",
+          "text": [
+            "`llmlb serve` で起動 → `llmlb status` で Running 確認 → `llmlb stop` で正常停止の一連フローが成功する。",
+            "（検証方法：CLI の単体・統合テスト（`llmlb/src/cli/`、`llmlb/tests/`））"
+          ]
+        },
+        {
+          "id": "AC-012",
+          "title": "アシスタントサンドボックス",
+          "source": "#501 SC-003",
+          "text": [
+            "`assistant curl` でlocalhost以外のURLを指定した場合にエラーとなり、禁止オプション使用時にもエラーとなること。",
+            "（検証方法：CLI の単体・統合テスト（`llmlb/src/cli/`、`llmlb/tests/`））"
+          ]
+        },
+        {
+          "id": "AC-013",
+          "source": "#507 受入シナリオ",
+          "text": "Given: ポート32768でサーバーが稼働中のとき、When: 同じポート32768でserveを実行すると、Then: \"Server already running on port 32768 (PID: ..., started: ...)\" エラーが表示され、対処方法（`llmlb stop --port 32768` または `kill -TERM <PID>`）が案内される（検証方法：CLI の単体・統合テスト（`llmlb/src/cli/`、`llmlb/tests/`））"
+        },
+        {
+          "id": "AC-014",
+          "source": "#507 受入シナリオ",
+          "text": "Given: 前回のサーバーがクラッシュしてロックファイルが残留しているとき、When: serveを実行すると、Then: 残留ロックが自動検出・削除され、新しいインスタンスが正常に起動する（検証方法：CLI の単体・統合テスト（`llmlb/src/cli/`、`llmlb/tests/`））"
+        },
+        {
+          "id": "AC-015",
+          "source": "#507 受入シナリオ",
+          "text": "Given: ポート32768でサーバーが稼働中のとき、When: `llmlb stop --port 32768`を実行すると、Then: SIGTERMが送信され、タイムアウト内にプロセスが停止する（検証方法：CLI の単体・統合テスト（`llmlb/src/cli/`、`llmlb/tests/`））"
+        },
+        {
+          "id": "AC-016",
+          "source": "#507 受入シナリオ",
+          "text": "Given: 複数のサーバーが異なるポートで稼働中のとき、When: `llmlb status`を実行すると、Then: 全サーバーのPORT/PID/STARTED/STATUS/URL/HTTPが表形式で表示される（検証方法：CLI の単体・統合テスト（`llmlb/src/cli/`、`llmlb/tests/`））"
+        },
+        {
+          "id": "AC-017",
+          "source": "#507 受入シナリオ",
+          "text": "Given: サーバーが正常に停止したとき、When: ロックファイルの存在を確認すると、Then: ロックファイルは削除されている（検証方法：CLI の単体・統合テスト（`llmlb/src/cli/`、`llmlb/tests/`））"
+        },
+        {
+          "id": "AC-018",
+          "source": "#507 受入シナリオ",
+          "text": "Given: ポート32768でサーバーが稼働中のとき、When: ポート32769でserveを実行すると、Then: 2つ目のインスタンスが正常に起動する（検証方法：CLI の単体・統合テスト（`llmlb/src/cli/`、`llmlb/tests/`））"
+        },
+        {
+          "id": "AC-019",
+          "source": "#507 受入 AC-02・AC-07・AC-08",
+          "text": [
+            "多重起動のエラーに PID・ポート・起動時刻を表示する。`stop` は、ロックファイルが無ければ \"No server running\" と表示し、残留ロックがあれば片付けて知らせる。",
+            "（検証方法：CLI の単体・統合テスト）"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "非機能要件",
+      "entries": [
+        {
+          "id": "NF-001",
+          "source": "#584 NFR-004",
+          "text": "curl実行タイムアウト（基準：デフォルト30秒、最大300秒）"
+        },
+        {
+          "id": "NF-002",
+          "source": "#584 NFR-007",
+          "text": "CLI起動速度（基準：コマンドパース・ディスパッチ100ms以内）"
+        },
+        {
+          "id": "NF-003",
+          "source": "#584 NFR-010",
+          "text": "ロック操作性能（基準：ロック取得/解除は同期完了、追加I/O待ちなし）"
+        }
+      ]
+    },
+    {
+      "heading": "依存仕様",
+      "entries": [
+        {
+          "item": "`api-authentication`：assistant が付ける認証ヘッダーの種類。"
+        }
+      ]
+    },
+    {
+      "heading": "変更履歴",
+      "entries": [
+        {
+          "version": 1,
+          "revision": 1,
+          "text": [
+            "（2027-01-01）：初版。",
+            "Issue #1094：#584 の CLI・起動制御・assistant の要件と、統合元 #480・#501・#507 の要件を移した。"
+          ]
+        }
+      ]
+    }
+  ]
+}

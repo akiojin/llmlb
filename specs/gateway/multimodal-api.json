@@ -1,0 +1,577 @@
+{
+  "id": "multimodal-api",
+  "title": "画像生成・音声 API",
+  "area": "gateway",
+  "version": 1,
+  "revision": 1,
+  "status": "current",
+  "depends_on": [
+    "openai-compatible-api",
+    "load-balancing"
+  ],
+  "issues": [
+    575,
+    523,
+    498,
+    531
+  ],
+  "supersedes_issues": [
+    575,
+    579,
+    498,
+    523,
+    531,
+    503
+  ],
+  "intro": [],
+  "sections": [
+    {
+      "heading": "目的と対象範囲",
+      "entries": [
+        {
+          "item": [
+            "画像・音声・画像生成などマルチモーダル機能をOpenAI互換APIとPlayground UIで提供する。",
+            "llmlbはAPIゲートウェイとしてリクエストを透過的に転送する設計。",
+            "（出典：#575 Background）"
+          ]
+        },
+        {
+          "item": [
+            "llmlbは当初テキスト生成（LLM）と埋め込み（Embeddings）のみを対象としていたが、\n",
+            "  ローカル推論エンジン（xLLM）がwhisper.cppベースの音声認識とTTSに対応したことで、\n",
+            "  音声モデルのリクエストルーティングが必要となった。\n",
+            "  （出典：#498 背景）"
+          ]
+        },
+        {
+          "item": [
+            "OpenAI Audio API互換のエンドポイント（`/v1/audio/speech`、`/v1/audio/transcriptions`）を\n",
+            "  llmlbのゲートウェイ層に追加し、複数の音声対応エンドポイントへの負荷分散を実現する。\n",
+            "  （出典：#498 背景）"
+          ]
+        },
+        {
+          "item": [
+            "llmlbはOpenAI互換APIゲートウェイとして、テキスト生成・埋め込み・音声の各APIを提供している。",
+            "画像生成（Text-to-Image）のニーズに対応するため、OpenAI Images API互換のエンドポイントを追加し、Stable Diffusion等の画像生成バックエンドへのリクエスト転送を実現する。",
+            "（出典：#523 Background）"
+          ]
+        },
+        {
+          "group": "利用者と目的"
+        },
+        {
+          "item": [
+            "**音声認識（ASR）リクエストの送信**：\n",
+            "  API利用者として、`/v1/audio/transcriptions` に音声ファイルをアップロードし、\n",
+            "  テキストに変換された結果を受け取ることで、音声入力をアプリケーションに統合できる。\n",
+            "  （出典：#498 US-001）"
+          ]
+        },
+        {
+          "item": [
+            "**音声合成（TTS）リクエストの送信**：\n",
+            "  API利用者として、`/v1/audio/speech` にテキストを送信し、\n",
+            "  音声データを受け取ることで、テキスト読み上げ機能を実現できる。\n",
+            "  （出典：#498 US-002）"
+          ]
+        },
+        {
+          "item": [
+            "**音声モデルのケイパビリティ管理**：\n",
+            "  開発者として、エンドポイントが音声認識（SpeechToText）や音声合成（TextToSpeech）の\n",
+            "  ケイパビリティを持つかどうかを型レベルで判別できることで、\n",
+            "  適切なバックエンドへのルーティングが保証される。\n",
+            "  （出典：#498 US-003）"
+          ]
+        },
+        {
+          "item": [
+            "**音声リクエストの履歴記録**：\n",
+            "  運用担当者として、音声リクエスト（Transcription/Speech）の履歴が\n",
+            "  他のリクエストと同様にRequestResponseRecordとして記録されることで、\n",
+            "  統一的な監視とデバッグが可能になる。\n",
+            "  （出典：#498 US-004）"
+          ]
+        },
+        {
+          "item": [
+            "**音声エンドポイントの認証**：\n",
+            "  セキュリティ担当者として、音声APIエンドポイントがAPIキー認証を\n",
+            "  他のOpenAI互換エンドポイントと同様に適用していることで、\n",
+            "  不正アクセスを防止できる。\n",
+            "  （出典：#498 US-005）"
+          ]
+        },
+        {
+          "item": [
+            "**テキストから画像生成**：\n",
+            "  **ユーザー**: APIクライアント（開発者）\n",
+            "  **フロー**:\n",
+            "  1. クライアントが `POST /v1/images/generations` にJSON形式でプロンプトを送信\n",
+            "  2. llmlbがImageGeneration capability を持つエンドポイントにリクエストを転送\n",
+            "  3. バックエンドが画像を生成し、レスポンスを返却\n",
+            "  4. クライアントがURL形式またはBase64形式で画像を受け取る\n",
+            "  **期待結果**: OpenAI API互換のレスポンス形式で画像データを受け取れる\n",
+            "  （出典：#523 US-001）"
+          ]
+        },
+        {
+          "item": [
+            "**画像編集（Inpainting）**：\n",
+            "  **ユーザー**: APIクライアント\n",
+            "  **フロー**:\n",
+            "  1. クライアントが `POST /v1/images/edits` にmultipart/form-data形式で画像・マスク・プロンプトを送信\n",
+            "  2. llmlbがバックエンドにリクエストを転送\n",
+            "  3. 編集された画像を受け取る\n",
+            "  **期待結果**: 指定領域が編集された画像を受け取れる\n",
+            "  （出典：#523 US-002）"
+          ]
+        },
+        {
+          "item": [
+            "**画像バリエーション生成**：\n",
+            "  **ユーザー**: APIクライアント\n",
+            "  **フロー**:\n",
+            "  1. クライアントが `POST /v1/images/variations` にmultipart/form-data形式で元画像を送信\n",
+            "  2. llmlbがバックエンドにリクエストを転送\n",
+            "  3. バリエーション画像を受け取る\n",
+            "  **期待結果**: 元画像に基づくバリエーション画像を受け取れる\n",
+            "  （出典：#523 US-003）"
+          ]
+        },
+        {
+          "item": [
+            "**能力ベースのエンドポイント選択**：\n",
+            "  **ユーザー**: システム管理者\n",
+            "  **フロー**:\n",
+            "  1. 管理者がImageGeneration capabilityを持つエンドポイントを登録\n",
+            "  2. 画像生成リクエストが到着\n",
+            "  3. llmlbがcapabilityベースで適切なエンドポイントを自動選択\n",
+            "  **期待結果**: ImageGeneration capabilityを持つエンドポイントのみが選択される\n",
+            "  （出典：#523 US-004）"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "対象外",
+      "entries": [
+        {
+          "item": "画像認識（Vision API）の独自実装（2026-01-31 廃止、出典：#531、#575 US-028）。"
+        }
+      ]
+    },
+    {
+      "heading": "用語",
+      "entries": [
+        {
+          "item": [
+            "**ASR**：音声認識。",
+            "音声をテキストに変える。"
+          ]
+        },
+        {
+          "item": [
+            "**TTS**：音声合成。",
+            "テキストを音声に変える。"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "振る舞い",
+      "entries": [
+        {
+          "item": [
+            "**画像生成モデル対応**：\n",
+            "  `/v1/images/generations` エンドポイント\n",
+            "  - `/v1/images/edits` エンドポイント\n",
+            "  - `/v1/images/variations` エンドポイント\n",
+            "  - ImageGenerationケイパビリティによるエンドポイント自動選択\n",
+            "  （出典：#575 US-026）"
+          ]
+        },
+        {
+          "item": [
+            "**音声モデル対応 TTS+ASR**：\n",
+            "  `/v1/audio/speech`（TTS）エンドポイント\n",
+            "  - `/v1/audio/transcriptions`（ASR）エンドポイント\n",
+            "  - SpeechToText / TextToSpeech ケイパビリティ管理\n",
+            "  （出典：#575 US-027）"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "機能要件",
+      "entries": [
+        {
+          "id": "FR-001",
+          "source": "#575 FR-023",
+          "text": "`/v1/images/generations` `/v1/images/edits` `/v1/images/variations` エンドポイント"
+        },
+        {
+          "id": "FR-002",
+          "source": "#575 FR-024",
+          "text": "`/v1/audio/speech`（TTS）`/v1/audio/transcriptions`（ASR）エンドポイント"
+        },
+        {
+          "id": "FR-003",
+          "source": "#575 FR-025",
+          "text": "ImageGeneration / SpeechToText / TextToSpeech ケイパビリティによるエンドポイント自動選択"
+        },
+        {
+          "id": "FR-004",
+          "title": "ASRエンドポイント",
+          "source": "#498 FR-001",
+          "text": [
+            "`POST /v1/audio/transcriptions` をmultipart/form-dataで受付\n",
+            "- 必須フィールド: `file`（音声バイナリ）、`model`（モデル名）\n",
+            "- オプションフィールド: `language`、`response_format`\n",
+            "- エンドポイントの `/v1/audio/transcriptions` にプロキシ転送"
+          ]
+        },
+        {
+          "id": "FR-005",
+          "title": "TTSエンドポイント",
+          "source": "#498 FR-002",
+          "text": [
+            "`POST /v1/audio/speech` をJSON形式で受付\n",
+            "- 必須フィールド: `model`、`input`\n",
+            "- オプションフィールド: `voice`（デフォルト: nova）、`response_format`（デフォルト: mp3）、`speed`（デフォルト: 1.0）\n",
+            "- 入力テキスト最大4096文字（文字数ベース）\n",
+            "- 音声バイナリをストリーミング転送"
+          ]
+        },
+        {
+          "id": "FR-006",
+          "title": "ケイパビリティベースルーティング",
+          "source": "#498 FR-003",
+          "text": [
+            "`EndpointCapability::AudioTranscription` / `AudioSpeech` によるバックエンド選択\n",
+            "- `ModelCapability::SpeechToText` / `TextToSpeech` によるモデル検証\n",
+            "- オンラインエンドポイントのみを選択対象とする"
+          ]
+        },
+        {
+          "id": "FR-007",
+          "title": "型定義",
+          "source": "#498 FR-004",
+          "text": [
+            "`AudioFormat` enum: Wav, Mp3, Flac, Ogg, Opus\n",
+            "- `SpeechRequest` struct: model, input, voice, response_format, speed\n",
+            "- `TranscriptionResponseFormat` enum: Json, Text, Srt, Vtt, VerboseJson\n",
+            "- `TranscriptionResponse` struct: text, language, duration, segments\n",
+            "- `RequestType::Speech` / `RequestType::Transcription`"
+          ]
+        },
+        {
+          "id": "FR-008",
+          "title": "エラーレスポンス",
+          "source": "#498 FR-005",
+          "text": [
+            "OpenAI互換JSON形式: `{\"error\": {\"message\": \"...\", \"type\": \"...\", \"code\": ...}}`\n",
+            "- エラータイプ: invalid_request_error, service_unavailable, api_error"
+          ]
+        },
+        {
+          "id": "FR-009",
+          "source": "#498 エッジケース",
+          "text": "空のファイルアップロード（fileフィールドなし）: 400エラー"
+        },
+        {
+          "id": "FR-010",
+          "source": "#498 エッジケース",
+          "text": "modelフィールドなしのASRリクエスト: 400エラー"
+        },
+        {
+          "id": "FR-011",
+          "source": "#498 エッジケース",
+          "text": "空テキストのTTSリクエスト: 400エラー"
+        },
+        {
+          "id": "FR-012",
+          "source": "#498 エッジケース",
+          "text": "日本語テキストの文字数カウント（バイト数ではなく文字数で4096制限）"
+        },
+        {
+          "id": "FR-013",
+          "source": "#498 エッジケース",
+          "text": "バックエンド接続失敗時: 503エラーとして返却"
+        },
+        {
+          "id": "FR-014",
+          "source": "#498 エッジケース",
+          "text": "未知のmultipartフィールド: 無視して処理を継続"
+        },
+        {
+          "id": "FR-015",
+          "source": "#498 エッジケース",
+          "text": "X-Forwarded-ForヘッダーからのクライアントIP抽出（IPv4/IPv6対応）"
+        },
+        {
+          "id": "FR-016",
+          "source": "#523 FR-001",
+          "text": "`POST /v1/images/generations` エンドポイントを提供し、JSON形式のリクエストを受け付ける"
+        },
+        {
+          "id": "FR-017",
+          "source": "#523 FR-002",
+          "text": "`POST /v1/images/edits` エンドポイントを提供し、multipart/form-data形式のリクエストを受け付ける"
+        },
+        {
+          "id": "FR-018",
+          "source": "#523 FR-003",
+          "text": "`POST /v1/images/variations` エンドポイントを提供し、multipart/form-data形式のリクエストを受け付ける"
+        },
+        {
+          "id": "FR-019",
+          "source": "#523 FR-004",
+          "text": "リクエストをImageGeneration capabilityを持つバックエンドエンドポイントに転送する"
+        },
+        {
+          "id": "FR-020",
+          "source": "#523 FR-005",
+          "text": "OpenAI Images API互換のレスポンス形式（ImageResponse）を返却する"
+        },
+        {
+          "id": "FR-021",
+          "source": "#523 FR-006",
+          "text": "APIキー認証（OpenaiInference権限）を要求する"
+        },
+        {
+          "id": "FR-022",
+          "source": "#523 FR-007",
+          "text": "リクエスト履歴をRequestResponseRecordとして記録する"
+        },
+        {
+          "id": "FR-023",
+          "source": "#523 FR-008",
+          "text": "プロンプト必須バリデーション（空文字拒否）を行う"
+        },
+        {
+          "id": "FR-024",
+          "source": "#523 FR-009",
+          "text": "生成枚数（n）バリデーション（1-10の範囲）を行う"
+        },
+        {
+          "id": "FR-025",
+          "source": "#523 FR-010",
+          "text": "画像ファイルサイズバリデーション（最大4MB）を行う"
+        },
+        {
+          "id": "FR-026",
+          "source": "#523 FR-011",
+          "text": "モデルのImageGeneration capability検証を行い、非対応モデル指定時はエラーを返す"
+        },
+        {
+          "id": "FR-027",
+          "source": "#523 FR-012",
+          "text": "ModelType::ImageGeneration、ModelCapability::ImageGeneration、EndpointCapability::ImageGenerationの型定義を提供する"
+        },
+        {
+          "id": "FR-028",
+          "source": "#523 FR-013",
+          "text": "SD拡張パラメータ（negative_prompt, seed, steps）をサポートする"
+        },
+        {
+          "id": "FR-029",
+          "source": "#523 FR-014",
+          "text": "クライアントIPアドレスの抽出（X-Forwarded-For / Forwarded ヘッダー対応）を行う"
+        },
+        {
+          "id": "FR-030",
+          "source": "#503 ユーザーストーリー3 - 画像入出力 (P1)（旧Git）",
+          "text": "/v1/images/edits, /v1/images/variations が動作し、入力不足は 400 を返す"
+        },
+        {
+          "id": "FR-031",
+          "title": "パフォーマンス",
+          "source": "#498 NFR-001",
+          "text": [
+            "プロキシ層のオーバーヘッドを最小化（リクエスト/レスポンスのストリーミング転送）\n",
+            "- 音声バイナリはメモリにバッファリングせずストリーム転送（TTS応答）"
+          ]
+        },
+        {
+          "id": "FR-032",
+          "title": "セキュリティ",
+          "source": "#498 NFR-002",
+          "text": [
+            "APIキー認証の適用（他のOpenAI互換エンドポイントと同一認証フロー）\n",
+            "- エラーレスポンスに内部情報（IP、スタックトレース等）を含めない"
+          ]
+        },
+        {
+          "id": "FR-033",
+          "title": "互換性",
+          "source": "#498 NFR-003",
+          "text": [
+            "OpenAI Audio APIとのリクエスト/レスポンス互換性\n",
+            "- 既存のOpenAIクライアントライブラリで利用可能"
+          ]
+        },
+        {
+          "id": "FR-034",
+          "source": "#523 NFR-003",
+          "text": "OpenAI API互換のエラーレスポンス形式（error.message, error.type, error.code）を返却する"
+        },
+        {
+          "id": "FR-035",
+          "source": "#523 NFR-004",
+          "text": "画像生成リクエストはinference_gate_middlewareの対象（drain時は拒否）"
+        },
+        {
+          "group": "音声"
+        },
+        {
+          "group": "画像"
+        },
+        {
+          "group": "品質・安全・互換の条件"
+        }
+      ]
+    },
+    {
+      "heading": "受け入れ基準",
+      "entries": [
+        {
+          "id": "AC-001",
+          "title": "ASR基本フロー",
+          "source": "#498 AC-001",
+          "text": [
+            "**Given**: AudioTranscriptionケイパビリティを持つエンドポイントがオンライン\n",
+            "- **When**: `/v1/audio/transcriptions` にWAVファイルとモデル名をmultipart/form-dataで送信\n",
+            "- **Then**: 200 OKとともにJSON形式のテキスト認識結果が返る（検証方法：Images／Audio API の契約・統合テスト）"
+          ]
+        },
+        {
+          "id": "AC-002",
+          "title": "TTS基本フロー",
+          "source": "#498 AC-002",
+          "text": [
+            "**Given**: AudioSpeechケイパビリティを持つエンドポイントがオンライン\n",
+            "- **When**: `/v1/audio/speech` にJSON（model, input, voice）を送信\n",
+            "- **Then**: 200 OKとともに音声バイナリ（Content-Type: audio/mpeg等）が返る（検証方法：Images／Audio API の契約・統合テスト）"
+          ]
+        },
+        {
+          "id": "AC-003",
+          "title": "モデルケイパビリティ検証（ASR）",
+          "source": "#498 AC-003",
+          "text": [
+            "**Given**: SpeechToTextケイパビリティを持たないモデルが登録済み\n",
+            "- **When**: そのモデルを指定して `/v1/audio/transcriptions` に送信\n",
+            "- **Then**: 400 Bad Requestとエラーメッセージが返る（検証方法：Images／Audio API の契約・統合テスト）"
+          ]
+        },
+        {
+          "id": "AC-004",
+          "title": "モデルケイパビリティ検証（TTS）",
+          "source": "#498 AC-004",
+          "text": [
+            "**Given**: TextToSpeechケイパビリティを持たないモデルが登録済み\n",
+            "- **When**: そのモデルを指定して `/v1/audio/speech` に送信\n",
+            "- **Then**: 400 Bad Requestとエラーメッセージが返る（検証方法：Images／Audio API の契約・統合テスト）"
+          ]
+        },
+        {
+          "id": "AC-005",
+          "title": "エンドポイント未登録時",
+          "source": "#498 AC-005",
+          "text": [
+            "**Given**: AudioTranscription/AudioSpeechケイパビリティを持つエンドポイントが存在しない\n",
+            "- **When**: 音声APIにリクエストを送信\n",
+            "- **Then**: 503 Service Unavailableが返る（検証方法：Images／Audio API の契約・統合テスト）"
+          ]
+        },
+        {
+          "id": "AC-006",
+          "title": "入力テキスト長制限（TTS）",
+          "source": "#498 AC-006",
+          "text": [
+            "**Given**: 正常なTTSエンドポイントが存在\n",
+            "- **When**: 4096文字を超えるテキストで `/v1/audio/speech` に送信\n",
+            "- **Then**: 400 Bad Requestとエラーメッセージが返る（検証方法：Images／Audio API の契約・統合テスト）"
+          ]
+        },
+        {
+          "id": "AC-007",
+          "title": "リクエスト履歴記録",
+          "source": "#498 AC-007",
+          "text": [
+            "**Given**: 音声リクエストの処理が完了\n",
+            "- **When**: リクエスト履歴を確認\n",
+            "- **Then**: RequestType::Transcription/Speech として記録されている（検証方法：Images／Audio API の契約・統合テスト）"
+          ]
+        },
+        {
+          "id": "AC-008",
+          "source": "#523 SC-001",
+          "text": "3つの画像APIエンドポイント（generations, edits, variations）がルーティングテーブルに登録されている（検証方法：Images／Audio API の契約・統合テスト）"
+        },
+        {
+          "id": "AC-009",
+          "source": "#523 SC-002",
+          "text": "ImageGenerationRequest, ImageEditRequest, ImageVariationRequestのシリアライゼーション/デシリアライゼーションが正常動作する（検証方法：Images／Audio API の契約・統合テスト）"
+        },
+        {
+          "id": "AC-010",
+          "source": "#523 SC-003",
+          "text": "ModelType::ImageGeneration → ModelCapability::ImageGenerationの変換が正しく機能する（検証方法：Images／Audio API の契約・統合テスト）"
+        },
+        {
+          "id": "AC-011",
+          "source": "#523 SC-004",
+          "text": "EndpointCapability::ImageGenerationによるエンドポイントフィルタリングが動作する（検証方法：Images／Audio API の契約・統合テスト）"
+        },
+        {
+          "id": "AC-012",
+          "source": "#523 SC-005",
+          "text": "バリデーションエラー（空プロンプト、n範囲外、4MB超画像）が適切なHTTPステータスで返却される（検証方法：Images／Audio API の契約・統合テスト）"
+        }
+      ]
+    },
+    {
+      "heading": "非機能要件",
+      "entries": [
+        {
+          "id": "NF-001",
+          "source": "#523 NFR-001",
+          "text": "画像ファイルのアップロードサイズ上限は20MB（OPENAI_BODY_LIMIT_BYTES）（測定条件：multipart リクエスト 1 件または画像ファイル 1 個）"
+        },
+        {
+          "id": "NF-002",
+          "source": "#523 NFR-002",
+          "text": "個別画像ファイルサイズの検証上限は4MB（測定条件：multipart リクエスト 1 件または画像ファイル 1 個）"
+        }
+      ]
+    },
+    {
+      "heading": "依存仕様",
+      "entries": [
+        {
+          "item": "`openai-compatible-api`：認証、エラー形式、本文の上限。"
+        },
+        {
+          "item": "`load-balancing`：capability を満たす候補からの選択。"
+        }
+      ]
+    },
+    {
+      "heading": "変更履歴",
+      "entries": [
+        {
+          "version": 1,
+          "revision": 1,
+          "text": [
+            "（2027-01-01）：初版。",
+            "Issue #1094：#575 の US-026・US-027 と統合元 #579・#498・#523 の要件を移した。",
+            "#531 の Vision 独自実装は廃止のまま扱う。"
+          ]
+        }
+      ]
+    }
+  ]
+}

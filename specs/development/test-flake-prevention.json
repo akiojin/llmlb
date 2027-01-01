@@ -1,0 +1,306 @@
+{
+  "id": "test-flake-prevention",
+  "title": "テストのフレークの検出と予防",
+  "area": "development",
+  "version": 1,
+  "revision": 1,
+  "status": "current",
+  "depends_on": [
+    "ci-release"
+  ],
+  "issues": [
+    838,
+    880,
+    882
+  ],
+  "supersedes_issues": [
+    838
+  ],
+  "intro": [],
+  "sections": [
+    {
+      "heading": "目的と対象範囲",
+      "entries": [
+        {
+          "item": [
+            "**テストのフレークを個別修正ではなく構造で止める。**",
+            " llmlb では同じ失敗モード\n",
+            "  （時間・遷移・共有リソースの競合）によるフレークが繰り返し発生し、そのたびに個別 Issue で\n",
+            "  修正されてきた。",
+            "個別修正が持続していないことの証拠は、件数そのものである。\n",
+            "  （出典：#838 目的（BODY））"
+          ]
+        },
+        {
+          "text": [
+            "| Issue | 状態 | 内容 |\n",
+            "|---|---|---|\n",
+            "| #748 | CLOSED | xLLM の `/v1/models` フォールバックテストが高負荷時にフレーク |\n",
+            "| #754 | CLOSED | `download_background_transitions_to_downloading` が固定 sleep 依存で高負荷時にフレーク |\n",
+            "| #761 | CLOSED | `check_only_does_not_download_payload` が実データディレクトリ共有で並列実行時にフレーク |\n",
+            "| #770 | CLOSED | Playwright のナビゲーション競合で 4 spec がフレークし PR の着地が確率的になる |\n",
+            "| **2026-10-08** | 新規 | `llmlb/tests/e2e-playwright/specs/dashboard/endpoint-status-colors.spec.ts:320` の Offline 背景色 alpha が初回 `0.973421`（期待 `<0.95`）。",
+            "retry 成功。",
+            "根因未確定（仮説: `transition-colors` の途中値を読む競合）。",
+            "PR #837 の pre-push で観測 |"
+          ]
+        },
+        {
+          "item": [
+            "4 件が個別にクローズされた後に 5 件目が出ている。**",
+            "この SPEC は 5 件目を直すためのものではなく、\n",
+            "  6 件目が PR に到達する前に検出・禁止する仕組みを作るためのものである。**\n",
+            "  （出典：#838 実績（すべて同じ失敗モードの族）（BODY））"
+          ]
+        },
+        {
+          "item": [
+            "フレークは PR の着地を確率的にする。",
+            "#770 のタイトルがそれを明示している。",
+            "retry で緑になる\n",
+            "  フレークは「成功」として流れるため、**着地が遅れた原因としてしか可視化されない。**\n",
+            "  （出典：#838 なぜユーザーに影響するか（BODY））"
+          ]
+        },
+        {
+          "group": "利用者と目的"
+        },
+        {
+          "item": [
+            "開発者として、retry で成功したフレークが記録され一覧できること。",
+            "そうでなければ\n",
+            "    「たまに落ちる」は誰の作業にもならない。\n",
+            "  （出典：#838 US-001（BODY））"
+          ]
+        },
+        {
+          "item": [
+            "開発者として、既知のフレーク誘発パターン（固定 sleep、遷移中の computed style 参照、\n",
+            "    共有ディレクトリの固定名）を書いた時点で検査に落ちること。",
+            "レビューでの指摘に依存したくない。\n",
+            "  （出典：#838 US-002（BODY））"
+          ]
+        },
+        {
+          "item": [
+            "PM として、フレークの発生頻度を測れること。",
+            "収束しているのか悪化しているのかを\n",
+            "    推測ではなく実測で言いたい。\n",
+            "  （出典：#838 US-003（BODY））"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "対象外",
+      "entries": [
+        {
+          "item": [
+            "既存テストの assert の変更。",
+            "既存の違反は allowlist に登録して現状を固定する（出典：#838 FR-005）。"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "用語",
+      "entries": [
+        {
+          "item": [
+            "**フレーク**：同じコードで、成功することも失敗することもあるテスト。",
+            "再実行での成功を含む。"
+          ]
+        },
+        {
+          "item": [
+            "**台帳**：`docs/flaky-tests.md`。",
+            "spec、観測日、発生回数、根因などを記録する。"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "振る舞い",
+      "entries": [
+        {
+          "item": [
+            "**PM default ruling (override available)**: 台帳の置き場所は `docs/flaky-tests.md`。\n",
+            "    機械可読を優先する判断もあり得るが、まず人が読んで更新できる形を選ぶ。\n",
+            "  （出典：#838 Notes（BODY））"
+          ]
+        },
+        {
+          "item": [
+            "**PM default ruling (override available)**: AC-8 の「連続 10 回」は検証コストとの折り合いで決めた既定値。\n",
+            "    根因が特定できれば回数より根因の除去を優先してよい。\n",
+            "  （出典：#838 Notes（BODY））"
+          ]
+        },
+        {
+          "item": [
+            "**PM default ruling (override available)**: 禁止パターン検査は警告ではなく失敗にする。\n",
+            "    警告は既存 12 件の ESLint warnings と同じく無視されるため。\n",
+            "  （出典：#838 Notes（BODY））"
+          ]
+        },
+        {
+          "item": [
+            "`.github/workflows/test.yml:81` の `cargo test --all-features --workspace -- --test-threads=1` と\n",
+            "    `Makefile` の `quality-checks` 構成は既存の決定である。**",
+            "変更しないこと。**\n",
+            "  （出典：#838 Notes（BODY））"
+          ]
+        },
+        {
+          "item": [
+            "#748 / PR #753 のエフェメラルポート再利用・非同期モデル同期は固定ポートではなく、\n",
+            "  #770 / PR #774 の二重redirect・広いURL待ちは固定sleepではないため、次の候補を追加する。\n",
+            "  - (d) アプリのredirectと競合するnavigation event待ち、広すぎるdashboard/login URL条件、hashルートへのgoto。\n",
+            "  - (e) 隔離・同期を確認していない固定mock pathと厳密なI/O回数assertの組合せ。\n",
+            "  静的検査は候補を検出する。",
+            "UUID隔離・非同期副作用の同期完了は意味解析で証明せず、\n",
+            "  allowlistの根拠と根因回帰テストで確認する。",
+            "#754の観測根因は固定write probeの衝突(c)、\n",
+            "  sleep(a)はその後撤去した危険形。",
+            "#761の共有実data dirは(c)。",
+            "根拠はdocs/flaky-tests.mdに保存する。\n",
+            "  （出典：#838 T004 の根因分類（2026-10-08）（BODY））"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "機能要件",
+      "entries": [
+        {
+          "id": "FR-001",
+          "source": "#838 FR-001（BODY）",
+          "text": [
+            "CI が retry で成功したテストを「フレーク」として記録する。",
+            "Playwright の `flaky` 件数と\n",
+            "  Rust 側の再実行成功を同じ台帳に集める。"
+          ]
+        },
+        {
+          "id": "FR-002",
+          "source": "#838 FR-002（BODY）",
+          "text": "台帳はリポジトリ内のファイルとして存在し、spec 名・観測日・発生回数・根因（未確定可）を持つ。"
+        },
+        {
+          "id": "FR-003",
+          "source": "#838 FR-003（BODY）",
+          "text": [
+            "禁止パターン検査を `scripts/checks/` に追加し `quality-checks` に配線する\n",
+            "  （既存の `event-publishers-allowlist.txt` と同じ allowlist 方式）。"
+          ]
+        },
+        {
+          "id": "FR-004",
+          "source": "#838 FR-004（BODY）",
+          "text": [
+            "検査対象の初期パターンは次の 3 つ。",
+            "(a) テスト内の固定 `sleep` / `setTimeout` 待ち、\n",
+            "  (b) CSS 遷移中に computed style の数値を assert する形、(c) 並列実行されるテストが固定名の\n",
+            "  共有ディレクトリ・ポートを使う形。"
+          ]
+        },
+        {
+          "id": "FR-005",
+          "source": "#838 FR-005（BODY）",
+          "text": [
+            "既存の違反は allowlist に登録して現状を固定する。**",
+            "既存テストの挙動は変更しない。**"
+          ]
+        },
+        {
+          "id": "FR-006",
+          "source": "#838 FR-006（BODY）",
+          "text": [
+            "2026-10-08 に観測した `endpoint-status-colors.spec.ts:320` を台帳の最初のエントリとして登録する。\n",
+            "  修正はこの SPEC のスコープに含めてよいが、FR-003 の検査が先に入ること。"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "受け入れ基準",
+      "entries": [
+        {
+          "id": "AC-001",
+          "source": "#838 AC-1（BODY）",
+          "text": "`scripts/checks/` にフレーク誘発パターン検査が追加され、`make quality-checks` から実行される（検証方法：`make quality-checks`、CI の実行記録、`docs/flaky-tests.md`）"
+        },
+        {
+          "id": "AC-002",
+          "source": "#838 AC-2（BODY）",
+          "text": "FR-004 の 3 パターンすべてについて、違反を含むサンプルで検査が RED になることを実測で示す（検証方法：`make quality-checks`、CI の実行記録、`docs/flaky-tests.md`）"
+        },
+        {
+          "id": "AC-003",
+          "source": "#838 AC-3（BODY）",
+          "text": [
+            "既存の違反は allowlist に登録され、`quality-checks` が GREEN で通る。",
+            "既存テストの assert は無改変（検証方法：`make quality-checks`、CI の実行記録、`docs/flaky-tests.md`）"
+          ]
+        },
+        {
+          "id": "AC-004",
+          "source": "#838 AC-4（BODY）",
+          "text": "フレーク台帳のファイルが存在し、`endpoint-status-colors.spec.ts:320` のエントリ（観測日 2026-10-08、初回 alpha `0.973421` / 期待 `<0.95`、retry 成功、根因未確定）を含む（検証方法：`make quality-checks`、CI の実行記録、`docs/flaky-tests.md`）"
+        },
+        {
+          "id": "AC-005",
+          "source": "#838 AC-5（BODY）",
+          "text": "CI が Playwright の `flaky` 件数を記録し、0 件でない実行を特定できる（検証方法：`make quality-checks`、CI の実行記録、`docs/flaky-tests.md`）"
+        },
+        {
+          "id": "AC-006",
+          "source": "#838 AC-6（BODY）",
+          "text": "Rust 側の再実行成功も同じ台帳に集まる（`--test-threads=1` の現行設定を変更しないこと）（検証方法：`make quality-checks`、CI の実行記録、`docs/flaky-tests.md`）"
+        },
+        {
+          "id": "AC-007",
+          "source": "#838 AC-7（BODY）",
+          "text": [
+            "過去 4 件（#748 / #754 / #761 / #770）の根因が FR-004 のどのパターンに該当したかを台帳に記録し、\n",
+            "      検査がそのパターンを捕捉することを示す（回帰防止の実証）（検証方法：`make quality-checks`、CI の実行記録、`docs/flaky-tests.md`）"
+          ]
+        },
+        {
+          "id": "AC-008",
+          "source": "#838 AC-8（BODY）",
+          "text": "`endpoint-status-colors.spec.ts:320` のフレークが解消され、連続 10 回の実行で 0 失敗（検証方法：`make quality-checks`、CI の実行記録、`docs/flaky-tests.md`）"
+        }
+      ]
+    },
+    {
+      "heading": "非機能要件",
+      "entries": [
+        {
+          "text": "なし"
+        }
+      ]
+    },
+    {
+      "heading": "依存仕様",
+      "entries": [
+        {
+          "item": "`ci-release`：検査を実行する品質ゲートとテストのワークフロー。"
+        }
+      ]
+    },
+    {
+      "heading": "変更履歴",
+      "entries": [
+        {
+          "version": 1,
+          "revision": 1,
+          "text": [
+            "（2027-01-01）：初版。",
+            "Issue #1094：#838 のフレークの記録・台帳・禁止パターン検査の要件を移した。"
+          ]
+        }
+      ]
+    }
+  ]
+}

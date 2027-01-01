@@ -1,0 +1,629 @@
+{
+  "id": "data-refresh",
+  "title": "画面データの更新通知と取得の構造",
+  "area": "dashboard",
+  "version": 1,
+  "revision": 1,
+  "status": "current",
+  "depends_on": [
+    "api-authentication",
+    "usage-statistics",
+    "web-ui"
+  ],
+  "issues": [
+    821,
+    582,
+    919,
+    953
+  ],
+  "supersedes_issues": [
+    556,
+    581,
+    582,
+    821
+  ],
+  "intro": [],
+  "sections": [
+    {
+      "heading": "目的と対象範囲",
+      "entries": [
+        {
+          "item": [
+            "dashboard の WebSocket イベントと React Query のキャッシュ無効化が、**中央の対応表 1 箇所に集約されている**。`dashboardEventInvalidation.ts` がイベント種別から queryKey への写像を持ち、`useWebSocket.ts` がそれを引く。",
+            "この形は次の 2 つの問題を生む。",
+            "（出典：#821 目的（BODY））"
+          ]
+        },
+        {
+          "item": [
+            "**画面を増やすたびに中央の表を直す必要がある。**",
+            " 表はデータの所在ではなく「どの画面が影響を受けるか」を抱えており、画面構成の変更が無関係なファイルの編集を要求する。",
+            "（出典：#821 目的（BODY））"
+          ]
+        },
+        {
+          "item": [
+            "**コンポーネントがデータ取得を所有している。**",
+            " `components/` 配下に `useQuery` / `useMutation` / `useQueryClient` の直接呼び出しが散在し、取得・派生状態・描画が 1 ファイルに混在する（`Dashboard.tsx` 976 行、`ModelsTable.tsx` 1,170 行）。",
+            "（出典：#821 目的（BODY））"
+          ]
+        },
+        {
+          "item": [
+            "本 SPEC は **(a) バックエンドの通知を「変更された resource 名」へ縮退し、(b) 各 ViewModel が自分の依存 resource を宣言するプル形式へ統一し、(c) 中央対応表を撤去する。**",
+            "（出典：#821 目的（BODY））"
+          ]
+        },
+        {
+          "item": [
+            "`hooks/usePlayground.ts`（174 行、I/O ゼロ）が既に目指す形なので、これを規約の参照実装とする。",
+            "（出典：#821 目的（BODY））"
+          ]
+        },
+        {
+          "group": "利用者と目的"
+        },
+        {
+          "item": [
+            "開発者として、新しい画面を追加するときに中央の対応表を編集せずに済みたい。",
+            "その画面の ViewModel が依存 resource を宣言するだけで更新が届くようにしたい。",
+            "（出典：#821 US-001（BODY））"
+          ]
+        },
+        {
+          "item": [
+            "開発者として、バックエンドが送る resource 名とクライアントが購読する resource 名の不一致を**コンパイル時に**検出したい。",
+            "実行時に「画面が更新されない」として現れるのを避けたい。",
+            "（出典：#821 US-002（BODY））"
+          ]
+        },
+        {
+          "item": [
+            "開発者として、コンポーネントを読むときに描画だけを読みたい。",
+            "取得と派生状態は ViewModel 側にあってほしい。",
+            "（出典：#821 US-003（BODY））"
+          ]
+        },
+        {
+          "item": [
+            "運用者として、本 SPEC の変更で**既存の挙動（表示内容・更新タイミング・認可）が変わらない**ことを保証されたい。",
+            "（出典：#821 US-004（BODY））"
+          ]
+        },
+        {
+          "group": "確認が必要な点"
+        },
+        {
+          "item": [
+            "**U-30**：#582 FR-046（WebSocket の認証）の追加追跡は #953 が持ち、終わっていない。",
+            "本仕様は認証の要件だけを定め、#953 の完了は判定していない。",
+            "（確認先：#953）"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "対象外",
+      "entries": [
+        {
+          "item": [
+            "接続直後の `connected` メッセージと、イベントからクエリキーへの中央の無効化対応表。",
+            "#821 が廃止した（出典：#821 FR-003・FR-004）。"
+          ]
+        },
+        {
+          "item": "query string のトークンによる WebSocket の接続（出典：#797）。"
+        },
+        {
+          "item": [
+            "画面の表示内容の変更。",
+            "本仕様は更新の仕組みだけを扱う（出典：#821 US-004）。"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "用語",
+      "entries": [
+        {
+          "item": "**resource 名**：変更されたデータの種類の名前（endpoints、metrics、tps、system）。"
+        },
+        {
+          "item": "**ViewModel**：取得、派生状態、操作を持ち、JSX を持たない層。"
+        },
+        {
+          "item": "**pull-on-notify**：通知では変更の事実だけを送り、値は画面が API から取得する方式。"
+        }
+      ]
+    },
+    {
+      "heading": "振る舞い",
+      "entries": [
+        {
+          "group": "接続と認証"
+        },
+        {
+          "item": "transport: `/ws/dashboard`（出典：#582 Transport and auth）"
+        },
+        {
+          "item": [
+            "auth: admin-only、JWT は Authorization ヘッダーまたは cookie で受ける。",
+            "query string のトークンは受理しない（出典：#582 Transport and auth）"
+          ]
+        },
+        {
+          "item": [
+            "URL はアクセスログ・プロキシログ・Referer・ブラウザ履歴に平文で残る。",
+            "トークンを URL に載せると、そのすべてが漏洩経路になる。",
+            "（出典：#582 query string のトークンを受理しない理由（#797））"
+          ]
+        },
+        {
+          "item": [
+            "ダッシュボード（ブラウザ）はログインで発行される cookie で接続し、ブラウザ以外のクライアントは Authorization ヘッダーで接続する。\n",
+            "    この 2 経路で接続が成立するため、query 経路は攻撃面を増やすだけで利得が無い。\n",
+            "  （出典：#582 query string のトークンを受理しない理由（#797））"
+          ]
+        },
+        {
+          "item": [
+            "query 経路は以前存在したが、2026-06-29 に廃止済みである（`ad85831e`）。",
+            "本改訂は仕様を実装の現状に合わせるもので、振る舞いは変えない。",
+            "（出典：#582 query string のトークンを受理しない理由（#797））"
+          ]
+        },
+        {
+          "item": [
+            "認証情報を伴わない接続と、query string にだけトークンを載せた接続は拒否する。",
+            "（出典：#582 query string のトークンを受理しない理由（#797））"
+          ]
+        },
+        {
+          "group": "サーバー内のイベント名"
+        },
+        {
+          "item": "NodeRegistered, EndpointStatusChanged, MetricsUpdated, NodeRemoved, TpsUpdated, UpdateStateChanged（出典：#582 Canonical event names）"
+        },
+        {
+          "item": [
+            "NodeStatusChanged は legacy naming であり canonical event name には採用しない。",
+            "（出典：#582 Client invalidation rules）"
+          ]
+        },
+        {
+          "group": "イベントを発行する条件"
+        },
+        {
+          "item": [
+            "canonical イベント名とクライアント側の無効化ルールだけでは、**どの操作がどのイベントを配信するか**が決まらない。\n",
+            "  発行元が無いイベントは、ダッシュボードがポーリングでも更新されるために症状が出ず、気付けないまま残る（#781 で実測）。\n",
+            "  以下を発行責務として定める。\n",
+            "  （出典：#582 イベントの発行責務（#781））"
+          ]
+        },
+        {
+          "item": [
+            "`NodeRegistered`: エンドポイントの登録が確定した時点で、1 回の登録につき 1 回だけ配信する。\n",
+            "    失敗した登録（入力不正・名前重複・到達不能・保存失敗）では配信しない。\n",
+            "  （出典：#582 イベントの発行責務（#781））"
+          ]
+        },
+        {
+          "item": [
+            "`NodeRemoved`: エンドポイントの削除が確定した時点で、1 回の削除につき 1 回だけ配信する。\n",
+            "    存在しないエンドポイントの削除や失敗した削除では配信しない。\n",
+            "  （出典：#582 イベントの発行責務（#781））"
+          ]
+        },
+        {
+          "item": [
+            "`EndpointStatusChanged`: 実際の状態遷移が発生した場合に 1 遷移につき 1 回配信する（PM 追記 2026-08-12、#692 の担当）。",
+            "（出典：#582 イベントの発行責務（#781））"
+          ]
+        },
+        {
+          "item": [
+            "`MetricsUpdated`: 推論リクエストの完了に伴ってエンドポイントのメトリクス（リクエスト数・日次統計・TPS）が確定したら配信する。\n",
+            "    成功・失敗どちらのリクエストも対象とする。\n",
+            "    - 高頻度の更新は集約し、**エンドポイントごとに 1 秒あたり高々 1 回**の配信に抑える。\n",
+            "    - 集約された更新は、最初の更新から 1 秒以内に必ず 1 回配信される（取りこぼさない）。\n",
+            "    - リソース使用率（CPU / メモリ / GPU）は、llmlb がその値を観測していない場合は値なし（null）で配信する。\n",
+            "      llmlb はゲートウェイであり、エンドポイント内部のリソース状態を把握しない（docs/architecture.md）。\n",
+            "      クライアントはこのイベントを「該当エンドポイントのメトリクスが変わった」という通知として扱う。\n",
+            "  （出典：#582 イベントの発行責務（#781））"
+          ]
+        },
+        {
+          "item": [
+            "canonical イベントに発行元が存在しない状態は自動検査で検出する。",
+            "検査は CI の必須チェックとローカルの品質チェックの両方で実行する。\n",
+            "    発行元が別 Issue の担当で未着地のイベントは明示的な許可リストに置き、発行元が着地したら許可リストから外すことを検査が強制する。\n",
+            "  （出典：#582 イベントの発行責務（#781））"
+          ]
+        },
+        {
+          "group": "検証の考え方"
+        },
+        {
+          "item": [
+            "検証は CI で常時実行されること（CI に入っていないガードは壊れる: #769, #771）。",
+            "（出典：#582 Client invalidation rules の検証（#782））"
+          ]
+        },
+        {
+          "item": [
+            "クライアントが知らないイベント種別は、何も無効化せず、エラーとしても報告しない。",
+            "（出典：#582 無効化対応表と検証表の接続（#785））"
+          ]
+        },
+        {
+          "item": [
+            "ダッシュボードはポーリングでも更新されるため、イベントの欠落は画面に症状として現れない（#781）。\n",
+            "    実ブラウザの検証では**ポーリングを止めた状態**で、イベントの受信だけで対応するクエリが再取得されることを確認する。\n",
+            "  （出典：#582 無効化対応表と検証表の接続（#785））"
+          ]
+        },
+        {
+          "item": [
+            "PM default ruling (override available): **クエリキーファクトリの配置は `llmlb/src/web/dashboard/src/lib/queryKeys.ts` を既定とする。**",
+            " plan は `queries/keys.ts 等` として配置を確定していない。`lib/api/` と同階層に置くことで API クライアントとキーが隣接する。",
+            "別配置が設計上望ましい場合は担当が PR 本文に理由を書いて変更してよい。",
+            "（出典：#821 Notes（BODY））"
+          ]
+        },
+        {
+          "item": [
+            "PM default ruling (override available): **キーの文字列は既存のまま維持する。**",
+            " `['dashboard-overview']` などを改名すると React Query のキャッシュ境界が変わり、T001 の「挙動変更なし」が崩れる。",
+            "改名は AC-5 以降の範囲とする。",
+            "（出典：#821 Notes（BODY））"
+          ]
+        },
+        {
+          "item": [
+            "PM default ruling (override available): **AC-2 の実装は Issue #785 で導入したマップ型による網羅性の型強制を壊さない。**",
+            " `dashboardEventInvalidation.ts` の `DASHBOARD_EVENT_INVALIDATIONS` もファクトリ経由にするが、`DashboardEventType` を増やしたら `tsc` が落ちる性質を維持する。",
+            "この性質は AC-8 で新形式へ引き継がれるまで必要である。",
+            "（出典：#821 Notes（BODY））"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "機能要件",
+      "entries": [
+        {
+          "group": "通知の形式"
+        },
+        {
+          "id": "FR-001",
+          "source": "#821 FR-001（BODY）",
+          "text": [
+            "WS wire 形式を `{changed: <resource>, id?: <uuid>}` に縮退する。`DashboardEvent` enum、イベントバス、`METRICS_UPDATED_COALESCE_WINDOW` の合体ロジックは**存続させる**（`src/notifications/offline_alert.rs` がサーバ側でバスを購読している）。",
+            "変えるのは `dashboard_ws.rs` が `DashboardEvent` を wire に落とす射影 1 箇所のみ。"
+          ]
+        },
+        {
+          "id": "FR-002",
+          "source": "#821 FR-002（BODY）",
+          "text": [
+            "variant → resource 名の射影は Rust の `match` で全 variant を網羅する。",
+            "写像の初期案は `NodeRegistered` / `NodeRemoved` / `EndpointStatusChanged` → `endpoints`、`MetricsUpdated` → `metrics`、`TpsUpdated` → `tps`、`UpdateStateChanged` → `system`。"
+          ]
+        },
+        {
+          "id": "FR-003",
+          "source": "#821 FR-003（BODY）",
+          "text": [
+            "`connected` フレームを廃止し、接続確立は WebSocket の `onopen` で判定する。",
+            "Rust enum 外の 7 番目のメッセージを消す。"
+          ]
+        },
+        {
+          "id": "FR-004",
+          "source": "#582 FR-046",
+          "text": [
+            "`/ws/dashboard`がadmin-only、JWTをAuthorizationヘッダーまたはcookieで受けて認証する。",
+            "query stringのトークンは受理しない（#797）"
+          ]
+        },
+        {
+          "id": "FR-005",
+          "source": "#582 FR-048a",
+          "text": [
+            "`NodeRegistered` は、エンドポイントの登録が確定した時点で 1 回の登録につき 1 回だけ配信する。",
+            "失敗した登録（入力不正・名前重複・到達不能・保存失敗）では配信しない（#781）"
+          ]
+        },
+        {
+          "id": "FR-006",
+          "source": "#582 FR-048b",
+          "text": [
+            "`NodeRemoved` は、エンドポイントの削除が確定した時点で 1 回の削除につき 1 回だけ配信する。",
+            "存在しないエンドポイントの削除や失敗した削除では配信しない（#781）"
+          ]
+        },
+        {
+          "id": "FR-007",
+          "source": "#582 FR-048c",
+          "text": [
+            "`MetricsUpdated` は、推論リクエストの完了に伴ってエンドポイントのメトリクス（リクエスト数・日次統計・TPS）が確定したら配信する。",
+            "成功・失敗どちらのリクエストも対象（#781）"
+          ]
+        },
+        {
+          "id": "FR-008",
+          "source": "#582 FR-048d",
+          "text": [
+            "`MetricsUpdated` は高頻度の更新を集約し、エンドポイントごとに 1 秒あたり高々 1 回の配信に抑える。",
+            "集約された更新は最初の更新から 1 秒以内に必ず 1 回配信される（#781）"
+          ]
+        },
+        {
+          "id": "FR-009",
+          "source": "#582 FR-048e",
+          "text": [
+            "canonical イベントに発行元が存在しない状態を自動検査で検出する。",
+            "検査は CI の必須チェックとローカルの品質チェックの両方で実行する（#781）"
+          ]
+        },
+        {
+          "id": "FR-010",
+          "source": "#582 FR-048g",
+          "text": "ダッシュボードは legacy 名 `NodeStatusChanged` を参照しない（#781 で定義、#692 / PR #728 で実装）"
+        },
+        {
+          "id": "FR-011",
+          "source": "#821 FR-004（BODY）",
+          "text": [
+            "クライアントに `useInvalidateOn(resources, queryKey)` と購読レジストリを置く。`{changed}` 到着時に一致する queryKey のみを無効化する。",
+            "登録は `useInvalidateOn(resources, queryKey, { id? })` の第 3 引数で id スコープを**明示的に宣言**する（queryKey の構造からは推論しない）。",
+            "一致条件: (a) id 無し通知は、その resource の全登録に一致する。",
+            "(b) id 付き通知は、その resource の **id 無し登録（集計登録）** と、**同じ id を宣言した詳細登録**に一致し、別 id を宣言した詳細登録には一致しない。",
+            "1 つの queryKey が複数 resource に依存する場合は `resources` に全て列挙する（例: overview は `['endpoints','metrics']`）。",
+            "移行前後で全 event の無効化結果が既存 `dashboardEventInvalidation.ts` と同値であること（T003 / AC-5）を、この一致条件で満たす。",
+            "（PM 裁定 2026-10-08、Board 52ebcc0b への回答。",
+            "override 可）"
+          ]
+        },
+        {
+          "id": "FR-012",
+          "source": "#821 FR-005（BODY）",
+          "text": [
+            "クエリキーファクトリを新設し、約 30 種のインライン配列リテラルを集約する。",
+            "購読レジストリが queryKey を一致判定するための前提である。"
+          ]
+        },
+        {
+          "id": "FR-013",
+          "source": "#821 FR-006（BODY）",
+          "text": [
+            "ViewModel 層を新設する。",
+            "ViewModel は取得・派生状態・コマンドを所有し、**JSX を持たない**。`fetchWithAuth` 経由の `src/lib/api/*` のみを呼ぶ。"
+          ]
+        },
+        {
+          "id": "FR-014",
+          "source": "#821 FR-007（BODY）",
+          "text": "resource 名の union 型を**単一の定数から導出**し、`useInvalidateOn` の引数型をその union に縛る。"
+        },
+        {
+          "id": "FR-015",
+          "source": "#821 FR-008（BODY）",
+          "text": [
+            "再発防止の機械検査を `quality-checks` に配線する。",
+            "既存の `scripts/checks/event-publishers-allowlist.txt` と同じ allowlist 方式。"
+          ]
+        },
+        {
+          "id": "FR-016",
+          "source": "#821 US-004（BODY）",
+          "text": [
+            "/ FR-006 を維持する型互換性の補修。",
+            "EndpointTable の Status / Type 選択は、Radix Select 2.3.8 と 2.4.0 の双方で型検査に通り、許可された選択値だけを状態へ適用する。",
+            "無効値はフィルタとページを変更せず、有効値は従来どおりページを1へ戻す。",
+            "表示・既存の絞り込み条件・依存バージョンを変更しない。",
+            "実行所有者と受け入れ条件は Issue #919 AC-1〜AC-3 に置く。"
+          ]
+        },
+        {
+          "group": "画面側の更新"
+        }
+      ]
+    },
+    {
+      "heading": "受け入れ基準",
+      "entries": [
+        {
+          "id": "AC-001",
+          "source": "#821 AC-1（BODY）",
+          "text": [
+            "ViewModel 層を新設し、移行対象スコープ内の `llmlb/src/web/dashboard/src/components/` 配下に `useQuery` / `useMutation` / `useQueryClient` の直接呼び出しが **0 件**であることを grep の実測出力で示す。",
+            "ViewModel は JSX を持たない。",
+            "（US-003、FR-006）（検証方法：Rust の統合テスト（`dashboard_ws`、`api_route_coverage_test`）と Dashboard のコンポーネントテスト、`make quality-checks` の構造検査）"
+          ]
+        },
+        {
+          "id": "AC-002",
+          "source": "#821 AC-2（BODY）",
+          "text": [
+            "クエリキーファクトリを新設し、`components/` と `pages/` に**インライン配列リテラルのクエリキーが 0 件**であることを grep の実測出力で示す。",
+            "キーの型を文字列リテラル union か const assertion で縛り、綴り間違いが `tsc` で落ちること。",
+            "（FR-005、T001）（検証方法：Rust の統合テスト（`dashboard_ws`、`api_route_coverage_test`）と Dashboard のコンポーネントテスト、`make quality-checks` の構造検査）"
+          ]
+        },
+        {
+          "id": "AC-003",
+          "source": "#821 AC-3（BODY）",
+          "text": [
+            "WS wire 形式を `{changed, id?}` に縮退し、射影を `dashboard_ws.rs` の 1 箇所に置いて Rust の `match` で全 variant を網羅する。`DashboardEvent` enum・イベントバス・`METRICS_UPDATED_COALESCE_WINDOW` が**存続**していること、および `src/notifications/offline_alert.rs` のサーバ側購読が壊れていないこと（`tests/notifications/offline_alert_test.rs` が通ること）を実測で示す。",
+            "（FR-001 / FR-002、T004）（検証方法：Rust の統合テスト（`dashboard_ws`、`api_route_coverage_test`）と Dashboard のコンポーネントテスト、`make quality-checks` の構造検査）"
+          ]
+        },
+        {
+          "id": "AC-004",
+          "source": "#821 AC-4（BODY）",
+          "text": [
+            "`connected` フレームを廃止し、接続判定を `onopen` に移す。`isConnected` の挙動が変わらないことをテストで示す。",
+            "（FR-003、T004）（検証方法：Rust の統合テスト（`dashboard_ws`、`api_route_coverage_test`）と Dashboard のコンポーネントテスト、`make quality-checks` の構造検査）"
+          ]
+        },
+        {
+          "id": "AC-005",
+          "source": "#821 AC-5（BODY）",
+          "text": [
+            "`useInvalidateOn(resources, queryKey)` と購読レジストリを実装し、中央 switch を撤去する。**",
+            "`dashboardEventInvalidation.ts` 相当のファイルが存在しない**ことを実測で示す。",
+            "撤去前に既存実装と並存させ、両者が同じ無効化結果を出すことをテストで示す（切り替えの安全網）。",
+            "（US-001、FR-004、T003 / T005）（検証方法：Rust の統合テスト（`dashboard_ws`、`api_route_coverage_test`）と Dashboard のコンポーネントテスト、`make quality-checks` の構造検査）"
+          ]
+        },
+        {
+          "id": "AC-006",
+          "source": "#821 AC-6（BODY）",
+          "text": [
+            "**認可の挙動を変えない。**",
+            " Bearer or cookie → Admin のみ → 失効セッション拒否。`contract/api_route_coverage_test.rs` と `dashboard_ws_revocation_test.rs` を新形式に追従させ、認可に関する assert の意図が保たれていることを示す。",
+            "（US-004、T006）（検証方法：Rust の統合テスト（`dashboard_ws`、`api_route_coverage_test`）と Dashboard のコンポーネントテスト、`make quality-checks` の構造検査）"
+          ]
+        },
+        {
+          "id": "AC-007",
+          "source": "#821 AC-7（BODY）",
+          "text": [
+            "`components/` 配下の取得呼び出しを検査する check を `scripts/checks/` に追加し `quality-checks` に配線する。",
+            "検査が CI で走ることを実測で示す。",
+            "（FR-008、T016）（検証方法：Rust の統合テスト（`dashboard_ws`、`api_route_coverage_test`）と Dashboard のコンポーネントテスト、`make quality-checks` の構造検査）"
+          ]
+        },
+        {
+          "id": "AC-008",
+          "source": "#821 AC-8（BODY）",
+          "text": [
+            "**網羅性をコンパイラに強制させる。**",
+            " resource 名の union 型を単一の定数から導出し、`useInvalidateOn` の引数型をその union に縛る。",
+            "現在 `INVALIDATION_MATRIX` が `{[T in DashboardEventType]: …}` の mapped type で得ている強制力を新形式でも成立させる。",
+            "加えて「全 resource 名が少なくとも 1 つの ViewModel から購読されている」検査を CI に置く（未購読の resource = 更新されない画面の予兆）。",
+            "（US-002、FR-007、T005）（検証方法：Rust の統合テスト（`dashboard_ws`、`api_route_coverage_test`）と Dashboard のコンポーネントテスト、`make quality-checks` の構造検査）"
+          ]
+        },
+        {
+          "id": "AC-009",
+          "source": "#582 イベントの発行責務（#781）",
+          "text": [
+            "ダッシュボードは、イベント種別ごとに無効化するクエリを型として表現し、legacy 名 `NodeStatusChanged` を参照しない。\n",
+            "\n",
+            "```gherkin\n",
+            "Scenario: WebSocket接続とハンドシェイク\n",
+            "  Given admin権限を持つユーザーがJWTで認証している\n",
+            "  When /ws/dashboard に接続する\n",
+            "  Then 接続が確立する（接続の確立は `onopen` で判定する）\n",
+            "\n",
+            "Scenario: cookie だけで接続できる\n",
+            "  Given 管理者がログインし、JWT cookie が発行されている\n",
+            "  When Authorization ヘッダーを付けずに /ws/dashboard に接続する\n",
+            "  Then 接続が確立する\n",
+            "\n",
+            "Scenario: query string のトークンでは接続できない\n",
+            "  Given 有効な管理者 JWT がある\n",
+            "  When そのトークンを query string にだけ載せて /ws/dashboard に接続する\n",
+            "  Then 接続は拒否される\n",
+            "\n",
+            "Scenario: イベントペイロード名の一致\n",
+            "  Given WebSocket接続が確立されている\n",
+            "  When バックエンドでイベントが発生する\n",
+            "  Then ペイロード名がcanonical event listと一致する\n",
+            "\n",
+            "Scenario: クエリ無効化マトリクス\n",
+            "  Given クライアントがイベントを受信した\n",
+            "  When NodeRegistered/EndpointStatusChanged/NodeRemoved が配信される\n",
+            "  Then dashboard-overview と request-responses のキャッシュが無効化される\n",
+            "\n",
+            "Scenario: イベント種別追加時の追随強制\n",
+            "  Given クライアントのイベント種別定義に新しい種別が追加された\n",
+            "  When invalidation matrix の検証表が更新されていない\n",
+            "  Then ダッシュボードの品質チェックが失敗する\n",
+            "\n",
+            "Scenario: 登録確定で NodeRegistered が 1 回届く\n",
+            "  Given 管理者が /ws/dashboard に接続している\n",
+            "  When 管理者がエンドポイントを登録し、登録が成功する\n",
+            "  Then 購読者は該当エンドポイントの NodeRegistered をちょうど 1 回受信する\n",
+            "\n",
+            "Scenario: 失敗した登録では NodeRegistered が届かない\n",
+            "  Given 管理者が /ws/dashboard に接続している\n",
+            "  When 既存と同じ名前でエンドポイントを登録し、登録が拒否される\n",
+            "  Then 購読者は NodeRegistered を受信しない\n",
+            "\n",
+            "Scenario: 削除確定で NodeRemoved が 1 回届く\n",
+            "  Given 管理者が /ws/dashboard に接続している\n",
+            "  When 管理者が登録済みエンドポイントを削除する\n",
+            "  Then 購読者は該当エンドポイントの NodeRemoved をちょうど 1 回受信する\n",
+            "\n",
+            "Scenario: 存在しないエンドポイントの削除では NodeRemoved が届かない\n",
+            "  Given 管理者が /ws/dashboard に接続している\n",
+            "  When 存在しないエンドポイントの削除を要求する\n",
+            "  Then 購読者は NodeRemoved を受信しない\n",
+            "\n",
+            "Scenario: リクエスト完了で MetricsUpdated が届く\n",
+            "  Given 管理者が /ws/dashboard に接続している\n",
+            "  When エンドポイントへの推論リクエストが完了する\n",
+            "  Then 購読者は該当エンドポイントの MetricsUpdated を 1 秒程度のうちに受信する\n",
+            "\n",
+            "Scenario: 高頻度の更新でも MetricsUpdated は飽和しない\n",
+            "  Given 管理者が /ws/dashboard に接続している\n",
+            "  When 同じエンドポイントへの推論リクエストが短時間に多数完了する\n",
+            "  Then 購読者が受信する MetricsUpdated は経過秒数に比例した件数に収まり、リクエスト数には比例しない\n",
+            "\n",
+            "Scenario: 未知のイベント種別は無視される\n",
+            "  Given クライアントがイベントを受信した\n",
+            "  When イベント種別がクライアントの定義に存在しない\n",
+            "  Then どのキャッシュも無効化されず、エラーも報告されない\n",
+            "\n",
+            "Scenario: ポーリングなしでも canonical イベントで再取得される\n",
+            "  Given 管理者がダッシュボードを開いており、ポーリングが停止している\n",
+            "  When 別の経路でエンドポイントが登録・削除される、または推論リクエストが完了する\n",
+            "  Then NodeRegistered / NodeRemoved / MetricsUpdated の受信に続いて、対応するクエリが再取得される\n",
+            "```\n",
+            "\n",
+            "（検証方法：Rust の統合テスト（`dashboard_ws`、`api_route_coverage_test`）と Dashboard のコンポーネントテスト、ポーリングを止めた Playwright の E2E テスト）"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "非機能要件",
+      "entries": [
+        {
+          "text": "なし"
+        }
+      ]
+    },
+    {
+      "heading": "依存仕様",
+      "entries": [
+        {
+          "item": "`api-authentication`：admin の認証とセッションの失効。"
+        },
+        {
+          "item": "`usage-statistics`：通知の元になるメトリクス。"
+        },
+        {
+          "item": "`web-ui`：更新する画面。"
+        }
+      ]
+    },
+    {
+      "heading": "変更履歴",
+      "entries": [
+        {
+          "version": 1,
+          "revision": 1,
+          "text": [
+            "（2027-01-01）：初版。",
+            "Issue #1094：#821 の更新通知・ViewModel の要件と、#582 の通知の認証・発行責務を移した。`connected` メッセージと中央の無効化対応表は、#821 により引き継がない。"
+          ]
+        }
+      ]
+    }
+  ]
+}

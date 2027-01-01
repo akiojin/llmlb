@@ -1,0 +1,676 @@
+{
+  "id": "text-generation-default",
+  "title": "テキスト生成の既定モデル",
+  "area": "models",
+  "version": 1,
+  "revision": 1,
+  "status": "current",
+  "depends_on": [
+    "openai-compatible-api",
+    "canonical-model-names"
+  ],
+  "issues": [
+    950,
+    575,
+    793
+  ],
+  "supersedes_issues": [
+    950
+  ],
+  "intro": [],
+  "sections": [
+    {
+      "heading": "目的と対象範囲",
+      "entries": [
+        {
+          "item": [
+            "ユーザー原文は「エンドポイントの対するモデル指定がない場合はデフォルトのモデルを使用するようにもしたい。」。",
+            "親PMが提示した「llmlb全体の既定モデル」案は、その後の人間入力「進めて」で承認された。",
+            "エンドポイント別・組織別の設定にはしない。",
+            "（出典：#950 背景）"
+          ]
+        },
+        {
+          "item": [
+            "現状は chat/completions、legacy completions、Responses、Anthropic Messages でモデルが必須である。",
+            "一方、embeddings は専用環境変数、画像編集・variation は専用固定値を持つ。",
+            "新しい設定はテキスト生成の省略を補う。",
+            "異なる能力を必要とするAPIへ同じモデルを強制しない。",
+            "（出典：#950 背景）"
+          ]
+        },
+        {
+          "item": [
+            "所有判断: 親 #575 はOpenAI互換ゲートウェイ、モデル名解決、関連APIを統合している。",
+            "保存済み検索では同じ機能のopen ownerを確認できず、closed #793 は上流alias解決の整理であり既定モデル設定ではない。",
+            "本要件は #575 配下の独立deliveryとする。",
+            "保存・管理UI・複数入口の省略解決という新しい契約を独立配送し、既存alias helperは再利用する。",
+            "（出典：#950 背景）"
+          ]
+        },
+        {
+          "group": "状態"
+        },
+        {
+          "item": [
+            "#950 は移行時点で Open で、実装は develop に配送されていない。",
+            "受け入れ基準はすべて未チェックである。",
+            "この仕様は未実装の計画を含み、登録は完了の証拠ではない。"
+          ]
+        },
+        {
+          "item": [
+            "PM default ruling (override available): 2026-11-02の未配送棚卸しとして、work/issue-950（85ae5d12c004b6da29737337fb6bcaa8425330c8）を外部tool待ちの保管（archived）扱いとします。",
+            "IssueはOPEN・受け入れ条件は未配送のまま、対応版確認後に同owner/branchのfresh正式実行で配送を再開します。",
+            "branch/source/旧証跡を保持します。\n",
+            "  本日実機のgwt/gwtd9.147.0へ更新済みでも、実バイナリにheaders.some(header => header.version !== 7)が残ることとgwt Issue #6433 OPENを確認しました。",
+            "新しい正式PASSは未取得であり、既知失敗の再launchや手動PASS・Draft/Ready PRは行いません。",
+            "gwt側PMへ利用可能な対応版・検証済み手順を照会済み（queued、相手の読了・修復完了は未確認）。",
+            "旧record vrr-cf79349652e94518bf8b887863ac191aの正式dark/light計数0/0とT008/T009未完を維持します。\n",
+            "  適用指示: a96aa7d9-0c46-4a10-a7ea-790b02dbef41。",
+            "作業を放棄せず保全し、実行可能なIssue #947の再構築を先行させます。\n",
+            "  （出典：#950 （保全裁定））"
+          ]
+        },
+        {
+          "group": "利用者と目的"
+        },
+        {
+          "item": [
+            "**全体管理者が既定値を設定・解除する**：\n",
+            "  Given 全体管理者がDashboardのSettingsを開いた、When テキスト生成モデルAを選んで保存、Then 保存成功後に受付する省略要求はAを使い、再起動後もAを復元する。\n",
+            "  - Given Aが保存済み、When 「未設定」に戻して保存、Then 新しい省略要求は従来どおりモデル必須となる。",
+            "処理中のA要求はそのまま進む。\n",
+            "  - Given 保存・取得が失敗した、When 画面に戻る、Then 成功とは表示せず、従来の設定を別のモデルへ置き換えない。\n",
+            "  （出典：#950 US-001）"
+          ]
+        },
+        {
+          "item": [
+            "**クライアントが必要な場合だけモデルを省略する**：\n",
+            "  Given Aが既定、When 明示モデルBで要求、Then Bを処理する。",
+            "Bの失敗をAで再実行しない。\n",
+            "  - Given Aが既定、When `model` キーのないchat/completions、completions、Responses、Messages要求、Then Aを本文へ補完したうえで対応する既存経路へ送る。\n",
+            "  - Given Aが既定、When `model:null`、型不正、空値の要求、Then Aに置換しない。",
+            "既存routeの明示値エラー処理を維持する。\n",
+            "  （出典：#950 US-002）"
+          ]
+        },
+        {
+          "item": [
+            "**APIの能力と既存の専用既定値を守る**：\n",
+            "  Given テキスト専用Aが既定、When 画像入力付きchat要求、Then ImageInput不適合を返し、別モデルを自動選択しない。\n",
+            "  - Given Aが既定、When embeddings・画像・音声要求、Then 下表の専用既定値・必須条件を維持する。\n",
+            "  - Given Aがオフラインまたは削除済み、When Aを使う省略要求、Then 既存のモデル不存在/利用不能エラーを返す。",
+            "登録順の先頭モデルへ切り替えない。\n",
+            "  （出典：#950 US-003）"
+          ]
+        },
+        {
+          "item": [
+            "**送信と観測で同じ実効モデルを扱う**：\n",
+            "  Given Aが既定でendpointではalias Xを使う、When 正常・上流失敗・stream切断を処理、Then 公開モデルAと既存規則で解決された送信名Xが対応し、履歴・統計のある経路ではAを明示した場合と同じモデル帰属となる。\n",
+            "  - Given Aの要求が待機/stream中、When 管理者がBへ変更、Then 当該要求はA、新しい省略要求はBを使う。\n",
+            "  （出典：#950 US-004）"
+          ]
+        },
+        {
+          "group": "残タスク"
+        },
+        {
+          "item": [
+            "T001: 登録された同一owner・親#575/関連#793・最新developを照合し、scopeとmodel/capabilityの現行契約を確認する。",
+            "USとテストmatrixを具体的なテストケースへ落とし、既存explicit/除外APIのbaselineを先に固定する。",
+            "実稼働releaseや他owner workspaceを編集しない。",
+            "（FR-007,013 / AC-5,7,11）（出典：#950 Tasks: llmlb全体のテキスト生成既定モデル（BODY））"
+          ]
+        },
+        {
+          "item": [
+            "T002: settings `inference.defaults` のversion付きtyped storage、null/行なしの解除、validation、原子的保存と故障テストを実装する。",
+            "未知ID/専用モデル/未構成providerを拒否し、offline既知モデルを許す。",
+            "外部probe/downloadを呼ばない。",
+            "（FR-001,003,011 / AC-1,3,9; US-001）（出典：#950 Tasks: llmlb全体のテキスト生成既定モデル（BODY））"
+          ]
+        },
+        {
+          "item": [
+            "T003: 専用GET/PUT、platform admin/JWT/password-change/CSRF層とgeneric settings予約キー拒否を追加し、anonymous/viewer/org manager/API key/CSRF欠落のnegative契約テストを通す。",
+            "（FR-002,004 / AC-2,3; US-001）（出典：#950 Tasks: llmlb全体のテキスト生成既定モデル（BODY））"
+          ]
+        },
+        {
+          "item": [
+            "T004: missing-only resolverとorigin/実効モデルsnapshotを実装する。",
+            "対象4route+JWT chatへ接続し、null/型不正/空/空白/nonobject/未設定の既存挙動を固定する。",
+            "explicit要求でsettings readゼロをテストする。",
+            "（FR-006,007,011 / AC-4,5,9; US-002）（出典：#950 Tasks: llmlb全体のテキスト生成既定モデル（BODY））"
+          ]
+        },
+        {
+          "item": [
+            "T005: default-originの能力/route適合と候補AND条件を実装する。",
+            "chat/Responses/変換Messages、ImageInput、local legacy completion、cloud制約、不存在/offlineのテストを通す。",
+            "explicitとmedia/embeddingの既存経路は維持する。",
+            "（FR-008,009,012 / AC-6,7; US-003）（出典：#950 Tasks: llmlb全体のテキスト生成既定モデル（BODY））"
+          ]
+        },
+        {
+          "item": [
+            "T006: 補完済み本文をalias/Anthropic変換/sanitizeの前に渡し、公開modelと上流modelの関係・既存履歴/モデル統計を成功/失敗/stream/queueで照合する。",
+            "A→B更新中も既受付A固定、terminal/usage記録onceを証明する。",
+            "Responsesへ詳細履歴を新設しない。",
+            "（FR-010,011 / AC-8,9; US-004）（出典：#950 Tasks: llmlb全体のテキスト生成既定モデル（BODY））"
+          ]
+        },
+        {
+          "item": [
+            "T007: fetchWithAuth API wrapper、ViewModel、Settings Inference panelを実装する。",
+            "save/clear/保存失敗/候補消失/狭幅をUIテストし、global admin以外へ設定権限を露出しない。",
+            "HTTP JSON・有効化/解除・SDK wire型制約・除外APIをドキュメントへ追記する。",
+            "（FR-005,012 / AC-10; US-001）（出典：#950 Tasks: llmlb全体のテキスト生成既定モデル（BODY））"
+          ]
+        },
+        {
+          "item": [
+            "T008: ingress matrix、alias回帰、全除外API、DB再起動/故障、認可/CSRFを含む対象テストを実行する。",
+            "続いて規定のquality/security・正式UI検証をcanonical owner lifecycleで行い、生ログ/結果/未完blockerを保存する。",
+            "既存ゲートを緩和しない。",
+            "（全FR / AC-1～11）（出典：#950 Tasks: llmlb全体のテキスト生成既定モデル（BODY））"
+          ]
+        },
+        {
+          "item": [
+            "T009: 親#575へ実装・設定/route契約・証跡を成果追記し、関連#582/#580/#583/#793/#821の影響を記録する。",
+            "全ACと証跡を照合して通常PR/配送を行う。",
+            "PM設計確認をPASSへ転用せず、未完ゲートがあれば完了扱いにしない。",
+            "（FR-013 / AC-11）（出典：#950 Tasks: llmlb全体のテキスト生成既定モデル（BODY））"
+          ]
+        },
+        {
+          "item": [
+            "順序: T001→T002→T003/T004→T005→T006→T007→T008→T009。",
+            "T007の表示部分はAPI契約確定後に独立実装可能だが、最終検証は全経路統合後に行う。",
+            "UIの未完成状態で設定をgeneric APIへ逃がさない。",
+            "（出典：#950 Tasks: llmlb全体のテキスト生成既定モデル（BODY））"
+          ]
+        },
+        {
+          "item": "計画の全文は #950 のコメント 6418880883 にある。"
+        }
+      ]
+    },
+    {
+      "heading": "対象外",
+      "entries": [
+        {
+          "item": [
+            "エンドポイント別/組織別/APIキー別のdefault、複数のfallback優先リスト、最初のモデルの自動選択。",
+            "（出典：#950 Out of Scope）"
+          ]
+        },
+        {
+          "item": [
+            "embeddings・画像生成・音声の新しいglobal defaultや既存validationの一括変更。",
+            "（出典：#950 Out of Scope）"
+          ]
+        },
+        {
+          "item": [
+            "新cloud provider、Responses/completionsのcloud変換追加、routing/model catalogのtenant分割、モデルdownload。",
+            "（出典：#950 Out of Scope）"
+          ]
+        },
+        {
+          "item": [
+            "OpenAI/Anthropic SDK自体の必須型変更、任意のwire modelをnullへ緩和する変更。",
+            "（出典：#950 Out of Scope）"
+          ]
+        },
+        {
+          "item": [
+            "既存の詳細履歴のないAPIへ新しい履歴機能、usage/quota ledger、金額計算、権限体系の拡張。",
+            "（出典：#950 Out of Scope）"
+          ]
+        },
+        {
+          "item": [
+            "実稼働リリースの上書き、PMによるproduction実装・Monitorを迂回したimplementation agent起動・品質PASSの代行。",
+            "（出典：#950 Out of Scope）"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "用語",
+      "entries": [
+        {
+          "item": [
+            "全体既定モデル: `default_text_model`。",
+            "1台のllmlbが共有するテキスト生成用の公開モデルID。",
+            "各組織・APIキー・ユーザーで値を変えない。",
+            "（出典：#950 ユビキタス言語）"
+          ]
+        },
+        {
+          "item": [
+            "省略: JSON objectに `model` キーが存在しないこと。`null`、空文字、空白だけの文字列、型不正とは区別する。",
+            "（出典：#950 ユビキタス言語）"
+          ]
+        },
+        {
+          "item": [
+            "明示モデル: `model` キーが存在する要求。",
+            "既存の抽出・検証・ルーティングを優先する。",
+            "（出典：#950 ユビキタス言語）"
+          ]
+        },
+        {
+          "item": [
+            "実効公開モデル: 明示値、または省略時に一度だけ取得した既定値。",
+            "以降、その要求の処理中には設定を読み直して変更しない。",
+            "（出典：#950 ユビキタス言語）"
+          ]
+        },
+        {
+          "item": [
+            "上流モデル: 実効公開モデルから、既存のcanonical/endpoint alias規則で選択された実際の送信名。",
+            "公開モデルと文字列が異なっても、同じ既存解決規則で対応する。",
+            "（出典：#950 ユビキタス言語）"
+          ]
+        },
+        {
+          "item": [
+            "全体管理者: llmlb全体の設定を変更できる既存platform admin。",
+            "組織管理者・viewer・推論用APIキーには、この機能によって全体管理権限を付与しない。",
+            "（出典：#950 ユビキタス言語）"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "振る舞い",
+      "entries": [
+        {
+          "text": [
+            "| API | 現在の省略/不正値 | 本要件の省略時 | 能力/経路の条件 |\n",
+            "| --- | --- | --- | --- |\n",
+            "| chat/completions（JWT LB Playgroundを含む） | model必須。",
+            "null/型不正400。",
+            "空値は既存モデル検証へ | 全体default、なければ従来エラー | ローカルTextGeneration + ChatCompletions。",
+            "画像入力はImageInputも必要。",
+            "既存openai/google/anthropic cloud chat adapter可 |\n",
+            "| legacy completions | model必須 | 全体default、なければ従来エラー | ローカルTextGenerationの既存 `/v1/completions` 経路。",
+            "専用SupportedAPI enumがないため新enum/probeは作らず既存route/上流応答を維持。",
+            "cloud adapterはchat変換専用なので、補完cloud既定値では400不適合 |\n",
+            "| Responses | model必須、null/型不正400 | 全体default、なければ従来エラー | ローカルモデル + Responses対応endpoint集合。",
+            "cloud Responses adapterは現状ないため、補完cloud既定値では400不適合 |\n",
+            "| Anthropic Messages | model必須。",
+            "null/型不正/空白400。",
+            "anthropic-version等は別途必須 | 全体default、なければ従来エラー | ローカルは既存Messages→chat変換 + ChatCompletions。`anthropic:`（既存互換prefix含む）は既存native cloud。`openai:`/`google:`既定値では400不適合。",
+            "必須header/max_tokens等は緩和しない |\n",
+            "| embeddings | absent/null/非String/空文字は `LLMLB_DEFAULT_EMBEDDING_MODEL` →旧 `LLM_DEFAULT_EMBEDDING_MODEL` → `nomic-embed-text-v1.5`。",
+            "空白文字列は明示値 | 既存専用順序をそのまま維持 | 全体defaultを参照しない。",
+            "既存挙動のvalidation整理は別scope |\n",
+            "| images/generations | `ImageGenerationRequest.model:String` 必須。",
+            "欠落/null/型不正は既存Json抽出拒否 | 従来どおり必須 | 全体defaultを参照しない |\n",
+            "| images/edits、variations | multipart model省略は `stable-diffusion-xl`。",
+            "model fieldは文字列で、JSON nullとは別 | 既存固定値 | 空field/不正なmultipartの既存検証を変更しない |\n",
+            "| audio/transcriptions | multipart model必須、省略400 | 従来どおり必須 | 全体defaultを参照しない |\n",
+            "| audio/speech | `SpeechRequest.model:String` 必須 | 従来どおり必須 | 全体defaultを参照しない |"
+          ]
+        },
+        {
+          "item": [
+            "ローカルのchat/Responses/変換Messagesでは、同じモデルを持つが必要APIに対応しないendpointを候補から除外する。",
+            "既知のモデル能力とendpoint `supported_apis` を使い、オフラインと能力不適合を混同しない。",
+            "Responsesの画像入力は `input` のcontentにある `input_image`、chatはmessages contentのimage、Messagesは既存変換が受理するimage入力を必要能力判定へ渡す。",
+            "既存が受理しない画像/音声形式は新たに対応させない。",
+            "能力情報が未記載の場合は既存の型由来の推定を使い、既知の不適合を適合へ読み替えない。",
+            "上流で初めて判明する非対応は既存の上流エラーを返す。",
+            "（出典：#950 API別の優先順位と互換境界）"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "機能要件",
+      "entries": [
+        {
+          "id": "FR-001",
+          "source": "#950 FR-001",
+          "text": [
+            "全体既定値は任意の `default_text_model: string | null` 1項目とし、SQLite既存 `settings` テーブルのキー `inference.defaults` に `{\"version\":1,\"default_text_model\":\"モデルID\"}` または `{\"version\":1,\"default_text_model\":null}` を保存する。",
+            "行不存在はnull相当。",
+            "新しい環境変数・旧名fallback・ブラウザlocalStorageを設定元として追加しない。",
+            "既存embedding環境変数はそのまま残す。"
+          ]
+        },
+        {
+          "id": "FR-002",
+          "source": "#950 FR-002",
+          "text": [
+            "専用 `GET /api/dashboard/inference-defaults` と `PUT /api/dashboard/inference-defaults` を追加する。",
+            "両方のwire bodyは `{\"default_text_model\":string|null}`、PUTでは当該キー必須・未知フィールド不可。",
+            "nullは解除、空文字/前後空白/制御文字/型不正は400。",
+            "GETは保存値を返す。",
+            "内部versionはwireへ要求しない。",
+            "汎用 `/api/dashboard/settings/{key}` は予約キー `inference.defaults` のGET/PUTを拒否し、型検証・認可の迂回を防ぐ。"
+          ]
+        },
+        {
+          "id": "FR-003",
+          "source": "#950 FR-003",
+          "text": [
+            "PUTはJSON/文字列検証後、既存の集約モデルcatalog・登録情報・同期済みendpoint情報・既存cloud設定から、指定ID/既存aliasが既知のテキスト生成モデルであることを検証する。",
+            "既存のTextGeneration既定推定は再利用するが、embedding/画像/音声専用モデル、未知のローカルID、空のprovider名部分、未構成cloud providerは400。",
+            "テキスト系の全APIに対応することは保存条件にしない。",
+            "停止中endpointは保存拒否条件にせず、ネットワークprobe/モデルdownloadを発生させない。",
+            "検証失敗・DB書込み失敗は旧値を保持する。"
+          ]
+        },
+        {
+          "id": "FR-004",
+          "source": "#950 FR-004",
+          "text": [
+            "両専用APIは既存JWT認証・password-change制約・全体admin認可の配下に置き、PUTのCookie認証は既存CSRF保護を必須とする。",
+            "未認証401、認証済みviewer/組織管理者403、推論APIキーだけでは利用不可。",
+            "認証済みJWTヘッダ経路は既存CSRF規則に従う。",
+            "新しい組織権限からplatform adminを暗黙付与しない。"
+          ]
+        },
+        {
+          "id": "FR-005",
+          "source": "#950 FR-005",
+          "text": [
+            "既存Dashboard Settingsに「Inference」セクションを追加し、「Default text model」をモデルcatalogから選択して保存/未設定へ解除できるようにする。",
+            "全体adminだけに表示する。",
+            "未保存値・保存中・エラーを区別し、保存失敗で成功表示や先頭候補への切替を行わない。",
+            "保存済みモデルが一覧から消えても値を黙って消さず、利用不能の表示と解除/変更を可能にする。",
+            "説明は「モデル省略時に使用。",
+            "APIの対応能力が必要。",
+            "埋め込み・画像生成・音声の既定値には影響しない」とする。"
+          ]
+        },
+        {
+          "id": "FR-006",
+          "source": "#950 FR-006",
+          "text": [
+            "対象は `/v1/chat/completions`、`/v1/completions`、`/v1/responses`、`/v1/messages` と同じchat handlerを呼ぶJWTの `/api/dashboard/playground/chat/completions` に限定する。",
+            "JSON objectで `model` が存在する場合は設定を参照せず既存処理へ渡す。",
+            "キーがない場合だけDBから一度読み、値があれば本文に非空Stringとして補完する。",
+            "値がnull/行不存在なら既存のmodel必須エラーとする。",
+            "非object本文は既存の不正要求エラーとし、補完しない。"
+          ]
+        },
+        {
+          "id": "FR-007",
+          "source": "#950 FR-007",
+          "text": [
+            "明示モデルは常に既定値より優先する。",
+            "null/型不正は従来の400、空/空白文字列は従来のroute検証に従う（chat/completions/Responsesでは現状、モデル不在判定の404に到達し得る。",
+            "Messagesは400）。",
+            "これらを省略扱いへ拡張しない。",
+            "未設定時の有効な明示要求・省略エラー・専用既定値は後方互換を維持する。"
+          ]
+        },
+        {
+          "id": "FR-008",
+          "source": "#950 FR-008",
+          "text": [
+            "補完されたモデルも現在のモデル構文、TextGeneration、route対応、画像入力能力、利用可能endpoint/cloud設定の検証を受ける。",
+            "既知の能力不適合は400、モデル不存在は既存404、登録済みだが利用可能な配送先がない場合は既存503相当のroute固有エラーを使う。",
+            "新しい不適合判定を明示要求へ一括適用して既存契約を変更しない。",
+            "対応するroute候補集合の中でのみ通常のLB選択を行う。"
+          ]
+        },
+        {
+          "id": "FR-009",
+          "source": "#950 FR-009",
+          "text": [
+            "対応表に従い、既存adapterが実装していないprotocol変換は既定値の追加で新設しない。",
+            "設定が対象routeに不適合なら、別の既定値・別モデル・別APIへのfallbackを行わず、OpenAI系は既存のOpenAI互換error object、MessagesはAnthropicの `invalid_request_error` を使って400で「configured default model does not support this API」を返す。",
+            "既存の明示cloud要求の動作は変えない。"
+          ]
+        },
+        {
+          "id": "FR-010",
+          "source": "#950 FR-010",
+          "text": [
+            "補完はalias解決・Anthropic変換・履歴用sanitize・endpoint選択より前に実施する。",
+            "実効公開モデルと補完済み本文を同じコンテキストで既存処理へ渡し、選択・上流本文・token推定・モデル統計・既存履歴の帰属を、同じ値の明示要求と一致させる。",
+            "alias/canonical/上流名は #793 の単一解決規則を再利用する。",
+            "Responsesは現状、endpointモデル統計はあるが詳細RequestResponseRecord保存はないため、新しい履歴機能を本要件へ追加しない。",
+            "collector/usage記録を二重に呼ばない。"
+          ]
+        },
+        {
+          "id": "FR-011",
+          "source": "#950 FR-011",
+          "text": [
+            "設定成功はDBcommit完了を意味し、その後に既定値を取得する要求から有効とする。",
+            "再起動不要。",
+            "設定取得中に旧/新どちらを読むかはSQLiteのcommit境界で決まり、要求内では取得値を固定する。",
+            "既受付のqueue/stream/retryを再解決しない。",
+            "DB読取失敗・保存内容の破損/未知versionは未設定扱いにせず、当該省略要求を安全な5xxで失敗させる。",
+            "明示要求の経路へ新しい設定DB依存を追加しない。"
+          ]
+        },
+        {
+          "id": "FR-012",
+          "source": "#950 FR-012",
+          "text": [
+            "設定・解除方法、対象API/除外API、モデル省略がllmlb独自の受信拡張であることをドキュメント化する。",
+            "OpenAI/Anthropic SDKの `model` 必須wire型を汎用 `Option` に変更せず、受信の `serde_json::Value` 境界だけで補完する。",
+            "既存SpeechRequest/ImageGenerationRequestの `model:String` を変更しない。",
+            "SDKが省略を許さない場合のため、HTTP JSON例と明示モデル例を示す。"
+          ]
+        },
+        {
+          "id": "FR-013",
+          "source": "#950 FR-013",
+          "text": [
+            "実装ownerは親 #575 に設定・route境界・検証結果を成果追記し、関連 #582/#580/#583 と既存alias仕様に変更不要/変更点を明示する。",
+            "規定の品質・正式検証・配送手順を省略せず、本稿の設計レビューを実行PASSとして扱わない。"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "受け入れ基準",
+      "entries": [
+        {
+          "id": "AC-001",
+          "source": "#950 AC-1",
+          "text": [
+            "DB行なし→GET null、モデルA保存→GET A、再起動→A、null保存→解除が成立する。",
+            "専用キー/JSON versionと次要求からの有効化が仕様どおりである。",
+            "（FR-001, FR-002, FR-011）（検証方法：#950 の計画に定めた契約・統合・UI テスト。",
+            "未配送のため未確認）"
+          ]
+        },
+        {
+          "id": "AC-002",
+          "source": "#950 AC-2",
+          "text": [
+            "全体admin認可・Cookie CSRF・password-change制約を満たす場合だけPUTできる。",
+            "未認証/viewer/組織管理者/APIキー/CSRF欠落の拒否、汎用settings経由の読書き拒否を確認する。",
+            "（FR-002, FR-004）（検証方法：#950 の計画に定めた契約・統合・UI テスト。",
+            "未配送のため未確認）"
+          ]
+        },
+        {
+          "id": "AC-003",
+          "source": "#950 AC-3",
+          "text": [
+            "空/前後空白/制御文字/型不正/未知ID/専用能力のみ/未構成cloudの保存を400で拒否し旧値を保つ。",
+            "停止中だが既知のモデルは保存でき、外部probe/downloadを発生させない。",
+            "（FR-003）（検証方法：#950 の計画に定めた契約・統合・UI テスト。",
+            "未配送のため未確認）"
+          ]
+        },
+        {
+          "id": "AC-004",
+          "source": "#950 AC-4",
+          "text": [
+            "全体default Aで対象4APIとJWT LB Playgroundの `model` 省略がAへ解決し、補完本文を既存parser/変換へ渡す。",
+            "未設定時は従来の必須エラーとなる。",
+            "（FR-006, FR-009）（検証方法：#950 の計画に定めた契約・統合・UI テスト。",
+            "未配送のため未確認）"
+          ]
+        },
+        {
+          "id": "AC-005",
+          "source": "#950 AC-5",
+          "text": [
+            "明示BはAより優先しBのエラーをAで再試行しない。",
+            "model:null/型不正/空/空白と非object本文はdefaultへ置換せず、API別の既存エラー動作を維持する。",
+            "（FR-006, FR-007）（検証方法：#950 の計画に定めた契約・統合・UI テスト。",
+            "未配送のため未確認）"
+          ]
+        },
+        {
+          "id": "AC-006",
+          "source": "#950 AC-6",
+          "text": [
+            "ローカルchat/Responses/Messagesで対応API候補のみ選ぶ。",
+            "既知のTextGeneration/ImageInput不適合、Responsesへのcloud、legacy completionsへのcloud、Messagesへのopenai/google prefixは上流へ送らず400。",
+            "不存在/オフラインは既存route固有エラーで、別モデル選択をしない。",
+            "（FR-008, FR-009）（検証方法：#950 の計画に定めた契約・統合・UI テスト。",
+            "未配送のため未確認）"
+          ]
+        },
+        {
+          "id": "AC-007",
+          "source": "#950 AC-7",
+          "text": [
+            "embeddingsの新旧env/組込み既定、画像generation必須/edit・variation既定、audio必須と型検証を回帰確認し、全体default Aに影響されない。",
+            "モデル省略以外の必須項目/headerも維持する。",
+            "（FR-007, FR-009, FR-012）（検証方法：#950 の計画に定めた契約・統合・UI テスト。",
+            "未配送のため未確認）"
+          ]
+        },
+        {
+          "id": "AC-008",
+          "source": "#950 AC-8",
+          "text": [
+            "endpoint aliasを含む成功/上流失敗/stream/queueで、実効公開モデルを明示した要求と同じ送信名・既存履歴・統計帰属になる。",
+            "Responsesに存在しない詳細履歴の追加を完了条件にせず、既存モデル統計と送信本文を照合する。",
+            "token/usage/履歴の新たな二重記録がない。",
+            "（FR-010）（検証方法：#950 の計画に定めた契約・統合・UI テスト。",
+            "未配送のため未確認）"
+          ]
+        },
+        {
+          "id": "AC-009",
+          "source": "#950 AC-9",
+          "text": [
+            "queue/stream中A→B保存でも既受付はA、新規省略要求はB。",
+            "DB読取失敗/破損/未知versionは省略要求の5xxとなり、旧値/先頭モデル/未設定扱いへのfallbackがない。",
+            "明示要求は設定読取に依存しない。",
+            "（FR-011）（検証方法：#950 の計画に定めた契約・統合・UI テスト。",
+            "未配送のため未確認）"
+          ]
+        },
+        {
+          "id": "AC-010",
+          "source": "#950 AC-10",
+          "text": [
+            "Settingsの全体admin専用UIで保存/解除/保存失敗/候補消失を確認し、成功応答前に成功表示しない。",
+            "対象範囲の説明、HTTP JSON例、SDK型との境界と永続DBを使った有効化手順が揃う。",
+            "（FR-005, FR-012）（検証方法：#950 の計画に定めた契約・統合・UI テスト。",
+            "未配送のため未確認）"
+          ]
+        },
+        {
+          "id": "AC-011",
+          "source": "#950 AC-11",
+          "text": [
+            "planの契約・統合・UI回帰と規定の品質/正式検証を実行し証跡を保存する。",
+            "親 #575 へ成果追記し、関連artifactへの影響を記録する。",
+            "設計レビューだけで実装完了としない。",
+            "（FR-013）（検証方法：#950 の計画に定めた契約・統合・UI テスト。",
+            "未配送のため未確認）"
+          ]
+        },
+        {
+          "id": "AC-012",
+          "source": "#950 SC-001",
+          "text": [
+            "設定/解除/再起動を通じて、対象APIの省略要求が期待する同一モデルまたは従来の必須エラーを返すことを契約テストで確認できる。",
+            "（検証方法：#950 の計画に定めた契約・統合・UI テスト。",
+            "未配送のため未確認）"
+          ]
+        },
+        {
+          "id": "AC-013",
+          "source": "#950 SC-002",
+          "text": [
+            "明示値・既定値なし・除外APIの回帰マトリクスに、意図しないfallbackや新しい設定DB依存を生じさせない。",
+            "（検証方法：#950 の計画に定めた契約・統合・UI テスト。",
+            "未配送のため未確認）"
+          ]
+        },
+        {
+          "id": "AC-014",
+          "source": "#950 SC-003",
+          "text": [
+            "stream/queue中の設定変更でも、その要求のモデル・alias対応・既存の履歴/統計帰属が変わらない。",
+            "（検証方法：#950 の計画に定めた契約・統合・UI テスト。",
+            "未配送のため未確認）"
+          ]
+        },
+        {
+          "id": "AC-015",
+          "source": "#950 SC-004",
+          "text": [
+            "全体adminだけが保存でき、CSRF欠落・viewer・組織管理者・APIキーの拒否を確認できる。",
+            "（検証方法：#950 の計画に定めた契約・統合・UI テスト。",
+            "未配送のため未確認）"
+          ]
+        },
+        {
+          "id": "AC-016",
+          "source": "#950 SC-005",
+          "text": [
+            "対象テストとプロジェクト規定の品質/正式検証の証跡をownerへ残す。",
+            "（検証方法：#950 の計画に定めた契約・統合・UI テスト。",
+            "未配送のため未確認）"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "非機能要件",
+      "entries": [
+        {
+          "text": "なし"
+        }
+      ]
+    },
+    {
+      "heading": "依存仕様",
+      "entries": [
+        {
+          "item": "`openai-compatible-api`：対象 API の検証とエラー形式。"
+        },
+        {
+          "item": "`canonical-model-names`：補完したモデル名の解決。"
+        }
+      ]
+    },
+    {
+      "heading": "変更履歴",
+      "entries": [
+        {
+          "version": 1,
+          "revision": 1,
+          "text": [
+            "（2027-01-01）：初版。",
+            "Issue #1094：未完了の #950 の仕様、受け入れ基準、残タスク、保管の裁定を移した。"
+          ]
+        }
+      ]
+    }
+  ]
+}

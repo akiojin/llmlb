@@ -1,0 +1,1224 @@
+{
+  "id": "ci-release",
+  "title": "CI の品質ゲート・テスト・リリース",
+  "area": "development",
+  "version": 1,
+  "revision": 1,
+  "status": "current",
+  "depends_on": [],
+  "issues": [
+    585,
+    782,
+    783
+  ],
+  "supersedes_issues": [
+    490,
+    496,
+    519,
+    534,
+    585
+  ],
+  "intro": [],
+  "sections": [
+    {
+      "heading": "目的と対象範囲",
+      "entries": [
+        {
+          "item": [
+            "llmlbプロジェクトのCI/CDパイプライン、自動リリースシステム、テストスイート強化を統括する仕様。\n",
+            "  GitHub Actionsベースの品質ゲート、自動マージ、マルチプラットフォームリリース、包括的テストスイートを提供する。\n",
+            "  （出典：#585 Background）"
+          ]
+        },
+        {
+          "item": [
+            "GitHub Actionsを使用して、PRの品質チェック（Rust lint/test、commitlint、markdownlint）が全て合格した後に、自動的にマージを実行する仕組みが必要である。",
+            "手動マージの手間を削減し、品質ゲートを通過したPRのみが確実にマージされることを保証する。",
+            "（出典：#490 Background）"
+          ]
+        },
+        {
+          "item": [
+            "llmlbプロジェクトでは、コード品質の維持・リリースの自動化・複数プラットフォームへの配布を\n",
+            "  GitHub Actionsベースの CI/CD パイプラインで実現する。\n",
+            "  手動でのビルド・テスト・リリース作業を排除し、`develop` ブランチへのPRを起点とした\n",
+            "  品質ゲートと、`main` ブランチへのマージを起点としたリリース自動化を提供する。\n",
+            "  （出典：#496 Background）"
+          ]
+        },
+        {
+          "item": [
+            "llmlbプロジェクトでは、SemVerバージョニングに基づくリリースフローが手動で行われていた。",
+            "バージョン更新、CHANGELOG生成、タグ作成、バイナリビルド、GitHub Release公開、developへのバックマージなど、一連の工程を人手で実行していたため、手順漏れやヒューマンエラーのリスクが高かった。",
+            "（出典：#534 Background）"
+          ]
+        },
+        {
+          "item": [
+            "本仕様は、`develop -> main`マージをトリガーとして、タグ作成からマルチプラットフォームバイナリの配布までを完全に自動化するリリースパイプラインを定義する。",
+            "加えて、ホットフィックス用の緊急リリースフローも提供する。",
+            "（出典：#534 Background）"
+          ]
+        },
+        {
+          "item": [
+            "llmlbプロジェクトは、Rust製ロードバランサーとダッシュボード（React SPA）で構成される。",
+            "現在のテストスイートは以下の規模に成長している:（出典：#519 背景）"
+          ]
+        },
+        {
+          "item": "（出典：#519 背景）"
+        },
+        {
+          "group": "利用者と目的"
+        },
+        {
+          "item": [
+            "**自動マージ機能 Complete**：\n",
+            "  **As a** リポジトリメンテナ\n",
+            "  **I want to** 全PRにGitHub自動マージを有効化する\n",
+            "  **So that** Quality Checks合格時にmainへ自動マージされ手動マージ作業が不要になる\n",
+            "  （出典：#585 US-001）"
+          ]
+        },
+        {
+          "item": [
+            "**CI/CDパイプライン Complete**：\n",
+            "  **As a** 開発者\n",
+            "  **I want to** PR品質ゲート、マルチプラットフォームテスト、自動リリース、バイナリ配布の4層パイプラインを利用する\n",
+            "  **So that** コード品質が自動的に担保され一貫したリリースプロセスが確立される\n",
+            "  （出典：#585 US-002）"
+          ]
+        },
+        {
+          "item": [
+            "**完全自動化リリースシステム Complete**：\n",
+            "  **As a** リポジトリメンテナ\n",
+            "  **I want to** develop→mainマージでタグ作成・GitHub Release公開・5プラットフォームバイナリ配布が自動実行される\n",
+            "  **So that** リリース作業が完全に自動化され人為的ミスが排除される\n",
+            "  （出典：#585 US-003）"
+          ]
+        },
+        {
+          "item": [
+            "**包括的E2Eテストスイート強化🔄 In Progress**：\n",
+            "  **As a** 開発者\n",
+            "  **I want to** 全テスト（契約/インテグレーション/E2E/ユニット）とPlaywright E2Eを拡張し全UI・全API・全シナリオを網羅する\n",
+            "  **So that** リグレッションを早期に検出し品質を継続的に保証できる\n",
+            "\n",
+            "  （出典：#585 US-004）"
+          ]
+        },
+        {
+          "item": [
+            "**Dependabot PR自動マージ**：\n",
+            "  **As a** リポジトリメンテナ\n",
+            "  **I want** Dependabot が作成したPRが品質チェック合格後に自動的にマージされること\n",
+            "  **So that** 依存パッケージの更新に手動対応する負担を軽減できる\n",
+            "  （出典：#490 US-1）"
+          ]
+        },
+        {
+          "item": [
+            "**品質チェックの並列実行**：\n",
+            "  **As a** 開発者\n",
+            "  **I want** PR作成時にRust lint、Rustテスト、commitlint、markdownlintが並列実行されること\n",
+            "  **So that** フィードバックを素早く得られ、品質基準を満たさないコードのマージを防止できる\n",
+            "  （出典：#490 US-2）"
+          ]
+        },
+        {
+          "item": [
+            "**ブランチ保護**：\n",
+            "  **As a** リポジトリメンテナ\n",
+            "  **I want** `main`ブランチへのPRが`release/*`または`develop`ブランチからのみ許可されること\n",
+            "  **So that** 不正なブランチからの直接マージを防止できる\n",
+            "  （出典：#490 US-3）"
+          ]
+        },
+        {
+          "item": [
+            "**PR品質ゲート**：\n",
+            "  開発者として、`develop` ブランチへのPR作成時に、コードフォーマット・lint・テスト・\n",
+            "  コミットメッセージ・ドキュメントlintが自動で検証されることで、\n",
+            "  レビュー前に品質基準を満たしていることを保証したい。\n",
+            "  （出典：#496 US-1）"
+          ]
+        },
+        {
+          "item": [
+            "**マルチプラットフォームテスト**：\n",
+            "  開発者として、Rustコードの変更がLinux・macOS・Windowsの全環境で\n",
+            "  テストされることで、クロスプラットフォーム互換性を保証したい。\n",
+            "  （出典：#496 US-2）"
+          ]
+        },
+        {
+          "item": [
+            "**自動リリースとバイナリ配布**：\n",
+            "  メンテナとして、`chore(release): vX.Y.Z` コミットが `main` にマージされた時に、\n",
+            "  タグ作成・GitHub Release作成・マルチプラットフォームバイナリビルドと公開が\n",
+            "  自動で実行されることで、手動リリース作業を排除したい。\n",
+            "  （出典：#496 US-3）"
+          ]
+        },
+        {
+          "item": [
+            "**Dependabot自動マージ**：\n",
+            "  メンテナとして、Dependabotが作成したPRが品質ゲートを通過した場合に\n",
+            "  自動マージされることで、依存関係更新の手間を削減したい。\n",
+            "  （出典：#496 US-4）"
+          ]
+        },
+        {
+          "item": [
+            "**mainブランチ保護**：\n",
+            "  メンテナとして、`main` ブランチへのPRが `develop` または `release/*` ブランチからのみ\n",
+            "  許可されることで、不正な直接マージを防止したい。\n",
+            "  （出典：#496 US-5）"
+          ]
+        },
+        {
+          "item": [
+            "**E2Eテスト**：\n",
+            "  開発者として、ダッシュボード関連の変更時にPlaywright E2Eテストが\n",
+            "  自動実行されることで、UIの回帰を検出したい。\n",
+            "  （出典：#496 US-6）"
+          ]
+        },
+        {
+          "item": [
+            "**開発者がAPIの全エンドポイントをテストで検証できる**：\n",
+            "  **Given** llmlbのOpenAI互換APIが全エンドポイントを公開している\n",
+            "  **When** テストスイートを実行する\n",
+            "  **Then** 全APIエンドポイント（chat/completions, embeddings, audio, images, models, responses）のリクエスト/レスポンス契約が検証される\n",
+            "  （出典：#519 US-001）"
+          ]
+        },
+        {
+          "item": [
+            "**開発者がダッシュボード全画面の動作を検証できる**：\n",
+            "  **Given** ダッシュボードが複数のページ（エンドポイント管理、統計、ログ、ユーザー管理、設定）を持つ\n",
+            "  **When** Playwright E2Eテストを実行する\n",
+            "  **Then** 全画面の主要ワークフロー（CRUD操作、フィルタリング、ソート、ページネーション）が検証される\n",
+            "  （出典：#519 US-002）"
+          ]
+        },
+        {
+          "item": [
+            "**開発者がエンドポイント管理のライフサイクルを検証できる**：\n",
+            "  **Given** llmlbが複数種類のエンドポイント（xLLM, vLLM, Ollama, OpenAI互換）を管理する\n",
+            "  **When** インテグレーションテストを実行する\n",
+            "  **Then** エンドポイントの登録・更新・削除・ヘルスチェック・自動リカバリの全ライフサイクルが検証される\n",
+            "  （出典：#519 US-003）"
+          ]
+        },
+        {
+          "item": [
+            "**開発者が認証・認可フローを検証できる**：\n",
+            "  **Given** llmlbがJWT認証（ダッシュボード）とAPIキー認証（API）の2系統を持つ\n",
+            "  **When** 認証テストスイートを実行する\n",
+            "  **Then** ログイン・登録・招待・セッション管理・APIキーライフサイクル・権限マトリクスが検証される\n",
+            "  （出典：#519 US-004）"
+          ]
+        },
+        {
+          "item": [
+            "**開発者がリグレッションなしにリファクタリングできる**：\n",
+            "  **Given** 包括的テストスイートが存在する\n",
+            "  **When** コードのリファクタリングを実施する\n",
+            "  **Then** テストスイートの実行によりリグレッションが即座に検出される\n",
+            "  （出典：#519 US-005）"
+          ]
+        },
+        {
+          "item": [
+            "**CI/CDパイプラインで品質ゲートとして機能する**：\n",
+            "  **Given** テストスイートがGitHub Actionsで実行される\n",
+            "  **When** PRが作成またはプッシュされる\n",
+            "  **Then** 全テスト（Rust + Playwright）が自動実行され、失敗時にマージがブロックされる\n",
+            "  （出典：#519 US-006）"
+          ]
+        },
+        {
+          "item": [
+            "**通常リリース**：\n",
+            "  **ユーザー**: リポジトリメンテナ\n",
+            "  **ストーリー**: メンテナとして、developブランチに積んだコミットをmainへマージするだけで、バージョンタグ・GitHub Release・マルチプラットフォームバイナリが自動公開されるようにしたい。",
+            "手動でのタグ打ちやバイナリアップロードを不要にしたい。\n",
+            "  **受入シナリオ**:\n",
+            "  - `chore(release): vX.Y.Z`コミットを含むPRがdevelop -> mainにマージされると、release.ymlが起動する\n",
+            "  - Cargo.tomlからバージョンを読み取り、`vX.Y.Z`タグを自動作成する\n",
+            "  - CHANGELOG.mdから該当バージョンのリリースノートを抽出してGitHub Releaseを作成する\n",
+            "  - publish.ymlが起動し、5プラットフォーム（Linux x86_64/arm64、macOS x86_64/arm64、Windows x86_64）のバイナリをビルドする\n",
+            "  - macOSは.pkg、Windowsは.exe(Inno Setup)インストーラーも生成する\n",
+            "  - ビルド成果物がGitHub Releaseに添付される\n",
+            "  （出典：#534 US-1）"
+          ]
+        },
+        {
+          "item": [
+            "**ホットフィックスリリース**：\n",
+            "  **ユーザー**: リポジトリメンテナ\n",
+            "  **ストーリー**: メンテナとして、本番環境の緊急バグに対してmainから直接ホットフィックスブランチを作成し、パッチリリースを迅速に行いたい。\n",
+            "  **受入シナリオ**:\n",
+            "  - `scripts/release/create-hotfix.sh`でmainからhotfix/ブランチを作成できる\n",
+            "  - ホットフィックスPRがmainにマージされると通常リリースと同じ自動化パイプラインが動作する\n",
+            "  - PRゲート（pr-gate.yml）がrelease/またはdevelopブランチ以外からのmainへの直接PRをブロックする\n",
+            "  （出典：#534 US-2）"
+          ]
+        },
+        {
+          "item": [
+            "**リリース準備の自動化**：\n",
+            "  **ユーザー**: リポジトリメンテナ / AIエージェント\n",
+            "  **ストーリー**: `scripts/prepare-release.sh`または`prepare-release.yml`のworkflow_dispatchでリリース準備を開始し、develop -> mainのPR作成とマージを自動化したい。\n",
+            "  **受入シナリオ**:\n",
+            "  - `prepare-release.yml`のworkflow_dispatchでdevelop -> mainのPRが自動作成される\n",
+            "  - 既存PRがある場合は再利用される\n",
+            "  - developブランチからのPRはprepare-release.ymlにより自動マージされる\n",
+            "  （出典：#534 US-3）"
+          ]
+        },
+        {
+          "item": [
+            "**Dependabotの自動マージ**：\n",
+            "  **ユーザー**: プロジェクト\n",
+            "  **ストーリー**: Dependabotが作成した依存関係更新PRを、CI通過後に自動マージさせたい。\n",
+            "  **受入シナリオ**:\n",
+            "  - Dependabotが作成したdevelop向けPRに対してauto-merge.ymlが自動マージを有効化する\n",
+            "  - CIチェック通過後に自動的にマージされる\n",
+            "  （出典：#534 US-4）"
+          ]
+        },
+        {
+          "group": "確認が必要な点"
+        },
+        {
+          "item": [
+            "**U-31**：`main` への PR の入口が原典の中で食い違う。",
+            "#534 US-2 は `hotfix/` ブランチの PR を `main` へマージできるとするが、同じ節と #585 FR-042、現行の `pr-gate.yml` は `release/` と `develop` 以外を拒否する。",
+            "（確認先：PM）"
+          ]
+        },
+        {
+          "item": [
+            "**U-32**：自動マージの対象が異なる。",
+            "#585 US-001 は全 PR、FR-008・FR-043・EC-011 は Dependabot だけ、現行の `auto-merge.yml` は Dependabot とリポジトリ所有者を対象にする。",
+            "（確認先：PM）"
+          ]
+        },
+        {
+          "item": [
+            "**U-33**：Rust テストの OS が異なる。",
+            "#585 FR-004 は ubuntu と windows、#496 US-2 は Linux・macOS・Windows を定める。",
+            "現行の `test.yml` は 3 つの OS で実行する。",
+            "（確認先：PM）"
+          ]
+        },
+        {
+          "item": [
+            "**U-34**：#585 の FR-027〜FR-032 と #519 の AC-009・AC-010・AC-012（安定性、所要時間、フレーク率）は、原典で完了の印が付いていない。",
+            "達成の判定は移行の作業では変えていない。",
+            "（確認先：PM）"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "対象外",
+      "entries": [
+        {
+          "item": "フレークの検出と台帳の規則は test-flake-prevention が定める。"
+        },
+        {
+          "item": "ソースの分割・構造の規則は code-architecture が定める。"
+        }
+      ]
+    },
+    {
+      "heading": "用語",
+      "entries": [
+        {
+          "item": "**品質ゲート**：PR をマージする前に成功が必要な検査の集合。"
+        },
+        {
+          "item": "**契約テスト**：API のステータス、応答の構造、エラーの形式を検証するテスト。"
+        },
+        {
+          "item": "**パス変更検出**：変更されたファイルに応じて、関係の無いジョブを省く仕組み。"
+        }
+      ]
+    },
+    {
+      "heading": "振る舞い",
+      "entries": [
+        {
+          "text": [
+            "```gherkin\n",
+            "Scenario: Dependabot PR自動マージ\n",
+            "  Given Dependabot がdevelopブランチ向けにPRを作成した\n",
+            "  When PRがドラフトでない状態でオープンされた\n",
+            "  Then 自動マージが有効化される\n",
+            "\n",
+            "Scenario: 品質チェック並列実行\n",
+            "  Given developブランチ向けのPRが作成された\n",
+            "  When Lint/Testワークフローがトリガーされた\n",
+            "  Then Rust lint、Rustテスト、commitlint、markdownlintが並列に実行される\n",
+            "  And パス変更検出により無関係なジョブはスキップされる\n",
+            "\n",
+            "Scenario: PR Gateによるブランチ保護\n",
+            "  Given mainブランチ向けのPRが作成された\n",
+            "  When ソースブランチがrelease/*でもdevelopでもない場合\n",
+            "  Then PRがエラーでブロックされる\n",
+            "```"
+          ]
+        },
+        {
+          "text": [
+            "```gherkin\n",
+            "Scenario: PR品質ゲート\n",
+            "  Given developへのPR作成時\n",
+            "  When Rustソースが変更されている\n",
+            "  Then cargo fmt --check、cargo clippy、cargo test が実行される\n",
+            "\n",
+            "Scenario: 自動リリース\n",
+            "  Given chore(release):コミットがmainにマージされた時\n",
+            "  When Cargo.tomlのバージョンが読み取れる\n",
+            "  Then gitタグとGitHub Releaseが自動作成される\n",
+            "\n",
+            "Scenario: マルチプラットフォームバイナリ配布\n",
+            "  Given GitHub Releaseが作成された時\n",
+            "  When タグがv*パターンの場合\n",
+            "  Then 5プラットフォームのバイナリがビルド・公開される\n",
+            "```"
+          ]
+        },
+        {
+          "text": [
+            "```gherkin\n",
+            "Scenario: 通常リリース\n",
+            "  Given chore(release): vX.Y.ZコミットがPRでdevelop→mainにマージされた\n",
+            "  When release.ymlが起動する\n",
+            "  Then タグ自動作成、GitHub Release作成、5プラットフォームバイナリビルドが実行される\n",
+            "  And macOSは.pkg、Windowsは.exeインストーラーも生成される\n",
+            "\n",
+            "Scenario: ホットフィックスリリース\n",
+            "  Given mainからhotfix/ブランチを作成する\n",
+            "  When ホットフィックスPRがmainにマージされる\n",
+            "  Then 通常リリースと同じ自動化パイプラインが動作する\n",
+            "\n",
+            "Scenario: 冪等性\n",
+            "  Given タグが既に存在する場合\n",
+            "  When release.ymlが実行される\n",
+            "  Then タグ作成とリリースがスキップされる（二重リリース防止）\n",
+            "```"
+          ]
+        },
+        {
+          "text": [
+            "```gherkin\n",
+            "Scenario: API契約テストの網羅性\n",
+            "  Given テストスイートが実行された\n",
+            "  When 全契約テストが含まれる\n",
+            "  Then 全REST APIエンドポイントのリクエスト/レスポンス契約が検証される\n",
+            "\n",
+            "Scenario: ダッシュボードE2Eの網羅性\n",
+            "  Given Playwright E2Eが実行された\n",
+            "  When 全UIシナリオが含まれる\n",
+            "  Then ダッシュボードの全主要画面（13画面以上）の主要ワークフローが検証される\n",
+            "\n",
+            "Scenario: テストカバレッジ基準\n",
+            "  Given テストカバレッジが計測された\n",
+            "  When ユニットテストが含まれる\n",
+            "  Then 80%以上のカバレッジが達成される\n",
+            "\n",
+            "Scenario: CI品質ゲート\n",
+            "  Given テストスイートがGitHub Actionsで実行される\n",
+            "  When PRが作成またはプッシュされる\n",
+            "  Then 全テストが自動実行され失敗時にマージがブロックされる\n",
+            "```"
+          ]
+        },
+        {
+          "item": "タグが既に存在する場合 -> リリースをスキップ（FR-003）（出典：#534 Edge Cases）"
+        },
+        {
+          "item": "CHANGELOG.mdが存在しないまたは該当バージョンの記述がない場合 -> デフォルトメッセージ \"Release vX.Y.Z\" を使用（出典：#534 Edge Cases）"
+        },
+        {
+          "item": "develop -> mainのPRが既に存在する場合 -> 既存PRを再利用（出典：#534 Edge Cases）"
+        },
+        {
+          "item": "Dependabot以外のアクターによるPR -> auto-merge.ymlは無視（出典：#534 Edge Cases）"
+        },
+        {
+          "item": "ホットフィックス作業中に未コミット変更がある場合 -> 警告を表示して続行の確認を求める（出典：#534 Edge Cases）"
+        }
+      ]
+    },
+    {
+      "heading": "機能要件",
+      "entries": [
+        {
+          "group": "PR の検査と自動マージ"
+        },
+        {
+          "id": "FR-001",
+          "source": "#585 FR-001",
+          "text": "`develop`ブランチ向けPRでLintワークフローがトリガーされる"
+        },
+        {
+          "id": "FR-002",
+          "source": "#585 FR-002",
+          "text": "`develop`ブランチ向けPRでTestワークフローがトリガーされる"
+        },
+        {
+          "id": "FR-003",
+          "source": "#585 FR-003",
+          "text": "Rust fmt/clippyチェックが実行される（パス変更検出付き）"
+        },
+        {
+          "id": "FR-004",
+          "source": "#585 FR-004",
+          "text": "Rustテストが複数OS（ubuntu, windows）で実行される（パス変更検出付き）"
+        },
+        {
+          "id": "FR-005",
+          "source": "#585 FR-005",
+          "text": "commitlintがConventional Commits準拠を検証する"
+        },
+        {
+          "id": "FR-006",
+          "source": "#585 FR-006",
+          "text": "markdownlintがMarkdownファイルのスタイルを検証する"
+        },
+        {
+          "id": "FR-007",
+          "source": "#585 FR-007",
+          "text": "OpenAI互換APIテストが実行される（パス変更検出付き）"
+        },
+        {
+          "id": "FR-008",
+          "source": "#585 FR-008",
+          "text": "Dependabot PRに対して自動マージが有効化される"
+        },
+        {
+          "id": "FR-009",
+          "source": "#585 FR-009",
+          "text": "ドラフトPRは自動マージ対象外とする"
+        },
+        {
+          "id": "FR-010",
+          "source": "#585 FR-010",
+          "text": "`main`ブランチへのPRソースブランチを制限する"
+        },
+        {
+          "id": "FR-011",
+          "source": "#585 FR-011",
+          "text": "Playwright E2Eテストが実行される（パス変更検出付き）"
+        },
+        {
+          "id": "FR-012",
+          "source": "#585 FR-012",
+          "text": "`main`ブランチ向けPRでCIワークフローがトリガーされる"
+        },
+        {
+          "id": "FR-013",
+          "source": "#585 FR-013",
+          "text": "PR作成時にRustフォーマットチェック（`cargo fmt --check`）を実行する"
+        },
+        {
+          "id": "FR-014",
+          "source": "#585 FR-014",
+          "text": "PR作成時にRust lint（`cargo clippy -- -D warnings`）を実行する"
+        },
+        {
+          "id": "FR-015",
+          "source": "#585 FR-015",
+          "text": "PR作成時にRustテストを複数OSで実行する"
+        },
+        {
+          "id": "FR-016",
+          "source": "#585 FR-016",
+          "text": "PR作成時にcommitlint（Conventional Commits）を検証する"
+        },
+        {
+          "id": "FR-017",
+          "source": "#585 FR-017",
+          "text": "PR作成時にmarkdownlintを実行する"
+        },
+        {
+          "id": "FR-018",
+          "source": "#585 FR-018",
+          "text": "PR作成時にOpenAI互換APIテストを実行する"
+        },
+        {
+          "id": "FR-019",
+          "source": "#585 FR-019",
+          "text": "PR作成時にPlaywright E2Eテストを実行する（ダッシュボード変更時）"
+        },
+        {
+          "id": "FR-020",
+          "source": "#585 FR-020",
+          "text": "`main`への`chore(release):`コミット時にgitタグとGitHub Releaseを自動作成する"
+        },
+        {
+          "id": "FR-021",
+          "source": "#585 FR-021",
+          "text": "`v*`タグ作成時に5プラットフォームのバイナリをビルドしGitHub Releaseに添付する"
+        },
+        {
+          "id": "FR-022",
+          "source": "#585 FR-022",
+          "text": "DependabotのPRに対して自動マージを有効化する"
+        },
+        {
+          "id": "FR-023",
+          "source": "#585 FR-023",
+          "text": "`main`へのPRソースブランチを`develop`または`release/*`に制限する"
+        },
+        {
+          "id": "FR-024",
+          "source": "#585 FR-024",
+          "text": "パス変更検出（paths-filter）により無関係なジョブをスキップする"
+        },
+        {
+          "id": "FR-025",
+          "source": "#585 FR-025",
+          "text": "Rustコードカバレッジを生成しアーティファクトとしてアップロードする"
+        },
+        {
+          "id": "FR-026",
+          "source": "#585 FR-026",
+          "text": "`prepare-release.yml`で`develop`から`main`へのPR作成・自動マージを提供する"
+        },
+        {
+          "id": "FR-027",
+          "source": "#496 FR-003",
+          "text": "PR作成時にRustテスト（`cargo test --all-features --workspace`）を複数OSで実行する"
+        },
+        {
+          "id": "FR-028",
+          "source": "#585 FR-027",
+          "text": "全REST APIエンドポイントに対する契約テストが存在すること"
+        },
+        {
+          "id": "FR-029",
+          "source": "#585 FR-028",
+          "text": [
+            "主要サブシステムがインテグレーションテストでカバーされること（クリティカルパス CP-1〜CP-4。",
+            "CP-1 / CP-4 の末尾区間は #783）"
+          ]
+        },
+        {
+          "id": "FR-030",
+          "source": "#585 FR-029",
+          "text": "認証フロー、APIキー管理等のE2Eシナリオがテストされること"
+        },
+        {
+          "id": "FR-031",
+          "source": "#585 FR-030",
+          "text": "ダッシュボードの全画面・認証フロー・APIワークフローがPlaywrightテストでカバーされること"
+        },
+        {
+          "id": "FR-032",
+          "source": "#585 FR-031",
+          "text": "UIコンポーネントの表示・動作がテストされること（コンポーネントテスト層、#782）"
+        },
+        {
+          "id": "FR-033",
+          "source": "#585 FR-032",
+          "text": "コアロジックがユニットテストでカバーされること"
+        },
+        {
+          "id": "FR-034",
+          "source": "#585 FR-028",
+          "text": [
+            "の対象は PM 裁定（2026-09-27、本 Issue のコメント 5855510746）が定めた 4 系統のクリティカルパスとする。\n",
+            "\n",
+            "| # | 系統 | 範囲 |\n",
+            "|---|---|---|\n",
+            "| CP-1 | 推論プロキシ | 受信 → エンドポイント選択（TPS 優先）→ 上流転送 → ストリーミング応答 → TPS 計測・EMA 更新 |\n",
+            "| CP-2 | エンドポイント生死管理 | 登録 → ヘルスチェック → オフライン検出（TPS 0.0 リセット）→ 復帰 → 振り分け対象への再投入 |\n",
+            "| CP-3 | 認証 | JWT ログインと APIキー認証の成功・失敗・期限切れ |\n",
+            "| CP-4 | モデルカタログ同期 | エンドポイントのモデル一覧取得 → カタログ反映 → canonical 名の正規化 |\n",
+            "\n",
+            "各系統は、個々の部品が正しいことではなく**経路として繋がっていること**を integration テストで検証する。\n",
+            "TPS はルーティング判断の入力、canonical 名はモデル指定の解決結果であり、どちらも\n",
+            "「部品単位では正しいが経路では配線されていない」が成立しうるため、unit テストだけでは退行を検出できない。\n",
+            "\n",
+            "- CP-1: プロキシ経由でストリーミング応答が完了した結果として、エンドポイント×モデルの TPS が計測され、\n",
+            "  以降の完了で指数移動平均（α=0.2）として更新されること。",
+            "負荷分散の内部状態を直接操作する検証は対象外とする。\n",
+            "- CP-4: エンドポイントが報告したエンジン固有のモデル ID が、同期後のカタログで canonical 名として解決され、\n",
+            "  canonical 名を指定した推論リクエストがそのエンドポイントへ届くこと。\n",
+            "- 追加したテストは、該当の配線を外すと失敗することを確認してから受け入れること（緑のまま壊れるテストを防ぐ）。\n",
+            "- テストは develop 向け PR の CI で常時実行されること。\n",
+            "\n",
+            "```gherkin\n",
+            "Scenario: CP-1 プロキシ経由の TPS 計測と EMA 更新\n",
+            "  Given TPS 未計測のエンドポイントが登録されている\n",
+            "  When プロキシ経由のストリーミング応答が完了する\n",
+            "  Then そのエンドポイント×モデルの TPS が計測される\n",
+            "  And 2 回目の完了で TPS が指数移動平均（α=0.2）として更新される\n",
+            "\n",
+            "Scenario: CP-4 モデル同期後の canonical 正規化\n",
+            "  Given エンドポイントがエンジン固有のモデル ID を報告する\n",
+            "  When モデル同期が完了する\n",
+            "  Then カタログ上でそのモデルが canonical 名として解決される\n",
+            "  And canonical 名を指定した推論リクエストがそのエンドポイントへ届く\n",
+            "```"
+          ]
+        },
+        {
+          "id": "FR-035",
+          "source": "#585 FR-030",
+          "text": [
+            "とは別の層として扱う。",
+            "E2E は起動・ビルド・ブラウザを要するため、\n",
+            "コンポーネント単位の退行を安価に検出する層を別に持つ。\n",
+            "\n",
+            "- ダッシュボードはコンポーネント単位のテスト実行基盤を持ち、`pnpm --filter @llm/dashboard test` で実行できること。\n",
+            "- 主要画面について、描画されること、空 / ローディング / エラー状態が切り替わること、\n",
+            "  主要な操作のハンドラが呼ばれることを検証すること。",
+            "対象画面と対象外（理由付き）を明示すること。\n",
+            "- コンポーネントテストは `make dashboard-checks` に含まれ、develop 向け PR の CI で常時実行されること\n",
+            "  （パス変更検出でスキップしない。",
+            "CI に入っていないガードは壊れる: #769, #771）。\n",
+            "- 検証層の役割分担（コンポーネントテスト / `llmlb/tests/ui/` のソーステキスト検査 / Playwright E2E）を\n",
+            "  `docs/` に記載し、同じ検証の二重化と書き漏れを防ぐこと。\n",
+            "\n",
+            "```gherkin\n",
+            "Scenario: コンポーネントテストの実行\n",
+            "  Given ダッシュボードの依存がインストールされている\n",
+            "  When pnpm --filter @llm/dashboard test を実行する\n",
+            "  Then サーバー起動・ビルド・ブラウザなしでコンポーネントテストが実行される\n",
+            "\n",
+            "Scenario: 画面状態の切り替え\n",
+            "  Given 主要画面のコンポーネントテストが存在する\n",
+            "  When データ取得がローディング / 空 / エラー / 成功のいずれかになる\n",
+            "  Then 画面がそれぞれの状態に対応する表示へ切り替わることが検証される\n",
+            "\n",
+            "Scenario: CI での常時実行\n",
+            "  Given develop 向けの PR が作成された\n",
+            "  When Lint ワークフローが実行される\n",
+            "  Then ダッシュボードのコンポーネントテストがパス変更の有無にかかわらず実行される\n",
+            "```"
+          ]
+        },
+        {
+          "id": "FR-036",
+          "title": "Rust契約テストの網羅性",
+          "source": "#519 FR-001",
+          "text": [
+            "全REST APIエンドポイントに対する契約テストが存在すること。",
+            "各テストはHTTPステータスコード、レスポンスボディの構造、エラーレスポンスの形式を検証する。"
+          ]
+        },
+        {
+          "id": "FR-037",
+          "title": "Rustインテグレーションテストの網羅性",
+          "source": "#519 FR-002",
+          "text": "エンドポイント管理、モデルルーティング、負荷分散、リクエストキャプチャ、ヘルスモニタリングなどの主要サブシステムがインテグレーションテストでカバーされること。"
+        },
+        {
+          "id": "FR-038",
+          "title": "Rust E2Eテストの網羅性",
+          "source": "#519 FR-003",
+          "text": "認証フロー、APIキー管理、ダッシュボード操作、画像処理、音声処理などのエンドツーエンドシナリオがテストされること。"
+        },
+        {
+          "id": "FR-039",
+          "title": "Playwright E2Eテストの網羅性",
+          "source": "#519 FR-004",
+          "text": "ダッシュボードの全画面（ヘッダー、統計、エンドポイント詳細、ログ、履歴、ユーザー管理、設定）、認証フロー（ログイン、登録、セッション管理）、APIワークフロー（APIキーライフサイクル、SSEストリーミング、権限マトリクス）がPlaywrightテストでカバーされること。"
+        },
+        {
+          "id": "FR-040",
+          "title": "UIコンポーネントテストの網羅性",
+          "source": "#519 FR-005",
+          "text": "テーマエフェクト、レスポンシブレイアウト、モーダル、バナー、タブ配置などのUIコンポーネントの表示・動作がテストされること。"
+        },
+        {
+          "id": "FR-041",
+          "title": "ユニットテストの網羅性",
+          "source": "#519 FR-006",
+          "text": "パスワードハッシュ、JWT処理、IP正規化、エンドポイント型検出、レイテンシルーティング、バリデーションなどのコアロジックがユニットテストでカバーされること。"
+        },
+        {
+          "id": "FR-042",
+          "source": "#585 FR-033",
+          "text": "release.ymlはmainブランチへのpushで起動しリリースジョブを実行する"
+        },
+        {
+          "id": "FR-043",
+          "source": "#585 FR-034",
+          "text": "Cargo.tomlからバージョンを読み取りvX.Y.Z形式のGitタグを作成する"
+        },
+        {
+          "id": "FR-044",
+          "source": "#585 FR-035",
+          "text": "タグが既に存在する場合はタグ作成とリリースをスキップする（冪等性）"
+        },
+        {
+          "id": "FR-045",
+          "source": "#585 FR-036",
+          "text": "CHANGELOG.mdからリリースノートを抽出してGitHub Releaseのbodyに使用する"
+        },
+        {
+          "id": "FR-046",
+          "source": "#585 FR-037",
+          "text": "publish.ymlは5プラットフォームのバイナリをクロスコンパイルする"
+        },
+        {
+          "id": "FR-047",
+          "source": "#585 FR-038",
+          "text": "Unix系はtar.gz、Windowsはzipでアーカイブし内容を検証する"
+        },
+        {
+          "id": "FR-048",
+          "source": "#585 FR-039",
+          "text": "macOSは.pkgインストーラー、WindowsはInno Setup .exeインストーラーを生成する"
+        },
+        {
+          "id": "FR-049",
+          "source": "#585 FR-040",
+          "text": "ビルド成果物をGitHub Releaseに添付する"
+        },
+        {
+          "id": "FR-050",
+          "source": "#585 FR-041",
+          "text": "prepare-release.ymlはdevelop→mainのPR作成と自動マージを行う"
+        },
+        {
+          "id": "FR-051",
+          "source": "#585 FR-042",
+          "text": "pr-gate.ymlはrelease/またはdevelop以外からのmainへのPRをブロックする"
+        },
+        {
+          "id": "FR-052",
+          "source": "#585 FR-043",
+          "text": "auto-merge.ymlはDependabotのdevelop向けPRの自動マージを有効化する"
+        },
+        {
+          "id": "FR-053",
+          "source": "#585 FR-044",
+          "text": "release.ymlからpublish.ymlを明示的にディスパッチする"
+        },
+        {
+          "id": "FR-054",
+          "source": "#534 FR-001",
+          "text": "release.ymlはmainブランチへのpushで起動し、`chore(release):`または`from akiojin/release/`を含むコミットメッセージを検出してリリースジョブを実行する"
+        },
+        {
+          "id": "FR-055",
+          "source": "#534 FR-005",
+          "text": "publish.ymlはタグプッシュまたはworkflow_dispatchで起動し、5プラットフォームのバイナリをクロスコンパイルする"
+        },
+        {
+          "id": "FR-056",
+          "source": "#534 FR-012",
+          "text": "GITHUB_TOKENで作成されたタグは他ワークフローをトリガーしないため、release.ymlからpublish.ymlを明示的にディスパッチする"
+        },
+        {
+          "id": "FR-057",
+          "source": "#534 NFR-005",
+          "text": "ホットフィックススクリプトは対話型UIで安全なガイダンスを提供する"
+        },
+        {
+          "id": "FR-058",
+          "source": "#585 NFR-002",
+          "text": "セキュリティ（基準：PERSONAL_ACCESS_TOKENはGitHub Secretsで管理）"
+        },
+        {
+          "id": "FR-059",
+          "source": "#585 NFR-003",
+          "text": "冪等性（基準：ワークフローの再実行が安全に行える）"
+        },
+        {
+          "id": "FR-060",
+          "source": "#585 NFR-004",
+          "text": "可観測性（基準：各ステップでログメッセージを出力しスキップ理由を明示する）"
+        },
+        {
+          "id": "FR-061",
+          "source": "#585 NFR-006",
+          "text": "並行実行制御（基準：同一ブランチの並行実行はconcurrencyグループで制御し旧実行をキャンセル）"
+        },
+        {
+          "id": "FR-062",
+          "source": "#585 NFR-007",
+          "text": "ビルドマトリクス（基準：fail-fast: falseで全プラットフォームの結果を収集）"
+        },
+        {
+          "id": "FR-063",
+          "source": "#585 NFR-008",
+          "text": "テストシリアル実行（基準：Rustテストは--test-threads=1でシリアル実行しポート競合を回避）"
+        },
+        {
+          "id": "FR-064",
+          "source": "#585 NFR-010",
+          "text": "テスト独立性（基準：各テストは他のテストに依存せず単独で実行可能）"
+        },
+        {
+          "id": "FR-065",
+          "source": "#585 NFR-012",
+          "text": "テスト保守性（基準：テストヘルパー・フィクスチャを共通化し新テスト追加時のボイラープレートを最小化）"
+        },
+        {
+          "id": "FR-066",
+          "source": "#585 NFR-013",
+          "text": "リリース並行実行制御（基準：リリースワークフローは同一refに対して並行実行しない）"
+        },
+        {
+          "id": "FR-067",
+          "source": "#585 NFR-014",
+          "text": "スタティックリンク（基準：Linux muslターゲットはcrossを使用してスタティックリンク）"
+        },
+        {
+          "id": "FR-068",
+          "source": "#585 NFR-015",
+          "text": "手動実行フォールバック（基準：ワークフローはworkflow_dispatchによる手動実行もサポート）"
+        },
+        {
+          "id": "FR-069",
+          "title": "テスト独立性",
+          "source": "#519 NFR-002",
+          "text": [
+            "各テストは他のテストに依存せず、単独で実行可能であること。",
+            "テスト間の状態共有を排除する。"
+          ]
+        },
+        {
+          "id": "FR-070",
+          "title": "CIパイプライン互換性",
+          "source": "#519 NFR-005",
+          "text": "GitHub Actionsのワークフロー（`quality-checks`）で全テストが正常に実行されること。"
+        },
+        {
+          "id": "FR-071",
+          "source": "#585 EC-001",
+          "text": "Dependabot PRがドラフト状態の場合、自動マージは有効化されない"
+        },
+        {
+          "id": "FR-072",
+          "source": "#585 EC-002",
+          "text": "PERSONAL_ACCESS_TOKENシークレットが未設定の場合、自動マージステップが失敗する"
+        },
+        {
+          "id": "FR-073",
+          "source": "#585 EC-003",
+          "text": "Rustファイルに変更がない場合、Rust lint/testジョブはスキップされる"
+        },
+        {
+          "id": "FR-074",
+          "source": "#585 EC-004",
+          "text": "E2Eテスト関連ファイルに変更がない場合、Playwrightテストはスキップされる"
+        },
+        {
+          "id": "FR-075",
+          "source": "#585 EC-005",
+          "text": "Rust関連ファイルに変更がない場合、Rustテスト・ジョブはスキップされる"
+        },
+        {
+          "id": "FR-076",
+          "source": "#585 EC-006",
+          "text": "タグが既に存在する場合、リリースワークフローは重複作成をスキップする"
+        },
+        {
+          "id": "FR-077",
+          "source": "#585 EC-007",
+          "text": "GITHUB_TOKENで作成されたタグは他ワークフローをトリガーしない → release.ymlがpublish.ymlを明示的にディスパッチ"
+        },
+        {
+          "id": "FR-078",
+          "source": "#585 EC-008",
+          "text": "macOSインストーラーとWindowsインストーラーはビルドマトリクスに応じて条件付き実行"
+        },
+        {
+          "id": "FR-079",
+          "source": "#585 EC-009",
+          "text": "CHANGELOG.mdが存在しない/該当バージョンの記述がない → デフォルトメッセージを使用"
+        },
+        {
+          "id": "FR-080",
+          "source": "#585 EC-010",
+          "text": "develop→mainのPRが既に存在する場合 → 既存PRを再利用"
+        },
+        {
+          "id": "FR-081",
+          "source": "#585 EC-011",
+          "text": "Dependabot以外のアクターによるPR → auto-merge.ymlは無視"
+        },
+        {
+          "id": "FR-082",
+          "source": "#585 EC-012",
+          "text": "ホットフィックス作業中に未コミット変更がある場合 → 警告表示して続行確認"
+        },
+        {
+          "id": "FR-083",
+          "source": "#496 Edge Cases",
+          "text": "OpenAI互換APIテストはRust変更時のみ実行される"
+        },
+        {
+          "group": "テストの範囲"
+        },
+        {
+          "group": "リリース"
+        },
+        {
+          "group": "品質・安全・互換の条件"
+        },
+        {
+          "group": "境界条件"
+        }
+      ]
+    },
+    {
+      "heading": "受け入れ基準",
+      "entries": [
+        {
+          "id": "AC-001",
+          "title": "Dependabot PR自動マージ",
+          "source": "#490 AS-1",
+          "text": [
+            "**Given** Dependabot が`develop`ブランチ向けにPRを作成した\n",
+            "- **When** PRがドラフトでない状態でオープン/同期/再オープン/レビュー準備完了になった\n",
+            "- **Then** `gh pr merge --auto --merge`で自動マージが有効化される（検証方法：GitHub Actions の実行結果と `make quality-checks`）"
+          ]
+        },
+        {
+          "id": "AC-002",
+          "title": "品質チェック並列実行",
+          "source": "#490 AS-2",
+          "text": [
+            "**Given** `develop`ブランチ向けのPRが作成された\n",
+            "- **When** Lint/Testワークフローがトリガーされた\n",
+            "- **Then** Rust lint、Rustテスト、commitlint、markdownlintが並列に実行される\n",
+            "- **And** パス変更検出により、関連ファイルが変更されていない場合はスキップされる（検証方法：GitHub Actions の実行結果と `make quality-checks`）"
+          ]
+        },
+        {
+          "id": "AC-003",
+          "title": "PR Gateによるブランチ保護",
+          "source": "#490 AS-3",
+          "text": [
+            "**Given** `main`ブランチ向けのPRが作成された\n",
+            "- **When** ソースブランチが`release/*`でも`develop`でもない場合\n",
+            "- **Then** PRがエラーでブロックされる（検証方法：GitHub Actions の実行結果と `make quality-checks`）"
+          ]
+        },
+        {
+          "id": "AC-004",
+          "source": "#490 SC-001",
+          "text": "Dependabot PRが品質チェック合格後に自動マージされる（検証方法：Dependabot PRの自動マージ動作を確認）"
+        },
+        {
+          "id": "AC-005",
+          "source": "#490 SC-002",
+          "text": "品質チェックが並列実行され、全て合格する（検証方法：PRのChecksタブで全ジョブの合格を確認）"
+        },
+        {
+          "id": "AC-006",
+          "source": "#490 SC-003",
+          "text": "`main`ブランチへの不正PRがブロックされる（検証方法：非許可ブランチからのPR作成を試行し、エラーを確認）"
+        },
+        {
+          "id": "AC-007",
+          "source": "#490 SC-004",
+          "text": "パス変更検出が正しく動作する（検証方法：Rust以外のファイルのみ変更したPRでRustジョブがスキップされることを確認）"
+        },
+        {
+          "id": "AC-008",
+          "source": "#496 Acceptance Scenarios",
+          "text": "Given `develop` へのPR作成時、When Rustソースが変更されている、Then `cargo fmt --check`、`cargo clippy`、`cargo test` が実行される（検証方法：GitHub Actions の実行結果と `make quality-checks`）"
+        },
+        {
+          "id": "AC-009",
+          "source": "#496 Acceptance Scenarios",
+          "text": "Given `develop` へのPR作成時、When コミットが含まれる、Then commitlint（Conventional Commits）が検証される（検証方法：GitHub Actions の実行結果と `make quality-checks`）"
+        },
+        {
+          "id": "AC-010",
+          "source": "#496 Acceptance Scenarios",
+          "text": "Given `develop` へのPR作成時、When Markdownファイルが含まれる、Then markdownlintが実行される（検証方法：GitHub Actions の実行結果と `make quality-checks`）"
+        },
+        {
+          "id": "AC-011",
+          "source": "#496 Acceptance Scenarios",
+          "text": "Given `chore(release):` コミットが `main` にマージされた時、When Cargo.tomlのバージョンが読み取れる、Then gitタグとGitHub Releaseが自動作成される（検証方法：GitHub Actions の実行結果と `make quality-checks`）"
+        },
+        {
+          "id": "AC-012",
+          "source": "#496 Acceptance Scenarios",
+          "text": "Given GitHub Releaseが作成された時、When タグが `v*` パターンの場合、Then 5プラットフォーム（linux-x86_64, linux-arm64, windows-x86_64, macos-x86_64, macos-arm64）のバイナリがビルド・公開される（検証方法：GitHub Actions の実行結果と `make quality-checks`）"
+        },
+        {
+          "id": "AC-013",
+          "source": "#496 Acceptance Scenarios",
+          "text": "Given DependabotがPRを作成した時、When PRがdraftでない、Then 自動マージが有効化される（検証方法：GitHub Actions の実行結果と `make quality-checks`）"
+        },
+        {
+          "id": "AC-014",
+          "source": "#496 Acceptance Scenarios",
+          "text": "Given `main` へのPR作成時、When ソースブランチが `develop` でも `release/*` でもない、Then PRがブロックされる（検証方法：GitHub Actions の実行結果と `make quality-checks`）"
+        },
+        {
+          "id": "AC-015",
+          "source": "#496 Acceptance Scenarios",
+          "text": "Given ダッシュボード関連ファイルが変更された時、When E2Eパス検出で対象と判定される、Then Playwrightテストが実行される（検証方法：GitHub Actions の実行結果と `make quality-checks`）"
+        },
+        {
+          "id": "AC-016",
+          "source": "#496 SC-001",
+          "text": "`develop` へのPRで全品質ゲートが自動実行される（検証方法：リリースのワークフローの実行結果）"
+        },
+        {
+          "id": "AC-017",
+          "source": "#496 SC-002",
+          "text": "リリースコミットが `main` にマージされると、手動操作なしでGitHub Releaseとバイナリが公開される（検証方法：リリースのワークフローの実行結果）"
+        },
+        {
+          "id": "AC-018",
+          "source": "#496 SC-003",
+          "text": "5プラットフォーム（linux-x86_64, linux-arm64, windows-x86_64, macos-x86_64, macos-arm64）のバイナリが配布される（検証方法：リリースのワークフローの実行結果）"
+        },
+        {
+          "id": "AC-019",
+          "source": "#496 SC-004",
+          "text": "Dependabot PRが品質ゲート通過後に自動マージされる（検証方法：リリースのワークフローの実行結果）"
+        },
+        {
+          "id": "AC-020",
+          "source": "#534 SC-001",
+          "text": "develop -> mainマージ時にタグ・Release・バイナリが人手なしで公開される（検証方法：リリースのワークフローの実行結果）"
+        },
+        {
+          "id": "AC-021",
+          "source": "#534 SC-002",
+          "text": "5プラットフォーム全てのバイナリがGitHub Releaseに添付される（検証方法：リリースのワークフローの実行結果）"
+        },
+        {
+          "id": "AC-022",
+          "source": "#534 SC-003",
+          "text": "macOS(.pkg)とWindows(.exe)のインストーラーが生成される（検証方法：リリースのワークフローの実行結果）"
+        },
+        {
+          "id": "AC-023",
+          "source": "#534 SC-004",
+          "text": "同一バージョンの二重リリースが発生しない（検証方法：リリースのワークフローの実行結果）"
+        },
+        {
+          "id": "AC-024",
+          "source": "#534 SC-005",
+          "text": "ホットフィックスフローがmainから分岐して正常に動作する（検証方法：リリースのワークフローの実行結果）"
+        },
+        {
+          "id": "AC-025",
+          "title": "API契約テストカバレッジ",
+          "source": "#519 SC-001",
+          "text": [
+            "全REST APIエンドポイント（v1/chat/completions, v1/embeddings, v1/audio/*, v1/images/*, v1/models, v1/responses, v0/system等）に対する契約テストが存在する。",
+            "（検証方法：GitHub Actions の実行結果と `make quality-checks`）"
+          ]
+        },
+        {
+          "id": "AC-026",
+          "title": "ダッシュボードE2Eカバレッジ",
+          "source": "#519 SC-002",
+          "text": [
+            "ダッシュボードの全主要画面（13画面以上）に対するPlaywright E2Eテストが存在する。",
+            "（検証方法：GitHub Actions の実行結果と `make quality-checks`）"
+          ]
+        },
+        {
+          "id": "AC-027",
+          "title": "インテグレーションテストカバレッジ",
+          "source": "#519 SC-003",
+          "text": [
+            "エンドポイント管理の全CRUD操作、モデルルーティング、負荷分散アルゴリズム、ヘルスチェック機構がインテグレーションテストでカバーされている。",
+            "（検証方法：GitHub Actions の実行結果と `make quality-checks`）"
+          ]
+        },
+        {
+          "id": "AC-028",
+          "source": "#585 SC-001",
+          "text": "Rustテストが650件以上存在し全テストがパスする（検証方法：GitHub Actions の実行結果と `make quality-checks`）"
+        },
+        {
+          "id": "AC-029",
+          "source": "#585 SC-002",
+          "text": "Playwright E2Eテストスペックが30ファイル以上存在する（検証方法：GitHub Actions の実行結果と `make quality-checks`）"
+        },
+        {
+          "id": "AC-030",
+          "source": "#585 SC-003",
+          "text": "make quality-checksが安定して成功する（フレイキーテスト失敗率1%未満）（検証方法：GitHub Actions の実行結果と `make quality-checks`）"
+        },
+        {
+          "id": "AC-031",
+          "source": "#585 受入 US-004",
+          "text": [
+            "統合テストがクリティカルパスの 100% を、ユニットテストがカバレッジの 80% 以上を満たす。",
+            "【原典では未完了の印】（検証方法：`make coverage` と統合テスト）"
+          ]
+        },
+        {
+          "id": "AC-032",
+          "source": "#519 受入 AC-015",
+          "text": [
+            "テストのために、認証を省くフラグや環境変数を使わない。",
+            "（検証方法：コードの確認）"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "非機能要件",
+      "entries": [
+        {
+          "id": "NF-001",
+          "source": "#585 NFR-001",
+          "text": "ワークフロー実行時間（スキップジョブ）（基準：パス変更検出によりスキップ可能なジョブは30秒以内に完了）"
+        },
+        {
+          "id": "NF-002",
+          "source": "#585 NFR-005",
+          "text": "CI実行時間（基準：個別ワークフロー10分以内を目標）"
+        },
+        {
+          "id": "NF-003",
+          "source": "#585 NFR-009",
+          "text": "テスト実行時間（基準：全Rustテストスイートが10分以内に完了すること）"
+        },
+        {
+          "id": "NF-004",
+          "source": "#585 NFR-011",
+          "text": "テスト信頼性（基準：フレイキーテスト発生率を1%未満に保つ）"
+        }
+      ]
+    },
+    {
+      "heading": "依存仕様",
+      "entries": [
+        {
+          "text": "なし"
+        }
+      ]
+    },
+    {
+      "heading": "変更履歴",
+      "entries": [
+        {
+          "version": 1,
+          "revision": 1,
+          "text": [
+            "（2027-01-01）：初版。",
+            "Issue #1094：#585 の CI・テスト・リリースの要件と、統合元 #490・#496・#519・#534 の要件を移した。"
+          ]
+        }
+      ]
+    }
+  ]
+}

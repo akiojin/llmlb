@@ -1,0 +1,430 @@
+{
+  "id": "endpoint-request-order",
+  "title": "Endpoints 一覧の最終リクエスト受付順",
+  "area": "dashboard",
+  "version": 1,
+  "revision": 1,
+  "status": "current",
+  "depends_on": [
+    "web-ui",
+    "load-balancing"
+  ],
+  "issues": [
+    944
+  ],
+  "supersedes_issues": [
+    944
+  ],
+  "intro": [],
+  "sections": [
+    {
+      "heading": "目的と対象範囲",
+      "entries": [
+        {
+          "item": [
+            "Endpoints を実際のリクエストを最後に受けた順に並べたいというユーザー依頼。",
+            "リアルタイムでなく既存画面更新の反映でよい。",
+            "現在の last_seen はヘルスチェック時刻なので、この用途へ流用しない。",
+            "親 Issue #582 の Dashboard/Web UI 要件へ連結する独立配送単位とする。",
+            "（出典：#944 背景（BODY））"
+          ]
+        },
+        {
+          "group": "利用者と目的"
+        },
+        {
+          "item": [
+            "運用者として、最後に利用されたエンドポイントから順に確認したい。\n",
+            "    - Given A/B/C があり B の開始時刻が最も新しく C は未受信、When 一覧を初期表示、Then B/A/C の順になる。\n",
+            "    - Given 同時刻の2台がある、When 画面更新、Then 決定的な同値順を維持する。\n",
+            "  （出典：#944 US-001（BODY））"
+          ]
+        },
+        {
+          "item": [
+            "運用者として、更新や再起動後も実際の利用順を確認したい。\n",
+            "    - Given 記録済みの最終日時、When サーバー再起動、Then 同じ並びを復元できる。\n",
+            "    - Given 長時間実行中の古いリクエスト、When それが後から完了、Then 新しい開始の順を上書きしない。\n",
+            "  （出典：#944 US-002（BODY））"
+          ]
+        },
+        {
+          "item": [
+            "運用者として、既存の検索・フィルター・列ソートも使いたい。\n",
+            "    - Given 検索/フィルター/明示列ソート、When データ更新、Then 指定した一覧条件を維持する。\n",
+            "  （出典：#944 US-003（BODY））"
+          ]
+        },
+        {
+          "group": "進み具合と残りの作業（2027-01-01 時点）"
+        },
+        {
+          "item": [
+            "develop には未配送で、#944 は Open である。",
+            "実装は作業ブランチ `work/issue-944`（`2f17d0cf`）に保全されている。",
+            "（出典：#944 2026-11-02 の保全裁定）"
+          ]
+        },
+        {
+          "item": [
+            "AC-1〜AC-5 は作業ブランチで確認した印が付いている。",
+            "AC-6 と AC-7 は未完了である。",
+            "（出典：#944 受け入れ基準）"
+          ]
+        },
+        {
+          "item": [
+            "配送は、正式な明暗の測定に対応する gwt の版を確認した後、同じ担当・ブランチで再開する。",
+            "（出典：#944 2026-11-02 の保全裁定）"
+          ]
+        },
+        {
+          "item": [
+            "完了の印：T001 [US-001/US-002] 開始経路と型/DB/API境界を確認し、FR-001/002のAC-1/2/3の回帰テストを追加する。",
+            "（出典：#944 実装タスク）"
+          ]
+        },
+        {
+          "item": [
+            "完了の印：T002 [US-001/US-002] nullable日時の移行、同時更新で最新値を保持する永続記録、API追加を実装する（AC-1/2/3）。",
+            "（出典：#944 実装タスク）"
+          ]
+        },
+        {
+          "item": [
+            "完了の印：T003 [US-001/US-003] FR-003/004の表示順・未受信末尾・同値順・全件sort後のページ分割と既存検索/フィルター/列ソートを検証し、VMを実装する（AC-4/5）。",
+            "（出典：#944 実装タスク）"
+          ]
+        },
+        {
+          "item": [
+            "完了の印：T004 [US-002] 再起動と長時間/streamingを含む全対象リクエスト経路の開始・完了の意味を検証する（AC-1/2/3）。",
+            "（出典：#944 実装タスク）"
+          ]
+        },
+        {
+          "item": [
+            "未完了：T005 [US-001/US-003] 明暗テーマのheadedブラウザで一覧/更新/操作を確認し、必要な検証をPASSにする（AC-6）。",
+            "（出典：#944 実装タスク）"
+          ]
+        },
+        {
+          "item": [
+            "未完了：T006 親 Issue #582 の spec / plan / tasks に追加/結果を反映しreadbackする（AC-7）。",
+            "（出典：#944 実装タスク）"
+          ]
+        },
+        {
+          "item": [
+            "未完了：T007 変更とWorkを確定し、commit/push後のfresh検証、Ready PR、CI/review/merge gateを通じて配送する。",
+            "（出典：#944 実装タスク）"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "対象外",
+      "entries": [
+        {
+          "item": [
+            "Playground の会話の保存は `playground-conversation` が定める。",
+            "本仕様は Endpoints 一覧の並び順だけを扱う。"
+          ]
+        },
+        {
+          "item": [
+            "追加のリアルタイム配信方式、負荷分散のルーティング優先度の変更、グラフ指標の変更。",
+            "（出典：#944 Out of Scope（BODY））"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "用語",
+      "entries": [
+        {
+          "item": [
+            "最終リクエスト日時: エンドポイントへ最後に割り当てた実リクエストの開始時刻。",
+            "完了/ヘルスチェックとは区別する。",
+            "（出典：#944 ユビキタス言語（BODY））"
+          ]
+        },
+        {
+          "item": [
+            "未受信: 最終リクエスト日時を持たない状態。",
+            "既存データも null として扱う。",
+            "（出典：#944 ユビキタス言語（BODY））"
+          ]
+        },
+        {
+          "item": [
+            "既定順: ユーザーが別の列ソートを選択する前の一覧順。",
+            "（出典：#944 ユビキタス言語（BODY））"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "振る舞い",
+      "entries": [
+        {
+          "item": [
+            "未受信と既存DBレコードはnullのまま末尾。",
+            "同時刻/null同士は明示した副キーで安定化。",
+            "並行開始は最新値を保持し、長時間streamの完了で古い時刻へ戻さない。",
+            "未割当拒否とhealthチェックで最近扱いしない。",
+            "検索・フィルター・ページ跨ぎにも同じ既定順を適用する。",
+            "（出典：#944 Edge Cases（BODY））"
+          ]
+        },
+        {
+          "item": [
+            "PM default ruling (override available): 実リクエスト開始時刻の降順を既定とし、未受信は末尾、同値は既存の安定キーで解決する。",
+            "既存画面更新へ統合する。",
+            "（出典：#944 Notes（BODY））"
+          ]
+        },
+        {
+          "group": "実装の計画（原典の記録）"
+        },
+        {
+          "item": [
+            "Endpoint に nullable の最終リクエスト日時を追加。",
+            "既存データはnull、UTC表現とする。",
+            "書き込みは実リクエストの開始でのみ更新し、同時更新は最新値のmaxを保持する。",
+            "APIは同じ意味の追加fieldを返す。",
+            "last_seen は既存の意味を維持する。",
+            "負荷に対するDB書き込み方法は既存のrequest記録/metrics構造を調査して決定し、記録漏れ/順序逆転を防ぐ。",
+            "（出典：#944 Data Model / Contract（計画））"
+          ]
+        },
+        {
+          "item": [
+            "現行の開始計測、永続化、全API経路、既定ソート/ユーザー選択状態を確認し、回帰テストを先に用意する。",
+            "（出典：#944 Phased Implementation（計画））"
+          ]
+        },
+        {
+          "item": [
+            "型/DB移行/永続記録とAPI追加を一体で実装する。",
+            "再起動・並行更新を検証する。",
+            "（出典：#944 Phased Implementation（計画））"
+          ]
+        },
+        {
+          "item": [
+            "UI既定順とnull/同値比較を実装し、既存更新/フィルター/列ソートを維持する。",
+            "（出典：#944 Phased Implementation（計画））"
+          ]
+        },
+        {
+          "item": [
+            "テスト、明暗のheaded確認、親 Issue #582 のspec/plan/tasksの更新、通常配送を行う。",
+            "（出典：#944 Phased Implementation（計画））"
+          ]
+        },
+        {
+          "item": [
+            "型/SQLite: `types/endpoint.rs`、`db/endpoints.rs`、新規 nullable migration。",
+            "（出典：#944 実装境界と分析結果（計画））"
+          ]
+        },
+        {
+          "item": [
+            "開始/キャッシュ: `balancer/manager.rs::begin_request`、`registry/endpoints.rs`。\n",
+            "    OpenAI互換/Anthropic/Responses/proxy の既存呼出点を維持する。\n",
+            "  （出典：#944 実装境界と分析結果（計画））"
+          ]
+        },
+        {
+          "item": [
+            "DTO: `api/dashboard.rs`、`api/dashboard/overview.rs`。",
+            "（出典：#944 実装境界と分析結果（計画））"
+          ]
+        },
+        {
+          "item": [
+            "表示: `endpointSorting.ts`、`useEndpointTableViewModel.ts`、API TypeScript型。",
+            "（出典：#944 実装境界と分析結果（計画））"
+          ]
+        },
+        {
+          "item": [
+            "検証: 共通開始境界・DB max/移行/再起動/API契約・componentのnull/tie/ページ跨ぎ/更新、既存headed明暗E2E。",
+            "（出典：#944 実装境界と分析結果（計画））"
+          ]
+        },
+        {
+          "item": [
+            "決定: UTC固定精度のDB日時を条件付きmaxで保存し、cacheもmaxとする。\n",
+            "    通常編集の古いsnapshotが時刻を巻き戻さないよう当該fieldを保護する。\n",
+            "    保存失敗時は割当を拒否し記録漏れを防ぐ。",
+            "NULLと同時刻の副キーはID昇順。\n",
+            "  （出典：#944 実装境界と分析結果（計画））"
+          ]
+        },
+        {
+          "item": [
+            "開始時のSQLite awaitにより、既存request_activityテストのpaused Tokio時計が自動進行し得る。",
+            "request_activity.rsのcoalescingテストでは外部I/O期間だけruntimeをrunnableに保ち、実通知周期の1秒を変えずに検証する。",
+            "日時比較はミリ秒未満のfractionも保持する。",
+            "（出典：#944 検証で判明した追加境界（計画））"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "機能要件",
+      "entries": [
+        {
+          "id": "FR-001",
+          "source": "#944 FR-001（BODY）",
+          "text": [
+            "実リクエスト開始時の最終日時を永続記録する。",
+            "並行更新で最も新しい値を維持する。"
+          ]
+        },
+        {
+          "id": "FR-002",
+          "source": "#944 FR-002（BODY）",
+          "text": "Dashboard のエンドポイントAPIへ互換性のある nullable 日時を追加する。"
+        },
+        {
+          "id": "FR-003",
+          "source": "#944 FR-003（BODY）",
+          "text": "一覧の既定順を日時降順・未受信末尾・決定的同値順へ変更し、既存取得/更新構造へ統合する。"
+        },
+        {
+          "id": "FR-004",
+          "source": "#944 FR-004（BODY）",
+          "text": "ヘルスチェックや完了イベントで受信順を誤更新せず、既存の検索・フィルター・明示列ソートを維持する。"
+        }
+      ]
+    },
+    {
+      "heading": "受け入れ基準",
+      "entries": [
+        {
+          "id": "AC-001",
+          "source": "#944 AC-1（BODY）",
+          "text": [
+            "エンドポイントへの推論割当開始時刻を last_request_at（名称は実装時確定可）としてUTCで保存する。",
+            "ヘルスチェックの last_seen、完了時刻、リクエスト累計で代用しない。",
+            "（検証方法：backend・API・ViewModel のテストと明暗の headed ブラウザ）"
+          ]
+        },
+        {
+          "id": "AC-002",
+          "source": "#944 AC-2（BODY）",
+          "text": [
+            "既存begin_request共通境界を通るOpenAI互換、Anthropic、Responsesとproxy経路で開始時に記録し、長時間streamの完了前にも更新可能。",
+            "開始後の成功/失敗/キャンセルで順序の基準は変えない。",
+            "未割当の拒否はエンドポイントを新たに最近扱いしない。",
+            "（検証方法：backend・API・ViewModel のテストと明暗の headed ブラウザ）"
+          ]
+        },
+        {
+          "id": "AC-003",
+          "source": "#944 AC-3（BODY）",
+          "text": [
+            "既存DBから安全に移行し、再起動後も保存値と順序が復元される。",
+            "移行前に時刻の分からない既存endpointはnullを維持し推測しない。",
+            "（検証方法：backend・API・ViewModel のテストと明暗の headed ブラウザ）"
+          ]
+        },
+        {
+          "id": "AC-004",
+          "source": "#944 AC-4（BODY）",
+          "text": [
+            "追加的なdashboard API/TypeScript型に時刻を返し、Endpointsの初期既定順を日時降順・null末尾とする。",
+            "同時刻/null同士はIDなど明示した決定的副キーで安定化する。",
+            "（検証方法：backend・API・ViewModel のテストと明暗の headed ブラウザ）"
+          ]
+        },
+        {
+          "id": "AC-005",
+          "source": "#944 AC-5（BODY）",
+          "text": [
+            "既存一覧の取得/更新時に再計算する。",
+            "新しいWebSocket、1秒ポーリング、専用通知を追加せず、既存ソートの選択・フィルタ・ページング・権限を維持する。",
+            "全件ソート後にページ分割する。",
+            "（検証方法：backend・API・ViewModel のテストと明暗の headed ブラウザ）"
+          ]
+        },
+        {
+          "id": "AC-006",
+          "source": "#944 AC-6（BODY）",
+          "text": [
+            "開始時更新、再起動耐久、ヘルスチェック非干渉、長時間要求、null/tie、ページ跨ぎを意味あるbackend/API/ViewModel/E2Eで検証し、明暗UIを確認する。",
+            "【未完了】（検証方法：backend・API・ViewModel のテストと明暗の headed ブラウザ）"
+          ]
+        },
+        {
+          "id": "AC-007",
+          "source": "#944 AC-7（BODY）",
+          "text": [
+            "親SPEC #582のspec/plan/tasksへ新しい受信順要件と配送・検証結果を追記し、既存充足記録を保持する。",
+            "【未完了】（検証方法：backend・API・ViewModel のテストと明暗の headed ブラウザ）"
+          ]
+        },
+        {
+          "id": "AC-008",
+          "source": "#944 SC-001（BODY）",
+          "text": [
+            "異なる日時・未受信・同時刻の表示テストがすべてPASSする。",
+            "（検証方法：backend・API・ViewModel のテストと明暗の headed ブラウザ）"
+          ]
+        },
+        {
+          "id": "AC-009",
+          "source": "#944 SC-002（BODY）",
+          "text": [
+            "開始時の記録、同時更新、再起動耐久、完了/ヘルスチェックからの独立性を検証する。",
+            "（検証方法：backend・API・ViewModel のテストと明暗の headed ブラウザ）"
+          ]
+        },
+        {
+          "id": "AC-010",
+          "source": "#944 SC-003（BODY）",
+          "text": [
+            "明暗テーマの実ブラウザで既定順と既存操作を確認する。",
+            "（検証方法：backend・API・ViewModel のテストと明暗の headed ブラウザ）"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "非機能要件",
+      "entries": [
+        {
+          "text": "なし"
+        }
+      ]
+    },
+    {
+      "heading": "依存仕様",
+      "entries": [
+        {
+          "item": "`web-ui`：Endpoints 一覧。"
+        },
+        {
+          "item": "`load-balancing`：リクエストの割り当ての開始。"
+        }
+      ]
+    },
+    {
+      "heading": "変更履歴",
+      "entries": [
+        {
+          "version": 1,
+          "revision": 1,
+          "text": [
+            "（2027-01-01）：初版。",
+            "Issue #1094：未完了の #944 の要件・計画・残タスクを移した。",
+            "#944 は Open のまま変更していない。"
+          ]
+        }
+      ]
+    }
+  ]
+}

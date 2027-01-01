@@ -1,0 +1,814 @@
+{
+  "id": "openai-compatible-api",
+  "title": "OpenAI 互換 API ゲートウェイ",
+  "area": "gateway",
+  "version": 1,
+  "revision": 1,
+  "status": "current",
+  "depends_on": [
+    "api-authentication",
+    "load-balancing",
+    "canonical-model-names"
+  ],
+  "issues": [
+    575,
+    775
+  ],
+  "supersedes_issues": [
+    575,
+    483,
+    500,
+    510,
+    530
+  ],
+  "intro": [],
+  "sections": [
+    {
+      "heading": "目的と対象範囲",
+      "entries": [
+        {
+          "item": [
+            "OpenAI互換APIエンドポイント群の完全準拠、統一プロキシ、Responses APIパススルー、capabilities検証、TPS優先ロードバランシング、エンドポイントライフサイクル管理、モデルカタログ・削除、マルチモーダル対応を統括するドメイン。",
+            "Anthropic Messages APIネイティブエンドポイントも含む。",
+            "（出典：#575 Background）"
+          ]
+        },
+        {
+          "item": [
+            "llmlbはOpenAI互換APIゲートウェイとして機能し、複数の推論エンドポイント（xLLM、vLLM、Ollama等）を統合管理する。",
+            "クライアントがOpenAI SDK/APIクライアントをそのまま利用できるよう、OpenAI API仕様に100%準拠したエンドポイント群を提供する必要がある。",
+            "（出典：#483 背景）"
+          ]
+        },
+        {
+          "item": [
+            "llmlb はマルチモーダルなモデルを管理するロードバランサーであり、テキスト生成・音声認識（ASR）・音声合成（TTS）・画像生成・埋め込み生成など、異なる能力を持つモデルが混在する。",
+            "ユーザーが OpenAI 互換 API でモデルを指定してリクエストした際、そのモデルが要求された API に対応しているかを事前検証し、非対応の場合はバックエンドへ転送する前にわかりやすいエラーを返す必要がある。",
+            "（出典：#530 Background）"
+          ]
+        },
+        {
+          "item": [
+            "llmlbは多数のAPIエンドポイントを持ち、OpenAI互換API、管理API、ダッシュボードAPI、システムAPIなど複数のカテゴリに分かれている。",
+            "開発者やインテグレーターが全APIを一元的に把握するためのリファレンス仕様が必要。",
+            "加えて、認証モデル（JWT認証、APIキー認証、認証不要）の分類やAPI設計規約を明確化し、関連SPECとの相互参照を提供する。",
+            "（出典：#510 背景）"
+          ]
+        },
+        {
+          "group": "利用者と目的"
+        },
+        {
+          "item": [
+            "**OpenAI互換API完全準拠**：/v1/chat/completions, /v1/completions, /v1/embeddings, /v1/models等をOpenAI API仕様に100%準拠で提供。",
+            "ストリーミング/非ストリーミング両対応。",
+            "（出典：#575 US-001）"
+          ]
+        },
+        {
+          "item": [
+            "**統一APIプロキシ**：ローカル（xLLM/Ollama/vLLM）＋クラウド（OpenAI/Google/Anthropic）への透過的ルーティング。",
+            "SSEストリーミング対応。",
+            "（出典：#575 US-002）"
+          ]
+        },
+        {
+          "item": [
+            "**API統合リファレンス**：全APIエンドポイントのカタログ一元参照、認証モデル分類、API設計規約、GET /api/version追加。",
+            "（出典：#575 US-003）"
+          ]
+        },
+        {
+          "item": [
+            "**capabilities検証ルーティング**：capabilities（テキスト生成/ASR/TTS/画像生成/埋め込み等）を事前検証し、非対応モデルへのリクエストをエラー返却。",
+            "（出典：#575 US-005）"
+          ]
+        },
+        {
+          "item": [
+            "**互換APIのフィールド透過の維持**：\n",
+            "  **As a** llmlb 経由で上流 API を利用するクライアント開発者\n",
+            "  **I want to** 上流 API に新しく追加されたフィールドが、llmlb を挟んでも上流へ届き続ける\n",
+            "  **So that** llmlb の改修を待たずに新機能を利用でき、追従の劣化が気付かれないまま進まない\n",
+            "  （出典：#575 US-031）"
+          ]
+        },
+        {
+          "item": [
+            "**チャット補完**：\n",
+            "  **ユーザー**: APIクライアント開発者\n",
+            "  **ストーリー**: OpenAI SDKを使って`/v1/chat/completions`にリクエストを送信し、ストリーミング/非ストリーミングの両方でレスポンスを受信できる。\n",
+            "  **価値**: 既存のOpenAI SDKコードを変更せずにllmlbを利用可能。\n",
+            "  （出典：#483 US-1）"
+          ]
+        },
+        {
+          "item": [
+            "**テキスト補完**：\n",
+            "  **ユーザー**: APIクライアント開発者\n",
+            "  **ストーリー**: `/v1/completions`エンドポイントを使用してテキスト補完リクエストを送信できる。\n",
+            "  **価値**: レガシーCompletions APIとの後方互換性を維持。\n",
+            "  （出典：#483 US-2）"
+          ]
+        },
+        {
+          "item": [
+            "**埋め込みベクトル生成**：\n",
+            "  **ユーザー**: RAGアプリケーション開発者\n",
+            "  **ストーリー**: `/v1/embeddings`にリクエストを送信し、テキストの埋め込みベクトルを取得できる。\n",
+            "  **価値**: RAGパイプラインやセマンティック検索の構築に必須。\n",
+            "  （出典：#483 US-3）"
+          ]
+        },
+        {
+          "item": [
+            "**モデル一覧取得**：\n",
+            "  **ユーザー**: APIクライアント開発者\n",
+            "  **ストーリー**: `/v1/models`で利用可能なモデル一覧を取得し、`/v1/models/{model_id}`で個別モデルの詳細を確認できる。\n",
+            "  **価値**: クライアントが利用可能なモデルをプログラムで発見可能。\n",
+            "  （出典：#483 US-4）"
+          ]
+        },
+        {
+          "item": [
+            "**APIインテグレーター**：APIインテグレーターとして、利用可能な全エンドポイントの一覧と認証要件を確認し、正しいAPIキー権限でリクエストを送信できる。",
+            "（出典：#510 US-001）"
+          ]
+        },
+        {
+          "item": [
+            "**バージョン確認**：クライアントとして、`GET /api/version`で認証不要でllmlbのバージョン情報を取得し、互換性を確認できる。",
+            "（出典：#510 US-002）"
+          ]
+        },
+        {
+          "item": [
+            "**開発者リファレンス**：開発者として、APIカテゴリ別のエンドポイント一覧、リクエスト/レスポンス形式、認証要件を参照し、新機能開発時にAPI設計規約に準拠できる。",
+            "（出典：#510 US-003）"
+          ]
+        },
+        {
+          "item": [
+            "**API種別に基づくcapability検証**：ユーザーとして、テキスト生成専用モデルに対して TTS リクエストを送った場合、バックエンドに転送される前に明確なエラーメッセージを受け取りたい。",
+            "これにより、不適切なリクエストのデバッグが容易になる。",
+            "（出典：#530 US-1）"
+          ]
+        },
+        {
+          "item": [
+            "**モデルタイプからのcapability自動推定**：システム管理者として、モデル登録時にモデルタイプ（LLM, Embedding, SpeechToText 等）を指定するだけで適切な capabilities が自動的に設定されてほしい。",
+            "明示的に capabilities を指定した場合はそちらが優先される。",
+            "（出典：#530 US-2）"
+          ]
+        },
+        {
+          "item": [
+            "**モデル一覧でのcapability表示**：API利用者として、`GET /v1/models` のレスポンスで各モデルの capabilities を確認し、どのモデルがどの API に対応しているかを事前に把握したい。",
+            "（出典：#530 US-3）"
+          ]
+        },
+        {
+          "item": [
+            "**エンドポイントレベルのcapabilityフィルタリング**：システムとして、音声認識リクエスト受信時に AudioTranscription capability を持つエンドポイントのみを転送先候補にしたい。",
+            "これにより、非対応エンドポイントへの無駄なリクエスト転送を防ぐ。",
+            "（出典：#530 US-4）"
+          ]
+        },
+        {
+          "group": "確認が必要な点"
+        },
+        {
+          "item": [
+            "**U-01**：#510 の API カテゴリと権限の表には、廃止済みの招待 API と、その後に増えた経路が反映されていない。",
+            "現行の経路は `llmlb/src/api/router/` が正で、表の改訂要否は決まっていない。",
+            "（確認先：PM）"
+          ]
+        },
+        {
+          "item": [
+            "**U-02**：#483 の EC-1 と #531 の廃止後も残す基準（受入 AC-006）は、画像を含む Chat Completions を拒否するとしているが、#530 と #950 は能力による判定を定める。",
+            "画像入力の拒否条件を 1 つにまとめる必要がある。",
+            "（確認先：PM）"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "対象外",
+      "entries": [
+        {
+          "item": [
+            "`responses-api`・`multimodal-api`・`cloud-provider-routing` は、それぞれの API に固有の規則を定める。",
+            "本仕様は全経路に共通の規則を扱う。"
+          ]
+        },
+        {
+          "item": [
+            "画像認識（Vision API）の独自実装。",
+            "リクエストを透過転送する設計のため作らない（2026-01-31 廃止、出典：#575 US-028、#531）。"
+          ]
+        },
+        {
+          "item": "Responses API は responses-api、Anthropic Messages API は anthropic-messages-api、画像・音声は multimodal-api、クラウド転送は cloud-provider-routing が定める。"
+        },
+        {
+          "item": "認証方式と API キー権限は api-authentication が定める。"
+        }
+      ]
+    },
+    {
+      "heading": "用語",
+      "entries": [
+        {
+          "item": [
+            "**透過 4 ルート**：`/v1/responses`、`/v1/chat/completions`、`/v1/completions`、`/v1/embeddings`。",
+            "llmlb が解釈しないフィールドを変えずに上流へ送る経路。"
+          ]
+        },
+        {
+          "item": "**capability**：モデルまたはエンドポイントが対応する機能の種別（テキスト生成、音声合成、音声認識、画像生成、埋め込み）。"
+        }
+      ]
+    },
+    {
+      "heading": "振る舞い",
+      "entries": [
+        {
+          "item": "`/v1/responses` `/v1/chat/completions` `/v1/completions` `/v1/embeddings` は、llmlb が解釈しないフィールドを欠落・改変なく上流へ転送する（出典：#575 ルール）"
+        },
+        {
+          "item": [
+            "ペイロードを組み立て直すルート（`/v1/messages`、`/v1/audio/speech`、`/v1/images/generations`、multipart の 3 ルート）は、破棄・拒否するフィールドを実装の根拠付きで文書化する。",
+            "推測では記載しない（出典：#575 ルール）"
+          ]
+        },
+        {
+          "item": "透過の検証は CI の必須チェックで実行し、フィールドを落とす変更を検出する（出典：#575 ルール）"
+        }
+      ]
+    },
+    {
+      "heading": "機能要件",
+      "entries": [
+        {
+          "id": "FR-001",
+          "source": "#575 FR-001",
+          "text": "`/v1/chat/completions` `/v1/completions` `/v1/embeddings` `/v1/models` `/v1/images/*` `/v1/audio/*` `/v1/responses` をOpenAI API仕様に100%準拠で提供する"
+        },
+        {
+          "id": "FR-002",
+          "source": "#575 FR-002",
+          "text": "ストリーミング（SSE）と非ストリーミングの両方をサポートする"
+        },
+        {
+          "id": "FR-003",
+          "source": "#575 FR-004",
+          "text": "capabilities（テキスト生成/ASR/TTS/画像生成/埋め込み等）を事前検証し、非対応モデルへのリクエストを400エラーで拒否する"
+        },
+        {
+          "id": "FR-004",
+          "source": "#575 FR-036",
+          "text": "`/v1/responses` `/v1/chat/completions` `/v1/completions` `/v1/embeddings` は、llmlb が解釈しないリクエストフィールドを欠落・改変なく上流へ転送する"
+        },
+        {
+          "id": "FR-005",
+          "source": "#575 FR-037",
+          "text": "ペイロードを組み立て直すルートが破棄・拒否するフィールドを、実装の根拠付きで文書化する"
+        },
+        {
+          "id": "FR-006",
+          "source": "#575 FR-039",
+          "text": "FR-036 の検証は CI の必須チェックとローカル品質チェック一式（`make quality-checks`）の両方で実行する"
+        },
+        {
+          "id": "FR-007",
+          "title": "OpenAI Chat Completions API",
+          "source": "#483 FR-001",
+          "text": [
+            "`POST /v1/chat/completions`エンドポイントを提供し、ストリーミング/非ストリーミングの両方に対応する。",
+            "モデル名の量子化サフィックス解析、クラウドプロバイダプレフィックス解析を含む。"
+          ]
+        },
+        {
+          "id": "FR-008",
+          "title": "OpenAI Completions API",
+          "source": "#483 FR-002",
+          "text": "`POST /v1/completions`エンドポイントを提供し、テキスト補完リクエストをバックエンドに転送する。"
+        },
+        {
+          "id": "FR-009",
+          "title": "OpenAI Embeddings API",
+          "source": "#483 FR-003",
+          "text": [
+            "`POST /v1/embeddings`エンドポイントを提供する。",
+            "モデル未指定時はデフォルト埋め込みモデルを使用する。"
+          ]
+        },
+        {
+          "id": "FR-010",
+          "title": "OpenAI Models API",
+          "source": "#483 FR-004",
+          "text": [
+            "`GET /v1/models`でモデル一覧、`GET /v1/models/{model_id}`で個別モデル詳細を返却する。",
+            "OpenAI互換形式に加え、Azure capabilities、`supported_apis`、ダッシュボード拡張フィールドを含む。"
+          ]
+        },
+        {
+          "id": "FR-011",
+          "source": "#575 2026-04-27 追補（US-001 の補正）",
+          "text": "embedding の capability を持つモデルの `supported_apis` に `embeddings` を含める。"
+        },
+        {
+          "id": "FR-012",
+          "source": "#575 2026-04-27 追補（US-001 の補正）",
+          "text": [
+            "`created` は実際の Unix epoch を返す。",
+            "登録済みモデルとエンドポイントだけにあるモデルのどちらでも `0` に固定しない。"
+          ]
+        },
+        {
+          "id": "FR-013",
+          "source": "#575 2026-04-27 追補（US-001 の補正）",
+          "text": "`supported_apis` の並び順は決定的にする。"
+        },
+        {
+          "id": "FR-014",
+          "source": "#575 2026-04-27 追補（US-001 の補正）",
+          "text": "エンドポイントだけにあるモデルの `ready` も、登録済みモデルと同じ利用可能集合で判定する。"
+        },
+        {
+          "id": "FR-015",
+          "source": "#575 2026-04-27 追補（US-001 の補正）",
+          "text": "`owned_by` の値の付け方を、登録済みモデル、エンドポイントだけにあるモデル、クラウドモデルの間でそろえる。"
+        },
+        {
+          "id": "FR-016",
+          "title": "GET /api/version エンドポイント",
+          "source": "#510 FR-001",
+          "text": [
+            "パス: `GET /api/version`\n",
+            "- 認証: 不要\n",
+            "- レスポンス: `{\"version\": \"<CARGO_PKG_VERSION>\"}`\n",
+            "- ステータスコード: 200 OK"
+          ]
+        },
+        {
+          "id": "FR-017",
+          "title": "APIカテゴリ分類",
+          "source": "#510 FR-002",
+          "text": [
+            "以下のカテゴリでエンドポイントを分類する:\n",
+            "1. **認証不要API**: `GET /api/version`, `GET /api/system`, `POST /api/auth/login`, `POST /api/auth/register`\n",
+            "2. **JWT認証API（ダッシュボード向け）**: `/api/auth/*`, `/api/dashboard/*`, `/api/me/api-keys/*`, `/api/catalog/*`\n",
+            "3. **JWT+Admin/APIキー管理API**: `/api/users/*`, `/api/invitations/*`, `/api/endpoints/*`（管理系）, `/api/models/*`（管理系）, `/api/metrics/*`\n",
+            "4. **APIキー認証API（推論）**: `/v1/chat/completions`, `/v1/completions`, `/v1/embeddings`, `/v1/responses`, `/v1/audio/*`, `/v1/images/*`\n",
+            "5. **APIキー認証API（モデル参照）**: `/v1/models`, `/v1/models/{model_id}`\n",
+            "6. **APIキー認証API（レジストリ）**: `/api/models/registry/*`\n",
+            "7. **WebSocket**: `/ws/dashboard`"
+          ]
+        },
+        {
+          "id": "FR-018",
+          "title": "API設計規約",
+          "source": "#510 FR-006",
+          "text": [
+            "llmlbのAPI設計規約を文書化する:\n",
+            "- パス命名規則: `/api/*`は管理API、`/v1/*`はOpenAI互換API\n",
+            "- HTTPメソッドの使い分け\n",
+            "- エラーレスポンス形式: `AppError`型による統一エラー\n",
+            "- ページネーションパターン\n",
+            "- ボディサイズ制限: OpenAI互換APIは20MB"
+          ]
+        },
+        {
+          "id": "FR-019",
+          "title": "APIキー権限マトリクス",
+          "source": "#510 FR-004",
+          "text": [
+            "全APIキー権限（`ApiKeyPermission`）と対応するエンドポイントの対応表を提供する:\n",
+            "\n",
+            "| 権限 | 対象エンドポイント |\n",
+            "|------|-------------------|\n",
+            "| `openai.inference` | `/v1/chat/completions`, `/v1/completions`, `/v1/embeddings`, `/v1/responses`, `/v1/audio/*`, `/v1/images/*` |\n",
+            "| `openai.models.read` | `/v1/models`, `/v1/models/{model_id}` |\n",
+            "| `endpoints.read` | `/api/endpoints`（GET系） |\n",
+            "| `endpoints.manage` | `/api/endpoints`（POST/PUT/DELETE系） |\n",
+            "| `users.manage` | `/api/users/*` |\n",
+            "| `invitations.manage` | `/api/invitations/*` |\n",
+            "| `models.manage` | `/api/models/register`, `/api/models/{model_name}`（DELETE） |\n",
+            "| `registry.read` | `/api/models/registry/*`, `/api/models`, `/api/models/hub` |\n",
+            "| `logs.read` | `/api/endpoints/{id}/logs` |\n",
+            "| `metrics.read` | `/api/metrics/cloud` |"
+          ]
+        },
+        {
+          "id": "FR-020",
+          "source": "#530 FR-001",
+          "text": "`ModelCapability` 列挙型で 5 種の capability を定義する（TextGeneration, TextToSpeech, SpeechToText, ImageGeneration, Embedding）"
+        },
+        {
+          "id": "FR-021",
+          "source": "#530 FR-002",
+          "text": "`ModelType` から `ModelCapability` へのデフォルトマッピングを提供する"
+        },
+        {
+          "id": "FR-022",
+          "source": "#530 FR-003",
+          "text": "`ModelCapabilities` 構造体で Azure OpenAI 互換の boolean object 形式を提供する"
+        },
+        {
+          "id": "FR-023",
+          "source": "#530 FR-004",
+          "text": "各 API ハンドラ（chat_completions, audio/speech, audio/transcriptions, images/generations）で capability 検証を実行する"
+        },
+        {
+          "id": "FR-024",
+          "source": "#530 FR-005",
+          "text": "`EndpointCapability` 列挙型でエンドポイントレベルの機能分類を定義する"
+        },
+        {
+          "id": "FR-025",
+          "source": "#530 FR-006",
+          "text": "`EndpointRegistry::list_online_by_capability` でcapability別のエンドポイントフィルタリングを提供する"
+        },
+        {
+          "id": "FR-026",
+          "source": "#530 FR-007",
+          "text": "`GET /v1/models` レスポンスに capabilities フィールドを含める"
+        },
+        {
+          "id": "FR-027",
+          "source": "#530 FR-008",
+          "text": "モデル名プレフィックスからの capability 自動判定機能を提供する（sync::capabilities モジュール）"
+        },
+        {
+          "id": "FR-028",
+          "source": "#575 NFR-006",
+          "text": "エンドポイントのbase_urlはクライアントに非公開（endpoint_idのみシリアライズ）"
+        },
+        {
+          "id": "FR-029",
+          "source": "#575 NFR-008",
+          "text": "APIゲートウェイとしてリクエストを透過転送（バックエンド固有処理なし）"
+        },
+        {
+          "id": "FR-030",
+          "title": "レスポンス形式の互換性",
+          "source": "#483 NFR-001",
+          "text": [
+            "すべてのAPIレスポンスはOpenAI API仕様に準拠した JSON形式で返却する。",
+            "エラーレスポンスも`{\"error\": {\"message\": ..., \"type\": ..., \"code\": ...}}`形式に統一する。"
+          ]
+        },
+        {
+          "id": "FR-031",
+          "title": "ストリーミング性能",
+          "source": "#483 NFR-002",
+          "text": "ストリーミングレスポンスはバックエンドからのチャンクをバッファリングせずに即時転送する。"
+        },
+        {
+          "id": "FR-032",
+          "title": "クライアントIP追跡",
+          "source": "#483 NFR-005",
+          "text": "`X-Forwarded-For`および`Forwarded`ヘッダからクライアントIPを正しく抽出し、リクエスト記録に含める。"
+        },
+        {
+          "id": "FR-033",
+          "title": "ドキュメント正確性",
+          "source": "#510 NFR-001",
+          "text": "ドキュメントの内容はソースコード（`llmlb/src/api/mod.rs`の`create_app`関数）と完全に一致すること。"
+        },
+        {
+          "id": "FR-034",
+          "title": "メンテナンス性",
+          "source": "#510 NFR-002",
+          "text": "新規エンドポイント追加時にリファレンスを更新しやすい構造とすること。"
+        },
+        {
+          "id": "FR-035",
+          "source": "#530 NFR-002",
+          "text": "後方互換性を維持し、capabilities 未設定のモデルは TextGeneration として扱う"
+        },
+        {
+          "id": "FR-036",
+          "source": "#530 NFR-003",
+          "text": "エラーメッセージは OpenAI API 形式に準拠する"
+        },
+        {
+          "id": "FR-037",
+          "title": "画像ペイロードの拒否",
+          "source": "#483 EC-1",
+          "text": "Chat CompletionsリクエストにBase64画像が含まれる場合、llmlbはリクエストを拒否する（バックエンドがVision非対応の場合のリソース浪費を防止）。"
+        },
+        {
+          "id": "FR-038",
+          "title": "TextGeneration非対応モデルへのチャットリクエスト",
+          "source": "#483 EC-2",
+          "text": "モデルが埋め込み専用等でTextGeneration capabilityを持たない場合、バリデーションエラーを返却する。"
+        },
+        {
+          "id": "FR-039",
+          "title": "エンドポイント全滅時",
+          "source": "#483 EC-3",
+          "text": "すべてのエンドポイントがオフラインの場合、503 Service Unavailableを返却する。"
+        },
+        {
+          "id": "FR-040",
+          "title": "X-Forwarded-For / Forwarded ヘッダ解析",
+          "source": "#483 EC-7",
+          "text": [
+            "プロキシ経由のクライアントIPを正しく抽出する。",
+            "不正な値やunknownは無視する。"
+          ]
+        },
+        {
+          "id": "FR-041",
+          "source": "#530 Edge Cases",
+          "text": "capabilities が空のモデル: TextGeneration をデフォルトとする（後方互換性）"
+        },
+        {
+          "id": "FR-042",
+          "source": "#530 Edge Cases",
+          "text": "登録されていないモデル名の指定: capability 検証をスキップし、エンドポイント側での処理に委ねる（クラウドモデル等）"
+        },
+        {
+          "id": "FR-043",
+          "source": "#530 Edge Cases",
+          "text": "複数 capability を持つモデル（例: GPT-4o は TextGeneration + TextToSpeech）: 各 API で該当 capability のみを検証"
+        },
+        {
+          "id": "FR-044",
+          "source": "#530 Edge Cases",
+          "text": "capability 対応エンドポイントが全てオフラインの場合: ServiceUnavailable エラーを返す"
+        },
+        {
+          "group": "`/v1/models` の応答"
+        },
+        {
+          "group": "API の分類と規約"
+        },
+        {
+          "group": "capability の検証"
+        },
+        {
+          "group": "品質・安全・互換の条件"
+        },
+        {
+          "group": "境界条件"
+        }
+      ]
+    },
+    {
+      "heading": "受け入れ基準",
+      "entries": [
+        {
+          "id": "AC-001",
+          "source": "#575 AS-031-1",
+          "text": "Given 透過 4 ルートへの、合成の未知フィールドと実在する新フィールドを含むリクエスト When 転送 Then 上流が受信したボディに同じ値で含まれる（検証方法：HTTP 経路の契約・統合テスト（`llmlb/tests/`、`make openai-tests`））"
+        },
+        {
+          "id": "AC-002",
+          "source": "#575 AS-031-2",
+          "text": "Given 透過ルートで未知フィールドを落とす変更 When テスト実行 Then 透過の検証が失敗する（検証方法：HTTP 経路の契約・統合テスト（`llmlb/tests/`、`make openai-tests`））"
+        },
+        {
+          "id": "AC-003",
+          "source": "#575 AS-031-4",
+          "text": "Given プルリクエスト When CI Then 透過の検証が必須チェックとして実行され、ローカルの品質チェック一式にも含まれる（検証方法：HTTP 経路の契約・統合テスト（`llmlb/tests/`、`make openai-tests`））"
+        },
+        {
+          "id": "AC-004",
+          "source": "#575 2026-04-27 追補（US-001 の補正）",
+          "text": [
+            "`/v1/models` の契約テストで、embedding モデルの `supported_apis`、`created`、並び順、`ready`、`owned_by` の 5 点を確認する。",
+            "（検証方法：`llmlb/tests/contract/models_api_test.rs`）"
+          ]
+        },
+        {
+          "id": "AC-005",
+          "title": "チャット補完の正常動作（US-1）",
+          "source": "#483 AS-1",
+          "text": [
+            "**Given** llmlbが起動しており、チャット対応モデルがエンドポイントに登録されている\n",
+            "**When** クライアントが有効なAPIキーで`POST /v1/chat/completions`にリクエストを送信する\n",
+            "**Then** バックエンドからの応答がOpenAI互換形式で返却される（検証方法：HTTP 経路の契約・統合テスト（`llmlb/tests/`、`make openai-tests`））"
+          ]
+        },
+        {
+          "id": "AC-006",
+          "title": "ストリーミングチャット補完（US-1）",
+          "source": "#483 AS-2",
+          "text": [
+            "**Given** llmlbが起動しており、モデルが利用可能である\n",
+            "**When** クライアントが`stream: true`を指定して`POST /v1/chat/completions`にリクエストを送信する\n",
+            "**Then** Server-Sent Events形式でトークンが逐次返却される（検証方法：HTTP 経路の契約・統合テスト（`llmlb/tests/`、`make openai-tests`））"
+          ]
+        },
+        {
+          "id": "AC-007",
+          "title": "埋め込みベクトル生成（US-3）",
+          "source": "#483 AS-3",
+          "text": [
+            "**Given** 埋め込み対応モデルがエンドポイントに登録されている\n",
+            "**When** クライアントが`POST /v1/embeddings`にテキストを送信する\n",
+            "**Then** 埋め込みベクトルがOpenAI互換形式で返却される（検証方法：HTTP 経路の契約・統合テスト（`llmlb/tests/`、`make openai-tests`））"
+          ]
+        },
+        {
+          "id": "AC-008",
+          "title": "モデル一覧取得（US-4）",
+          "source": "#483 AS-4",
+          "text": [
+            "**Given** 1つ以上のモデルがエンドポイントに登録されている\n",
+            "**When** クライアントが`GET /v1/models`にリクエストを送信する\n",
+            "**Then** OpenAI互換形式のモデル一覧が返却され、`supported_apis`フィールドが含まれる（検証方法：HTTP 経路の契約・統合テスト（`llmlb/tests/`、`make openai-tests`））"
+          ]
+        },
+        {
+          "id": "AC-009",
+          "title": "認証エラー（全US共通）",
+          "source": "#483 AS-7",
+          "text": [
+            "**Given** llmlbが起動している\n",
+            "**When** 無効なAPIキーまたはAPIキーなしでリクエストを送信する\n",
+            "**Then** 401 Unauthorizedが返却される（検証方法：HTTP 経路の契約・統合テスト（`llmlb/tests/`、`make openai-tests`））"
+          ]
+        },
+        {
+          "id": "AC-010",
+          "title": "モデル未登録エラー（US-1, US-5）",
+          "source": "#483 AS-8",
+          "text": [
+            "**Given** 指定されたモデルが未登録である\n",
+            "**When** クライアントがそのモデルを指定してリクエストを送信する\n",
+            "**Then** 404 Not Foundまたは503 Service Unavailableが返却される（検証方法：HTTP 経路の契約・統合テスト（`llmlb/tests/`、`make openai-tests`））"
+          ]
+        },
+        {
+          "id": "AC-011",
+          "title": "OpenAI SDK互換性",
+          "source": "#483 SC-001",
+          "text": [
+            "OpenAI Python SDK（`openai`パッケージ）を使用して、`/v1/chat/completions`、`/v1/embeddings`、`/v1/models`にリクエストを送信し、正常なレスポンスを受信できる。",
+            "（検証方法：HTTP 経路の契約・統合テスト（`llmlb/tests/`、`make openai-tests`））"
+          ]
+        },
+        {
+          "id": "AC-012",
+          "title": "GET /api/version 動作確認",
+          "source": "#510 SC-001",
+          "text": [
+            "`GET /api/version`が認証不要で`{\"version\": \"X.Y.Z\"}`を返すこと。",
+            "（検証方法：経路の一覧と認証設定を照合する契約テスト（`api_route_coverage_test`））"
+          ]
+        },
+        {
+          "id": "AC-013",
+          "title": "全エンドポイント網羅",
+          "source": "#510 SC-002",
+          "text": [
+            "`create_app`関数で登録された全ルートがリファレンスに記載されていること。",
+            "（検証方法：経路の一覧と認証設定を照合する契約テスト（`api_route_coverage_test`））"
+          ]
+        },
+        {
+          "id": "AC-014",
+          "title": "認証モデル正確性",
+          "source": "#510 SC-003",
+          "text": [
+            "各エンドポイントの認証要件がソースコードのミドルウェア設定と一致すること。",
+            "（検証方法：経路の一覧と認証設定を照合する契約テスト（`api_route_coverage_test`））"
+          ]
+        },
+        {
+          "id": "AC-015",
+          "source": "#530 Acceptance Scenarios",
+          "text": "Given テキスト生成モデル \"llama-3.1-8b\" が登録されている When `/v1/audio/speech` に model=\"llama-3.1-8b\" でリクエストを送信する Then HTTP 400 が返り、エラーメッセージに \"does not support text-to-speech\" が含まれる（検証方法：Rust の単体・統合テスト）"
+        },
+        {
+          "id": "AC-016",
+          "source": "#530 Acceptance Scenarios",
+          "text": "Given 音声合成モデル \"tts-1\" が登録されている When `/v1/chat/completions` に model=\"tts-1\" でリクエストを送信する Then HTTP 400 相当のバリデーションエラーが返り、\"does not support text generation\" が含まれる（検証方法：Rust の単体・統合テスト）"
+        },
+        {
+          "id": "AC-017",
+          "source": "#530 Acceptance Scenarios",
+          "text": "Given 画像生成モデル \"sd-v1.5\" が登録されている When `/v1/images/generations` に model=\"sd-v1.5\" でリクエストを送信する Then 正常に画像生成バックエンドへ転送される（検証方法：Rust の単体・統合テスト）"
+        },
+        {
+          "id": "AC-018",
+          "source": "#530 Acceptance Scenarios",
+          "text": "Given ModelType::Llm のモデルが登録されている（capabilities 未指定） When `has_capability(TextGeneration)` を呼び出す Then true が返る（後方互換性）（検証方法：Rust の単体・統合テスト）"
+        },
+        {
+          "id": "AC-019",
+          "source": "#530 Acceptance Scenarios",
+          "text": "Given ModelType::Embedding のモデルが登録されている When `GET /v1/models` を呼び出す Then レスポンスの capabilities に `embeddings: true` が含まれる（検証方法：Rust の単体・統合テスト）"
+        },
+        {
+          "id": "AC-020",
+          "source": "#530 Acceptance Scenarios",
+          "text": "Given AudioTranscription capability を持つエンドポイントが1台だけオンライン When `/v1/audio/transcriptions` リクエストを受信する Then そのエンドポイントのみが転送先として選択される（検証方法：Rust の単体・統合テスト）"
+        },
+        {
+          "id": "AC-021",
+          "source": "#530 SC-001",
+          "text": "全 API ハンドラで capability ミスマッチ時に適切なエラーが返ること（検証方法：Rust の単体・統合テスト）"
+        },
+        {
+          "id": "AC-022",
+          "source": "#530 SC-002",
+          "text": "`ModelCapability::from_model_type` が全 ModelType に対して正しいデフォルト capability を返すこと（検証方法：Rust の単体・統合テスト）"
+        },
+        {
+          "id": "AC-023",
+          "source": "#530 SC-003",
+          "text": "`ModelCapabilities` の From 変換が正しく動作すること（検証方法：Rust の単体・統合テスト）"
+        },
+        {
+          "id": "AC-024",
+          "source": "#530 SC-004",
+          "text": "`EndpointRegistry` の capability フィルタリングが正しく動作すること（検証方法：Rust の単体・統合テスト）"
+        },
+        {
+          "id": "AC-025",
+          "source": "#530 SC-005",
+          "text": "後方互換性テスト（capabilities 空のモデル）が通ること（検証方法：Rust の単体・統合テスト）"
+        },
+        {
+          "id": "AC-026",
+          "source": "#531 受入 AC-009・AC-010（廃止後も残す基準）",
+          "text": [
+            "ログに出すとき、Base64 の画像データは伏せ、HTTP の画像 URL は残す。",
+            "（検証方法：ペイロードの記録の単体テスト）"
+          ]
+        },
+        {
+          "id": "AC-027",
+          "source": "#531 受入 AC-007・AC-008（廃止後も残す基準）",
+          "text": [
+            "テキストだけの content 配列と、文字列の content はそのまま通る。",
+            "（検証方法：Rust の契約・統合テスト）"
+          ]
+        },
+        {
+          "id": "AC-028",
+          "source": "#530 受入 AC-13・AC-14",
+          "text": [
+            "capability を指定した検索は、その capability を持つ online のエンドポイントだけを返す。",
+            "（検証方法：エンドポイント登録簿の単体テスト）"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "非機能要件",
+      "entries": [
+        {
+          "id": "NF-001",
+          "title": "リクエストボディサイズ制限",
+          "source": "#483 NFR-003",
+          "text": [
+            "推論エンドポイントのリクエストボディは最大20MBに制限する（`OPENAI_BODY_LIMIT_BYTES`）。",
+            "（測定条件：推論エンドポイントへの HTTP リクエスト 1 件）"
+          ]
+        },
+        {
+          "id": "NF-002",
+          "source": "#530 NFR-001",
+          "text": [
+            "capability 検証はリクエストパスのホットパスで実行されるため、O(n) 以下の計算量とする（測定条件：推論リクエスト 1 件の検証。",
+            "n はモデルの capability 数）"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "依存仕様",
+      "entries": [
+        {
+          "item": "`api-authentication`：推論 API の認証と API キー権限。"
+        },
+        {
+          "item": "`load-balancing`：モデルに対応するエンドポイントの選択と待機。"
+        },
+        {
+          "item": "`canonical-model-names`：モデル名の解決規則。"
+        }
+      ]
+    },
+    {
+      "heading": "変更履歴",
+      "entries": [
+        {
+          "version": 1,
+          "revision": 1,
+          "text": [
+            "（2027-01-01）：初版。",
+            "Issue #1094：#575 の OpenAI 互換 API と、統合元 #483・#500・#510・#530 の要件を移した。"
+          ]
+        }
+      ]
+    }
+  ]
+}

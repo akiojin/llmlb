@@ -1,0 +1,419 @@
+{
+  "id": "playground",
+  "title": "Playground での試用と負荷試験",
+  "area": "dashboard",
+  "version": 1,
+  "revision": 1,
+  "status": "current",
+  "depends_on": [
+    "openai-compatible-api",
+    "api-authentication",
+    "web-ui"
+  ],
+  "issues": [
+    575,
+    579
+  ],
+  "supersedes_issues": [
+    497,
+    505,
+    575,
+    579
+  ],
+  "intro": [],
+  "sections": [
+    {
+      "heading": "目的と対象範囲",
+      "entries": [
+        {
+          "item": [
+            "Playground Chat はテキストのみの入出力に対応していたが、LLMのマルチモーダル対応が進む中、画像・音声ファイルを添付して推論リクエストを送信する需要が高まっている。",
+            "本機能は Playground Chat UI にマルチモーダル入力（画像・音声）を追加し、OpenAI互換APIの `content` 配列形式でバックエンドへ送信する。",
+            "（出典：#497 背景）"
+          ]
+        },
+        {
+          "item": "エンドポイント別 Playground（`#playground/:endpointId`）: 特定エンドポイントに直接送る検証用（出典：#505 概要（旧Git））"
+        },
+        {
+          "item": "LB Playground（`#lb-playground`）: ロードバランサー経由（Dashboard 専用 API）の配分検証用（出典：#505 概要（旧Git））"
+        },
+        {
+          "group": "利用者と目的"
+        },
+        {
+          "item": [
+            "**Playground Chatマルチモーダル対応**：\n",
+            "  D&D/クリップボード貼り付けで画像・音声ファイルを添付\n",
+            "  - 添付ファイルがリクエストに含まれてバックエンドに転送\n",
+            "  （出典：#575 US-025）"
+          ]
+        },
+        {
+          "item": [
+            "**画像添付チャット**：\n",
+            "  **アクター**: ダッシュボードユーザー\n",
+            "  **前提**: Playground Chat が開いており、モデルが選択済み\n",
+            "  1. ユーザーが画像添付ボタンをクリックする\n",
+            "  2. ファイル選択ダイアログが開き、画像ファイル（PNG/JPEG/GIF/WebP）を選択する\n",
+            "  3. 選択した画像がサムネイルとして入力エリアにプレビュー表示される\n",
+            "  4. ユーザーがテキストを入力して送信する\n",
+            "  5. メッセージ本文に画像サムネイルが表示され、テキストと画像が `content` 配列としてAPIへ送信される\n",
+            "  6. アシスタント応答が通常通り表示される\n",
+            "  （出典：#497 US-01）"
+          ]
+        },
+        {
+          "item": [
+            "**音声添付チャット**：\n",
+            "  **アクター**: ダッシュボードユーザー\n",
+            "  **前提**: Playground Chat が開いており、モデルが選択済み\n",
+            "  1. ユーザーが音声添付ボタンをクリックする\n",
+            "  2. ファイル選択ダイアログが開き、音声ファイル（WAV/MP3/OGG/M4A）を選択する\n",
+            "  3. 選択した音声がアイコンとして入力エリアにプレビュー表示される\n",
+            "  4. ユーザーがテキストを入力して送信する\n",
+            "  5. メッセージ本文に音声プレーヤーが表示され、テキストと音声が `content` 配列としてAPIへ送信される\n",
+            "  6. アシスタント応答が通常通り表示される\n",
+            "  （出典：#497 US-02）"
+          ]
+        },
+        {
+          "item": [
+            "**クリップボード貼り付けによるファイル添付**：\n",
+            "  **アクター**: ダッシュボードユーザー\n",
+            "  1. ユーザーが画像または音声をクリップボードにコピーする\n",
+            "  2. 入力フィールドでペースト操作を行う\n",
+            "  3. クリップボードの内容が自動的に添付される\n",
+            "  （出典：#497 US-03）"
+          ]
+        },
+        {
+          "item": [
+            "**添付ファイル削除**：\n",
+            "  **アクター**: ダッシュボードユーザー\n",
+            "  1. 添付済みファイルのサムネイル上にマウスをホバーする\n",
+            "  2. 削除ボタンが表示される\n",
+            "  3. クリックすると添付が解除される\n",
+            "  （出典：#497 US-04）"
+          ]
+        },
+        {
+          "item": [
+            "**アシスタント応答内メディア表示**：\n",
+            "  **アクター**: ダッシュボードユーザー\n",
+            "  1. アシスタントがbase64画像URLまたは音声URLを含む応答を返す\n",
+            "  2. メッセージ内の画像はインラインで表示される\n",
+            "  3. メッセージ内の音声はオーディオプレーヤーで再生可能\n",
+            "  （出典：#497 US-05）"
+          ]
+        },
+        {
+          "item": [
+            "llmlb の管理者として、Dashboard の LB Playground を、ログイン済みのセッションだけで実行したい。",
+            "API キーを別に作成・入力・保存せずに、ロードバランサー経由の推論を試すためである。",
+            "（出典：#575 US-025-A（2026-05-13 追補））"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "対象外",
+      "entries": [
+        {
+          "item": [
+            "LB Playground の画面での API キーの入力と、`localStorage` への保存。",
+            "JWT セッションによる実行へ置き換えた（出典：#575 US-025-A、旧 #505 FR-026b）。"
+          ]
+        },
+        {
+          "item": "会話の保存と復元は playground-conversation が定める。"
+        }
+      ]
+    },
+    {
+      "heading": "用語",
+      "entries": [
+        {
+          "item": "**Endpoint Playground**：選んだ 1 つのエンドポイントへ直接送る検証画面。"
+        },
+        {
+          "item": [
+            "**LB Playground**：ロードバランサーを経由して送る検証画面。",
+            "振り分けの確認と負荷試験を含む。"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "振る舞い",
+      "entries": [
+        {
+          "item": "**前提** エンドポイントがOnlineかつモデル同期済み、**実行** Endpoint詳細モーダルの「Open Playground」を押す、**結果** `#playground/:endpointId` に遷移し対象エンドポイントへ直接送信できる（出典：#505 ユーザーストーリー - 管理ダッシュボードとリアルタイム監視（旧Git））"
+        },
+        {
+          "item": "**前提** ダッシュボードを表示中、**実行** ヘッダーの「LB Playground」を押す、**結果** `#lb-playground` に遷移し、ロードバランサー経由の送信画面が開く（出典：#505 ユーザーストーリー - 管理ダッシュボードとリアルタイム監視（旧Git））"
+        },
+        {
+          "item": "**前提** LB Playgroundで負荷試験モードを選択済み、**実行** 試験開始（既定: 200件 / 並列10 / 間隔0ms）、**結果** 進捗が表示され停止操作も可能である（出典：#505 ユーザーストーリー - 管理ダッシュボードとリアルタイム監視（旧Git））"
+        },
+        {
+          "item": "**前提** LB Playgroundで送信または負荷試験を完了、**実行** 配分表示を確認、**結果** `request-responses` を根拠にエンドポイント別の件数/成功失敗/平均応答時間が可視化される（出典：#505 ユーザーストーリー - 管理ダッシュボードとリアルタイム監視（旧Git））"
+        },
+        {
+          "item": [
+            "**前提** Playground を表示中、**実行** Settings の Max Tokens を「手動値」と「Use model max context」で切り替え、モデルを変更する、**結果** 選択中モデルの `max_tokens` が既知なら入力欄は自動値に固定され、未知なら手動入力が有効のままになる。",
+            "モデル変更後もチェックボックスが「チェック済みなのにdisabledで解除できない」状態にならず、利用者は常にOFFに戻せる（出典：#505 ユーザーストーリー - 管理ダッシュボードとリアルタイム監視（旧Git））"
+          ]
+        },
+        {
+          "item": "**前提** LB Playground をログイン済みのセッションで開いている、**実行** `/api/dashboard/playground/models` を取得してモデルを選択し送信、**結果** `/api/dashboard/playground/chat/completions` 経由で応答が表示される（stream ON/OFF両対応）（出典：#505 ユーザーストーリー - 管理ダッシュボードとリアルタイム監視（旧Git））"
+        }
+      ]
+    },
+    {
+      "heading": "機能要件",
+      "entries": [
+        {
+          "group": "送信先と認証"
+        },
+        {
+          "id": "FR-001",
+          "source": "#505 FR-026a（旧Git）",
+          "text": [
+            "ルート: `#playground/:endpointId`\n",
+            "  - 送信先: `POST /api/endpoints/:id/chat/completions`（JWTログイン前提）\n",
+            "  - 用途: 単一エンドポイントの疎通・モデル動作確認\n",
+            "- FR-026b（LB Playground）:\n",
+            "  - ルート: `#lb-playground`\n",
+            "  - 送信先: `POST /api/dashboard/playground/chat/completions`（JWT 認証と CSRF 保護が必須）\n",
+            "  - モデル取得: `GET /api/dashboard/playground/models`（JWT 認証が必須）\n",
+            "  - 通常チャット（stream ON/OFF）と負荷試験モード（既定: 200件/並列10/間隔0ms）を提供する\n",
+            "  - 負荷試験結果は `GET /api/dashboard/request-responses` と `request_body.user` タグを使って集計し、エンドポイント配分を表示する\n",
+            "- 共通:\n",
+            "  - Settings ダイアログで `system_prompt` / `stream` / `temperature` / `max_tokens` を設定できる\n",
+            "  - `max_tokens` は手動指定に加えて、選択中モデルの `max_tokens` が既知の場合に「Use model max context」で自動使用できる（自動使用中は入力欄が無効化される）\n",
+            "  - 選択中モデルの `max_tokens` が不明（null/未取得）の場合は `(unknown)` と表示し、チェックボックスはOFFのときのみ無効化する（「チェック済みなのにdisabledで解除できない」状態を作らない）"
+          ]
+        },
+        {
+          "id": "FR-002",
+          "source": "#575 US-025-A（2026-05-13 追補）",
+          "text": "LB Playground の画面に API キーの入力欄を表示しない。"
+        },
+        {
+          "id": "FR-003",
+          "source": "#575 US-025-A（2026-05-13 追補）",
+          "text": "Dashboard 専用の Playground API は JWT 認証と CSRF 保護を必須とし、未認証では 401 または 403 を返す。"
+        },
+        {
+          "id": "FR-004",
+          "source": "#575 US-025-A（2026-05-13 追補）",
+          "text": "外部クライアント向けの `/v1/*` は、引き続き API キー認証を必須とする。"
+        },
+        {
+          "id": "FR-005",
+          "source": "#575 US-025-A（2026-05-13 追補）",
+          "text": "Playground から送ったリクエストは、既存のルーティング、capability の検証、TPS の計測、InferenceGate を通る。"
+        },
+        {
+          "id": "FR-006",
+          "source": "#575 US-025-A（2026-05-13 追補）",
+          "text": "開発用の Vite proxy は、ブラウザの Origin 検証と矛盾しないよう、元の host と proto の情報を backend へ渡す。"
+        },
+        {
+          "id": "FR-007",
+          "source": "#575 FR-022",
+          "text": "Playground UIでのD&D/クリップボード画像・音声添付"
+        },
+        {
+          "id": "FR-008",
+          "source": "#497 FR-001",
+          "text": "画像添付ボタンにより `image/*` ファイルを選択できる"
+        },
+        {
+          "id": "FR-009",
+          "source": "#497 FR-002",
+          "text": "音声添付ボタンにより `audio/*` ファイルを選択できる"
+        },
+        {
+          "id": "FR-010",
+          "source": "#497 FR-003",
+          "text": "添付ファイルは FileReader で `data:` URL（base64）に変換される"
+        },
+        {
+          "id": "FR-011",
+          "source": "#497 FR-004",
+          "text": "添付画像はサムネイル（64x64px）としてプレビュー表示される"
+        },
+        {
+          "id": "FR-012",
+          "source": "#497 FR-005",
+          "text": "添付音声はアイコン付きプレビューとして表示される"
+        },
+        {
+          "id": "FR-013",
+          "source": "#497 FR-006",
+          "text": "添付ファイルはホバー時の削除ボタンで個別に削除できる"
+        },
+        {
+          "id": "FR-014",
+          "source": "#497 FR-007",
+          "text": "テキスト+添付が存在する場合、OpenAI互換 `content` 配列（`text`/`image_url`/`input_audio` パート）に変換して送信する"
+        },
+        {
+          "id": "FR-015",
+          "source": "#497 FR-008",
+          "text": "テキストのみの場合は従来通り `content` を文字列で送信する"
+        },
+        {
+          "id": "FR-016",
+          "source": "#497 FR-009",
+          "text": "クリップボードからの画像/音声貼り付けに対応する"
+        },
+        {
+          "id": "FR-017",
+          "source": "#497 FR-010",
+          "text": "送信後、メッセージ履歴に添付メディアをインライン表示する"
+        },
+        {
+          "id": "FR-018",
+          "source": "#497 FR-011",
+          "text": "アシスタント応答内のbase64画像URL・音声URLを自動検出してインライン表示する"
+        },
+        {
+          "id": "FR-019",
+          "source": "#497 FR-012",
+          "text": "添付ファイルサイズは4MBを上限とし、超過時はトーストで通知する"
+        },
+        {
+          "id": "FR-020",
+          "source": "#497 FR-013",
+          "text": "LoadBalancerPlayground と EndpointPlayground の両方でマルチモーダル入力に対応する"
+        },
+        {
+          "id": "FR-021",
+          "source": "#497 FR-014",
+          "text": "チャットリセット時に添付ファイルもクリアする"
+        },
+        {
+          "id": "FR-022",
+          "source": "#497 NFR-002",
+          "text": "base64変換はクライアントサイドで完結し、サーバーへの一時アップロードは不要"
+        },
+        {
+          "id": "FR-023",
+          "source": "#497 NFR-004",
+          "text": "マルチモーダルUI部品は共通コンポーネント（`PlaygroundBase`, `ChatForm`）として抽出し、LB/Endpoint両Playgroundで再利用する"
+        },
+        {
+          "group": "画像・音声の添付"
+        },
+        {
+          "group": "品質・安全・互換の条件"
+        }
+      ]
+    },
+    {
+      "heading": "受け入れ基準",
+      "entries": [
+        {
+          "id": "AC-001",
+          "source": "#497 SC-001",
+          "text": "画像添付 → 送信 → アシスタント応答の一連フローがエラーなく完了する（検証方法：Playwright の E2E テスト（`llmlb/tests/e2e-playwright/specs/dashboard/`））"
+        },
+        {
+          "id": "AC-002",
+          "source": "#497 SC-002",
+          "text": "音声添付 → 送信 → アシスタント応答の一連フローがエラーなく完了する（検証方法：Playwright の E2E テスト（`llmlb/tests/e2e-playwright/specs/dashboard/`））"
+        },
+        {
+          "id": "AC-003",
+          "source": "#497 SC-003",
+          "text": "4MBを超えるファイルが拒否され、トーストが表示される（検証方法：Playwright の E2E テスト（`llmlb/tests/e2e-playwright/specs/dashboard/`））"
+        },
+        {
+          "id": "AC-004",
+          "source": "#497 SC-004",
+          "text": "クリップボード貼り付けで画像/音声が添付される（検証方法：Playwright の E2E テスト（`llmlb/tests/e2e-playwright/specs/dashboard/`））"
+        },
+        {
+          "id": "AC-005",
+          "source": "#497 SC-005",
+          "text": "送信済みメッセージに添付メディアがインライン表示される（検証方法：Playwright の E2E テスト（`llmlb/tests/e2e-playwright/specs/dashboard/`））"
+        },
+        {
+          "id": "AC-006",
+          "source": "#497 SC-006",
+          "text": "LB Playground / Endpoint Playground の両方で動作する（検証方法：Playwright の E2E テスト（`llmlb/tests/e2e-playwright/specs/dashboard/`））"
+        },
+        {
+          "id": "AC-007",
+          "source": "#575 US-025-A（2026-05-13 追補）",
+          "text": [
+            "LB Playground の画面に API キーの入力欄が無い。",
+            "（検証方法：Dashboard のコンポーネントテスト）"
+          ]
+        },
+        {
+          "id": "AC-008",
+          "source": "#575 US-025-A（2026-05-13 追補）",
+          "text": [
+            "Dashboard 専用の chat completions API が JWT と CSRF で保護され、`/v1/chat/completions` は API キーなしで成功しない。",
+            "（検証方法：Rust の統合テスト）"
+          ]
+        },
+        {
+          "id": "AC-009",
+          "source": "#575 US-025-A（2026-05-13 追補）",
+          "text": [
+            "LAN 上の Vite の URL からエンドポイントを追加しても、Origin の検証に失敗しない。",
+            "（検証方法：開発サーバーでの操作確認）"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "非機能要件",
+      "entries": [
+        {
+          "id": "NF-001",
+          "source": "#497 NFR-001",
+          "text": "添付ファイルの最大サイズ: 4MB（`MAX_ATTACHMENT_BYTES`）（測定条件：添付ファイル 1 個）"
+        },
+        {
+          "id": "NF-002",
+          "source": "#497 NFR-003",
+          "text": "添付操作は100ms以内にUIフィードバック（トースト通知）を返す（測定条件：添付の操作 1 回）"
+        }
+      ]
+    },
+    {
+      "heading": "依存仕様",
+      "entries": [
+        {
+          "item": "`openai-compatible-api`：チャットの要求と応答の形式。"
+        },
+        {
+          "item": "`api-authentication`：JWT、CSRF、API キーの認証。"
+        },
+        {
+          "item": "`web-ui`：画面への導線。"
+        }
+      ]
+    },
+    {
+      "heading": "変更履歴",
+      "entries": [
+        {
+          "version": 1,
+          "revision": 1,
+          "text": [
+            "（2027-01-01）：初版。",
+            "Issue #1094：#575 の US-025 と追補 US-025-A、統合元 #497、#505 の旧 Git 版の Playground の要件を移した。",
+            "LB Playground の API キー入力は、追補に従い引き継がない。"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,443 @@
+{
+  "id": "responses-api",
+  "title": "Responses API のパススルー",
+  "area": "gateway",
+  "version": 1,
+  "revision": 1,
+  "status": "current",
+  "depends_on": [
+    "openai-compatible-api",
+    "load-balancing"
+  ],
+  "issues": [
+    575,
+    516
+  ],
+  "supersedes_issues": [
+    575,
+    516
+  ],
+  "intro": [],
+  "sections": [
+    {
+      "heading": "目的と対象範囲",
+      "entries": [
+        {
+          "item": [
+            "OpenAI Responses APIは、Chat Completions APIの後継として位置づけられる新しいAPI仕様である。\n",
+            "  llmlbはAPIゲートウェイとして、このResponses APIへのリクエストをバックエンドに\n",
+            "  パススルーする機能を提供する必要がある。",
+            "llmlbはバックエンドの内部状態を把握せず、\n",
+            "  リクエストをそのまま転送するゲートウェイ設計を維持する。\n",
+            "  （出典：#516 背景）"
+          ]
+        },
+        {
+          "item": [
+            "**Open Responses API対応**：POST /v1/responses のパススルー。",
+            "Responses API対応バックエンドへリクエスト転送。",
+            "ストリーミングSSEパススルー。",
+            "（出典：#575 US-004）"
+          ]
+        },
+        {
+          "group": "利用者と目的"
+        },
+        {
+          "item": [
+            "**Responses APIパススルー**：\n",
+            "  APIクライアントとして、`POST /v1/responses` にリクエストを送信することで、\n",
+            "  Responses API対応バックエンドにリクエストがそのまま転送され、\n",
+            "  バックエンドのレスポンスをそのまま受け取ることができる。\n",
+            "  （出典：#516 US-001）"
+          ]
+        },
+        {
+          "item": [
+            "**ストリーミングイベントのパススルー**：\n",
+            "  APIクライアントとして、`stream: true` を指定してResponses APIにリクエストすることで、\n",
+            "  Server-Sent Events形式のストリーミングレスポンスをバックエンドからそのまま受け取れる。\n",
+            "  （出典：#516 US-002）"
+          ]
+        },
+        {
+          "item": [
+            "**モデル別エンドポイント選択**：\n",
+            "  APIクライアントとして、リクエストのmodelフィールドに基づいて\n",
+            "  Responses API対応のエンドポイントが自動的に選択される。\n",
+            "  （出典：#516 US-003）"
+          ]
+        },
+        {
+          "item": [
+            "**非対応モデルへのエラー応答**：\n",
+            "  APIクライアントとして、未登録モデルへのリクエストには404エラー、\n",
+            "  対応エンドポイントがないモデルには503エラーが返される。\n",
+            "  （出典：#516 US-004）"
+          ]
+        },
+        {
+          "item": [
+            "**キュー管理とレート制限**：\n",
+            "  APIクライアントとして、全エンドポイントが処理中の場合は\n",
+            "  キュー待機し、容量超過時は429、タイムアウト時は504が返される。\n",
+            "  （出典：#516 US-005）"
+          ]
+        },
+        {
+          "item": [
+            "**レイテンシ計測とTPS追跡**：\n",
+            "  運用担当者として、Responses APIリクエストの推論レイテンシが計測され、\n",
+            "  エンドポイント選択のルーティングに活用される。\n",
+            "  非ストリーミングではusage情報からTPS（トークン/秒）も追跡される。\n",
+            "  （出典：#516 US-006）"
+          ]
+        },
+        {
+          "item": [
+            "**SupportedAPI列挙型によるAPI種別管理**：\n",
+            "  開発者として、エンドポイントモデルの`supported_apis`フィールドに\n",
+            "  `SupportedAPI::Responses`を含めることで、Responses API対応を明示できる。\n",
+            "  （出典：#516 US-007）"
+          ]
+        },
+        {
+          "item": [
+            "**ダッシュボードでの対応API表示**：\n",
+            "  ダッシュボード利用者として、モデル一覧画面でResponses API対応状況が\n",
+            "  `supported_apis`フィールドに表示される。\n",
+            "  （出典：#516 US-008）"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "対象外",
+      "entries": [
+        {
+          "item": [
+            "Responses API をクラウドプロバイダーへ転送する変換。",
+            "現行の転送先は対応するローカルエンドポイントに限る（出典：#950 の API 対応表）。"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "用語",
+      "entries": [
+        {
+          "item": "**SupportedAPI**：エンドポイントのモデルが対応する API の種別。`Responses` を含むモデルを Responses API の対象にする。"
+        }
+      ]
+    },
+    {
+      "heading": "振る舞い",
+      "entries": [
+        {
+          "item": [
+            "**modelフィールドの不正値**：\n",
+            "  リクエストにmodelフィールドがない、null、数値、配列などの場合は\n",
+            "  バリデーションエラー（400 Bad Request相当のAppError）を返す。\n",
+            "  （出典：#516 EC-001）"
+          ]
+        },
+        {
+          "item": [
+            "**streamフィールドのデフォルト**：streamフィールドが未指定・null・非boolean値の場合はfalse（非ストリーミング）として扱う。",
+            "（出典：#516 EC-002）"
+          ]
+        },
+        {
+          "item": [
+            "**バックエンドエラーのパススルー**：\n",
+            "  バックエンドが4xx/5xxエラーを返した場合、ステータスコード・ヘッダ・ボディを\n",
+            "  そのままクライアントに転送する（llmlbはエラー内容を書き換えない）。\n",
+            "  （出典：#516 EC-003）"
+          ]
+        },
+        {
+          "item": [
+            "**ストリーミング中のクライアント切断**：\n",
+            "  ストリーミング中にクライアントが切断した場合でも、\n",
+            "  エンドポイントの統計情報（total_requests, successful_requests）は正しく記録される。\n",
+            "  （出典：#516 EC-004）"
+          ]
+        },
+        {
+          "item": [
+            "**キューヘッダの付与**：\n",
+            "  キュー待機が発生した場合、レスポンスに`x-queue-status: queued`と\n",
+            "  `x-queue-wait-ms`ヘッダが付与される。\n",
+            "  （出典：#516 EC-005）"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "機能要件",
+      "entries": [
+        {
+          "id": "FR-001",
+          "title": "POST /v1/responses エンドポイント",
+          "source": "#516 FR-001",
+          "text": [
+            "`POST /v1/responses` ルートを追加\n",
+            "- リクエストボディのmodelフィールドでエンドポイントを選択\n",
+            "- リクエストボディをそのままバックエンドに転送（パススルー）\n",
+            "- バックエンドのレスポンスをそのままクライアントに返却"
+          ]
+        },
+        {
+          "id": "FR-002",
+          "title": "ストリーミング対応",
+          "source": "#516 FR-002",
+          "text": [
+            "`stream: true` の場合、SSEストリーミングをパススルー\n",
+            "- `forward_streaming_response_with_tps_tracking`によるTPS追跡（成功時）\n",
+            "- `forward_streaming_response`によるエラーストリーム転送（失敗時）"
+          ]
+        },
+        {
+          "id": "FR-003",
+          "title": "エンドポイント選択",
+          "source": "#516 FR-003",
+          "text": [
+            "`select_available_endpoint_with_queue_for_model`でキュー付きエンドポイント選択\n",
+            "- モデル集合内での分散は `load-balancing` の TPS 優先に従う\n",
+            "- キュー容量超過時は429、タイムアウト時は504を返却"
+          ]
+        },
+        {
+          "id": "FR-004",
+          "title": "統計・メトリクス",
+          "source": "#516 FR-004",
+          "text": [
+            "`record_endpoint_request_stats`で成功/失敗統計を記録\n",
+            "- `update_inference_latency`で推論レイテンシをEMA更新（成功時のみ）\n",
+            "- 非ストリーミング成功時はusage.output_tokensからTPS計算\n",
+            "- `TpsApiKind::Responses`でAPI種別を識別"
+          ]
+        },
+        {
+          "id": "FR-005",
+          "title": "SupportedAPI列挙型",
+          "source": "#516 FR-005",
+          "text": [
+            "`SupportedAPI::Responses`バリアントを定義\n",
+            "- `EndpointModel.supported_apis`にResponses対応を記録\n",
+            "- ダッシュボードのモデル一覧で`supported_apis`を表示"
+          ]
+        },
+        {
+          "id": "FR-006",
+          "title": "エラーレスポンス",
+          "source": "#516 FR-006",
+          "text": [
+            "未登録モデル: 404 + OpenAI互換エラーJSON\n",
+            "- 対応エンドポイントなし: 503 + `no_capable_nodes`エラー\n",
+            "- キュー容量超過: 429 + `rate_limit_exceeded` + Retry-After\n",
+            "- キュータイムアウト: 504 + `timeout`\n",
+            "- modelフィールド不正: AppError（バリデーションエラー）"
+          ]
+        },
+        {
+          "id": "FR-007",
+          "title": "パフォーマンス",
+          "source": "#516 NFR-001",
+          "text": [
+            "パススルー設計によりllmlbでの追加レイテンシを最小化\n",
+            "- ストリーミングはチャンク転送で即時配信"
+          ]
+        },
+        {
+          "id": "FR-008",
+          "title": "信頼性",
+          "source": "#516 NFR-002",
+          "text": [
+            "バックエンド障害時のエラーパススルー（エラー変換しない）\n",
+            "- クライアント切断時の統計情報整合性維持\n",
+            "- Fire-and-forgetによるレイテンシ更新（メインパスをブロックしない）"
+          ]
+        },
+        {
+          "id": "FR-009",
+          "title": "互換性",
+          "source": "#516 NFR-003",
+          "text": [
+            "OpenAI Responses API仕様準拠のリクエスト/レスポンス形式\n",
+            "- エラーレスポンスはOpenAI互換JSON形式"
+          ]
+        },
+        {
+          "group": "品質・安全・互換の条件"
+        }
+      ]
+    },
+    {
+      "heading": "受け入れ基準",
+      "entries": [
+        {
+          "id": "AC-001",
+          "title": "非ストリーミングパススルー",
+          "source": "#516 AC-001",
+          "text": [
+            "```gherkin\n",
+            "Given Responses API対応バックエンドが登録されている\n",
+            "And バックエンドにモデル \"test-model\" が登録されている\n",
+            "When POST /v1/responses に {\"model\": \"test-model\", \"input\": \"hello\"} を送信する\n",
+            "Then バックエンドにリクエストがそのまま転送される\n",
+            "And バックエンドのレスポンス（ステータスコード・ヘッダ・ボディ）がそのまま返される\n",
+            "```\n",
+            "\n",
+            "（検証方法：Responses API の契約・統合テスト（`llmlb/tests/`））"
+          ]
+        },
+        {
+          "id": "AC-002",
+          "title": "ストリーミングパススルー",
+          "source": "#516 AC-002",
+          "text": [
+            "```gherkin\n",
+            "Given Responses API対応バックエンドが登録されている\n",
+            "When POST /v1/responses に {\"model\": \"test-model\", \"input\": \"hello\", \"stream\": true} を送信する\n",
+            "Then Server-Sent Events形式のストリーミングレスポンスがそのまま転送される\n",
+            "And Content-Typeがtext/event-streamである\n",
+            "```\n",
+            "\n",
+            "（検証方法：Responses API の契約・統合テスト（`llmlb/tests/`））"
+          ]
+        },
+        {
+          "id": "AC-003",
+          "title": "未登録モデルへのリクエスト",
+          "source": "#516 AC-003",
+          "text": [
+            "```gherkin\n",
+            "Given \"unknown-model\" がどのエンドポイントにも登録されていない\n",
+            "When POST /v1/responses に {\"model\": \"unknown-model\", \"input\": \"hello\"} を送信する\n",
+            "Then 404 Not Foundが返される\n",
+            "And レスポンスボディにOpenAI互換のエラーJSON形式が返される\n",
+            "```\n",
+            "\n",
+            "（検証方法：Responses API の契約・統合テスト（`llmlb/tests/`））"
+          ]
+        },
+        {
+          "id": "AC-004",
+          "title": "対応エンドポイントなし",
+          "source": "#516 AC-004",
+          "text": [
+            "```gherkin\n",
+            "Given \"registered-model\" がDB上に登録されているがオンラインエンドポイントがない\n",
+            "When POST /v1/responses に {\"model\": \"registered-model\", \"input\": \"hello\"} を送信する\n",
+            "Then 503 Service Unavailableが返される\n",
+            "```\n",
+            "\n",
+            "（検証方法：Responses API の契約・統合テスト（`llmlb/tests/`））"
+          ]
+        },
+        {
+          "id": "AC-005",
+          "title": "キュー容量超過",
+          "source": "#516 AC-005",
+          "text": [
+            "```gherkin\n",
+            "Given すべてのエンドポイントのキューが満杯である\n",
+            "When POST /v1/responses にリクエストを送信する\n",
+            "Then 429 Too Many Requestsが返される\n",
+            "And Retry-Afterヘッダが設定されている\n",
+            "```\n",
+            "\n",
+            "（検証方法：Responses API の契約・統合テスト（`llmlb/tests/`））"
+          ]
+        },
+        {
+          "id": "AC-006",
+          "title": "TPS追跡（非ストリーミング）",
+          "source": "#516 AC-007",
+          "text": [
+            "```gherkin\n",
+            "Given 非ストリーミングでResponses APIリクエストが正常に処理された\n",
+            "And レスポンスにusage.output_tokensが含まれている\n",
+            "Then モデルのTPS情報が更新される\n",
+            "```\n",
+            "\n",
+            "（検証方法：Responses API の契約・統合テスト（`llmlb/tests/`））"
+          ]
+        },
+        {
+          "id": "AC-007",
+          "title": "パススルー動作",
+          "source": "#516 SC-001",
+          "text": [
+            "非ストリーミング・ストリーミングの両方でバックエンドへの完全パススルーが動作する。",
+            "（検証方法：Responses API の契約・統合・単体テスト）"
+          ]
+        },
+        {
+          "id": "AC-008",
+          "title": "エラーハンドリング",
+          "source": "#516 SC-003",
+          "text": [
+            "未登録モデル(404)、対応エンドポイントなし(503)、キュー満杯(429)、タイムアウト(504)が\n",
+            "適切に返される。",
+            "（検証方法：Responses API の契約・統合・単体テスト）"
+          ]
+        },
+        {
+          "id": "AC-009",
+          "title": "統計追跡",
+          "source": "#516 SC-004",
+          "text": [
+            "推論レイテンシ更新、TPS追跡、エンドポイント統計記録が正しく動作する。",
+            "（検証方法：Responses API の契約・統合・単体テスト）"
+          ]
+        },
+        {
+          "id": "AC-010",
+          "title": "テストカバレッジ",
+          "source": "#516 SC-005",
+          "text": [
+            "Contract, Integration, Unit テストで全受入シナリオとエッジケースがカバーされている。",
+            "（検証方法：Responses API の契約・統合・単体テスト）"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "非機能要件",
+      "entries": [
+        {
+          "text": "なし"
+        }
+      ]
+    },
+    {
+      "heading": "依存仕様",
+      "entries": [
+        {
+          "item": "`openai-compatible-api`：フィールドの透過とエラー形式。"
+        },
+        {
+          "item": [
+            "`load-balancing`：選択・待機と 429・504 の扱い。",
+            "U-06 を参照。"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "変更履歴",
+      "entries": [
+        {
+          "version": 1,
+          "revision": 1,
+          "text": [
+            "（2027-01-01）：初版。",
+            "Issue #1094：#575 の US-004 と統合元 #516 の要件を移した。"
+          ]
+        }
+      ]
+    }
+  ]
+}

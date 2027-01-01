@@ -58,7 +58,7 @@ jsonwebtoken = { version = "12.0", features = ["aws_lc_rs"] }
 sha2 = "0.11"
 async-trait = "0.1"
 rand = "0.10"
-rpassword = "7.5"
+rpassword = "8.0"
 
 # メール送信（運用通知、SPEC #777）
 # TLS は reqwest と同じ rustls + aws-lc-rs に揃え、OS の証明書ストアを使う。
@@ -87,7 +87,7 @@ winresource = "0.1.31"
 
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 # default feature（libappindicator / muda-libxdo）は Linux/BSD 専用で、gtk3 系（glib 0.18）を Cargo.lock に引き込む（Issue #801）
-tray-icon = { version = "0.28.0", default-features = false }
+tray-icon = { version = "0.29.0", default-features = false }
 winit = "0.30"
 image = { version = "0.25", default-features = false, features = ["png"] }
 

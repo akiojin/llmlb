@@ -1,0 +1,205 @@
+{
+  "id": "model-deletion",
+  "title": "エンドポイントからのモデル削除",
+  "area": "models",
+  "version": 1,
+  "revision": 1,
+  "status": "current",
+  "depends_on": [
+    "model-registry",
+    "endpoint-lifecycle"
+  ],
+  "issues": [
+    575,
+    578,
+    700
+  ],
+  "supersedes_issues": [
+    532,
+    559,
+    575,
+    578
+  ],
+  "intro": [],
+  "sections": [
+    {
+      "heading": "目的と対象範囲",
+      "entries": [
+        {
+          "item": [
+            "**モデル削除オーケストレーション**：\n",
+            "  **As a** システム管理者  \n",
+            "  **I want to** エンドポイントタイプごとに削除処理と unsupported 挙動を明示的に分岐したい  \n",
+            "  **So that** dashboard / API からの削除要求が runtime ごとに一貫した結果を返せる\n",
+            "  （出典：#578 US-010）"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "対象外",
+      "entries": [
+        {
+          "item": "エンドポイントをまたぐ一括削除とロールバック。"
+        }
+      ]
+    },
+    {
+      "heading": "用語",
+      "entries": [
+        {
+          "item": "**deterministic unsupported**：削除に対応しないタイプで、毎回同じ「対応していない」の応答を返すこと。"
+        }
+      ]
+    },
+    {
+      "heading": "振る舞い",
+      "entries": [
+        {
+          "text": [
+            "| endpoint_type | canonical handling |\n",
+            "|---|---|\n",
+            "| `xllm` | dispatcher 対象。",
+            "runtime delete API が整うまでは deterministic unsupported response を返す |\n",
+            "| `ollama` | dispatcher 対象。",
+            "upstream `DELETE /api/delete` + `{\"name\":\"<engine_model>\"}` を実行する |\n",
+            "| `lm_studio` | dispatcher 対象。",
+            "runtime delete API が整うまでは deterministic unsupported response を返す |\n",
+            "| `llamacpp` | dispatcher 対象。",
+            "runtime delete API が整うまでは deterministic unsupported response を返す |\n",
+            "| `vllm` | current scope 外。",
+            "validation / unsupported を返す |\n",
+            "| `openai_compatible` | current scope 外。",
+            "validation / unsupported を返す |"
+          ]
+        },
+        {
+          "item": "削除要求は **endpoint 単位** であり、エンドポイント横断トランザクションは持たない（出典：#578 Failure and cleanup rules）"
+        },
+        {
+          "item": "同じモデルを複数 endpoint から削除する場合は request ごとに独立評価し、部分成功を許容する（出典：#578 Failure and cleanup rules）"
+        },
+        {
+          "item": "upstream 削除成功時のみ endpoint model cache を invalidate し、model resync を行う（出典：#578 Failure and cleanup rules）"
+        },
+        {
+          "item": "resync 後にその model を提供する endpoint がゼロになった場合のみ registry / SQLite metadata cleanup を行う（出典：#578 Failure and cleanup rules）"
+        },
+        {
+          "item": "unsupported / upstream error 時は SQLite metadata を変更しない（出典：#578 Failure and cleanup rules）"
+        },
+        {
+          "item": "複数endpoint同一model削除 → request独立、片方失敗で成功側rollbackなし（出典：#575 EC-008）"
+        }
+      ]
+    },
+    {
+      "heading": "機能要件",
+      "entries": [
+        {
+          "id": "FR-001",
+          "source": "#575 FR-019",
+          "text": "`POST /api/endpoints/{endpoint_id}/models/delete` エンドポイント単位削除API"
+        },
+        {
+          "id": "FR-002",
+          "source": "#575 FR-020",
+          "text": [
+            "Ollama: `DELETE /api/delete` 実行。",
+            "xllm/lm_studio/llamacpp: deterministic unsupported。",
+            "vllm/openai_compatible: reject"
+          ]
+        },
+        {
+          "id": "FR-003",
+          "source": "#575 FR-021",
+          "text": [
+            "削除成功時のみcache invalidate + model resync。",
+            "unsupported/error時はmetadata不変"
+          ]
+        },
+        {
+          "id": "FR-004",
+          "source": "#578 Canonical public API",
+          "text": "`POST /api/endpoints/{endpoint_id}/models/delete`"
+        },
+        {
+          "id": "FR-005",
+          "source": "#578 Canonical public API",
+          "text": "request body: `{\"model\": \"<canonical_model_id>\"}`"
+        },
+        {
+          "id": "FR-006",
+          "source": "#578 Canonical public API",
+          "text": "dispatcher は canonical model id を runtime 固有名へ解決してから upstream adapter を呼ぶ"
+        },
+        {
+          "id": "FR-007",
+          "title": "モデル削除",
+          "source": "#532 FR-010",
+          "text": [
+            "エンドポイント上の特定モデルの削除リクエストをプロキシする。",
+            "モデル名にスラッシュを含む場合はPOSTメソッドで対応する。"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "受け入れ基準",
+      "entries": [
+        {
+          "id": "AC-001",
+          "source": "#578 AS-010-1",
+          "text": "Ollama endpoint に対する削除成功で 204 が返り、resync 後に model 一覧が更新される（検証方法：削除 API の契約・統合テスト）"
+        },
+        {
+          "id": "AC-002",
+          "source": "#578 AS-010-2",
+          "text": "`xllm` `lm_studio` `llamacpp` は deterministic unsupported response を返し、metadata は不変のまま残る（検証方法：削除 API の契約・統合テスト）"
+        },
+        {
+          "id": "AC-003",
+          "source": "#578 AS-010-3",
+          "text": "`vllm` `openai_compatible` は current scope 外として reject される（検証方法：削除 API の契約・統合テスト）"
+        },
+        {
+          "id": "AC-004",
+          "source": "#578 AS-010-4",
+          "text": "複数 endpoint に同一 model が存在する場合でも request ごとに独立し、片方の失敗で成功済み削除は rollback しない（検証方法：削除 API の契約・統合テスト）"
+        }
+      ]
+    },
+    {
+      "heading": "非機能要件",
+      "entries": [
+        {
+          "text": "なし"
+        }
+      ]
+    },
+    {
+      "heading": "依存仕様",
+      "entries": [
+        {
+          "item": "`model-registry`：登録情報とメタデータ。"
+        },
+        {
+          "item": "`endpoint-lifecycle`：モデルの再同期。"
+        }
+      ]
+    },
+    {
+      "heading": "変更履歴",
+      "entries": [
+        {
+          "version": 1,
+          "revision": 1,
+          "text": [
+            "（2027-01-01）：初版。",
+            "Issue #1094：#578 の US-010、#575 の US-024 と統合元 #532・#559 の削除の要件を移した。"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,357 @@
+{
+  "id": "work-boundary",
+  "title": "割り当てられた作業環境の保護",
+  "area": "development",
+  "version": 1,
+  "revision": 1,
+  "status": "current",
+  "depends_on": [],
+  "issues": [
+    587
+  ],
+  "supersedes_issues": [
+    528,
+    587
+  ],
+  "intro": [],
+  "sections": [
+    {
+      "heading": "目的と対象範囲",
+      "entries": [
+        {
+          "item": [
+            "本プロジェクトでは Git Worktree を活用して複数の作業を並列に管理している。\n",
+            "  各 Worktree は独立した作業環境として設計されており、AI アシスタント（Claude Code）が\n",
+            "  割り当てられた Worktree 外への操作を行うと、意図しないブランチ切り替えやディレクトリ移動により\n",
+            "  他の作業環境を破壊するリスクがある。\n",
+            "  （出典：#587 Background）"
+          ]
+        },
+        {
+          "item": [
+            "Claude Code の PreToolUse フック機構を用いて、Worktree 境界を超える操作を自動的にブロックするシステムを実装した。",
+            "（出典：#587 Background）"
+          ]
+        },
+        {
+          "group": "利用者と目的"
+        },
+        {
+          "item": [
+            "**Detailed**：\n",
+            "  **As a** Worktree環境で作業するAIアシスタント\n",
+            "  **I want to** ブランチ操作（checkout/switch/branch削除）が自動的にブロックされる\n",
+            "  **So that** 割り当てられた作業環境を破壊するリスクを排除できる\n",
+            "  （出典：#587 US-002）"
+          ]
+        },
+        {
+          "item": [
+            "**Detailed**：\n",
+            "  **As a** Worktree環境で作業するAIアシスタント\n",
+            "  **I want to** 読み取り専用のgit branch操作（一覧表示等）は許可される\n",
+            "  **So that** ブランチ状態の確認は自由にできる\n",
+            "  （出典：#587 US-003）"
+          ]
+        },
+        {
+          "item": [
+            "**Detailed**：\n",
+            "  **As a** Worktree環境で作業するAIアシスタント\n",
+            "  **I want to** Worktreeルート外へのcd操作が自動的にブロックされる\n",
+            "  **So that** 他の作業環境のファイルを誤って変更するリスクを排除できる\n",
+            "  （出典：#587 US-004）"
+          ]
+        },
+        {
+          "item": [
+            "**Detailed**：\n",
+            "  **As a** Worktree環境で作業するAIアシスタント\n",
+            "  **I want to** Worktree内のcd操作は自由に許可される\n",
+            "  **So that** プロジェクト内のディレクトリ移動に制限がない\n",
+            "  （出典：#587 US-005）"
+          ]
+        },
+        {
+          "item": [
+            "**Detailed**：\n",
+            "  **As a** Worktree環境で作業するAIアシスタント\n",
+            "  **I want to** &&, ||, ;, | で連結された複合コマンド内のブロック対象も検出される\n",
+            "  **So that** 複合コマンドによるガードレール回避を防止できる\n",
+            "  （出典：#587 US-006）"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "対象外",
+      "entries": [
+        {
+          "item": "ネストしたサブシェル `$(...)` 内のコマンド → 検出対象外（既知の制限事項）（出典：#587 EC-005）"
+        },
+        {
+          "item": "Claude Code 以外のツールによる操作の遮断（出典：#528 の入力）。"
+        }
+      ]
+    },
+    {
+      "heading": "用語",
+      "entries": [
+        {
+          "item": "**worktree**：同じリポジトリの別の作業ディレクトリ。"
+        },
+        {
+          "item": "**PreToolUse フック**：ツールの実行の直前に呼ばれ、実行を許可または拒否する仕組み。"
+        }
+      ]
+    },
+    {
+      "heading": "振る舞い",
+      "entries": [
+        {
+          "item": [
+            "**Git操作のブロック**：\n",
+            "  **Given** Claude Code が Worktree 環境内で作業している\n",
+            "  **When** `git checkout`, `git switch`, `git branch -d`, `git worktree add` などのブランチ操作コマンドが実行されようとする\n",
+            "  **Then** PreToolUse フックがコマンドをブロックし、エラーメッセージを表示する\n",
+            "  （出典：#587 US-002）"
+          ]
+        },
+        {
+          "item": [
+            "**読み取り専用Git操作の許可**：\n",
+            "  **Given** Claude Code が Worktree 環境内で作業している\n",
+            "  **When** `git branch`（引数なし）や `git branch --list` などの参照系コマンドが実行される\n",
+            "  **Then** フックはコマンドを許可し、正常に実行される\n",
+            "  （出典：#587 US-003）"
+          ]
+        },
+        {
+          "item": [
+            "**Worktree外へのcd操作のブロック**：\n",
+            "  **Given** Claude Code が Worktree 環境内で作業している\n",
+            "  **When** `cd /`, `cd ~`, `cd ../..` など Worktree ルート外への cd コマンドが実行されようとする\n",
+            "  **Then** PreToolUse フックがコマンドをブロックし、Worktree ルートパスとターゲットパスを含むエラーメッセージを表示する\n",
+            "  （出典：#587 US-004）"
+          ]
+        },
+        {
+          "item": [
+            "**Worktree内のcd操作の許可**：\n",
+            "  **Given** Claude Code が Worktree 環境内で作業している\n",
+            "  **When** `cd .`, `cd src`, `cd llmlb/src` など Worktree 内への相対パス cd が実行される\n",
+            "  **Then** フックはコマンドを許可し、正常に実行される\n",
+            "  （出典：#587 US-005）"
+          ]
+        },
+        {
+          "item": [
+            "**複合コマンド内の検出**：\n",
+            "  **Given** Claude Code が `&&`, `||`, `;`, `|` で連結された複合コマンドを実行しようとする\n",
+            "  **When** 連結されたコマンドのいずれかにブロック対象の操作が含まれる\n",
+            "  **Then** フックは該当コマンドを検出してブロックする\n",
+            "  （出典：#587 US-006）"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "機能要件",
+      "entries": [
+        {
+          "id": "FR-001",
+          "source": "#587 FR-001",
+          "text": "`git checkout`, `git switch` コマンドを全てブロックする"
+        },
+        {
+          "id": "FR-002",
+          "source": "#587 FR-002",
+          "text": "`git worktree add` コマンドをブロックする"
+        },
+        {
+          "id": "FR-003",
+          "source": "#587 FR-003",
+          "text": "`git branch` の破壊的操作（`-d`, `-D`, `-m`, `-M`, `--delete`, `--move` 等）をブロックする"
+        },
+        {
+          "id": "FR-004",
+          "source": "#587 FR-004",
+          "text": "`git branch`（引数なし）および `git branch --list`, `git branch -l` 等の参照系操作を許可する"
+        },
+        {
+          "id": "FR-005",
+          "source": "#587 FR-005",
+          "text": "Worktree ルート外への `cd` コマンドをブロックする"
+        },
+        {
+          "id": "FR-006",
+          "source": "#587 FR-006",
+          "text": "Worktree 内への `cd` コマンドを許可する"
+        },
+        {
+          "id": "FR-007",
+          "source": "#587 FR-007",
+          "text": "`&&`, `||`, `;`, `|` で連結された複合コマンド内のブロック対象を検出する"
+        },
+        {
+          "id": "FR-008",
+          "source": "#587 FR-008",
+          "text": "ブロック時に JSON 形式で `decision: \"block\"` レスポンスを返す"
+        },
+        {
+          "id": "FR-009",
+          "source": "#587 FR-009",
+          "text": "ブロック時に stderr へ人間可読なエラーメッセージを出力する"
+        },
+        {
+          "id": "FR-010",
+          "source": "#587 FR-010",
+          "text": "`jq` が利用できない環境でも `python`/`python3` で JSON 解析にフォールバックする"
+        },
+        {
+          "id": "FR-011",
+          "source": "#587 NFR-002",
+          "text": "Bash 以外のツール呼び出し（Read, Edit, Grep 等）はフックを素通りすること"
+        },
+        {
+          "id": "FR-012",
+          "source": "#587 NFR-003",
+          "text": "フックスクリプトは外部依存を最小化し、bash + (jq or python) のみで動作すること"
+        },
+        {
+          "id": "FR-013",
+          "source": "#587 NFR-004",
+          "text": "Windows (Git Bash/MSYS2), macOS, Linux で動作すること"
+        },
+        {
+          "id": "FR-014",
+          "source": "#528 NFR-005",
+          "text": "cygpath対応により、Windows環境でのパス解決が正しく動作すること"
+        },
+        {
+          "id": "FR-015",
+          "source": "#587 EC-001",
+          "text": "`git branch` に未知のフラグが渡された場合 → 安全側に倒してブロック"
+        },
+        {
+          "id": "FR-016",
+          "source": "#587 EC-002",
+          "text": "jq未インストール環境 → python/python3フォールバック、いずれもなければ許可（安全側）"
+        },
+        {
+          "id": "FR-017",
+          "source": "#587 EC-003",
+          "text": "シンボリックリンクを含むパスでのcd操作 → realpath解決後にWorktree境界チェック"
+        },
+        {
+          "id": "FR-018",
+          "source": "#587 EC-004",
+          "text": "Windows環境でのパス解決 → cygpath対応"
+        },
+        {
+          "id": "FR-019",
+          "source": "#587 EC-006",
+          "text": "`git branch -la`（短オプション結合）→ `-l`は許可だが`-a`は未知のため個別解析"
+        },
+        {
+          "group": "品質・安全・互換の条件"
+        },
+        {
+          "group": "境界条件"
+        }
+      ]
+    },
+    {
+      "heading": "受け入れ基準",
+      "entries": [
+        {
+          "id": "AC-001",
+          "source": "#587 Acceptance Scenarios",
+          "text": "Given Worktree 環境 When `git checkout` 実行 Then フックによりブロックされる（検証方法：`tests/hooks/` の bats テスト）"
+        },
+        {
+          "id": "AC-002",
+          "source": "#587 Acceptance Scenarios",
+          "text": "Given Worktree 環境 When `git branch`（引数なし）実行 Then 許可される（検証方法：`tests/hooks/` の bats テスト）"
+        },
+        {
+          "id": "AC-003",
+          "source": "#587 Acceptance Scenarios",
+          "text": "Given Worktree 環境 When Worktree 外への cd 実行 Then フックによりブロックされる（検証方法：`tests/hooks/` の bats テスト）"
+        },
+        {
+          "id": "AC-004",
+          "source": "#587 Acceptance Scenarios",
+          "text": "Given Worktree 環境 When Worktree 内への cd 実行 Then 許可される（検証方法：`tests/hooks/` の bats テスト）"
+        },
+        {
+          "id": "AC-005",
+          "source": "#587 Acceptance Scenarios",
+          "text": "Given 複合コマンド When ブロック対象含む Then 該当コマンドが検出・ブロックされる（検証方法：`tests/hooks/` の bats テスト）"
+        },
+        {
+          "id": "AC-006",
+          "source": "#587 Success Criteria",
+          "text": "Git 操作ブロック率 100%（全ブロック対象コマンドが正しくブロックされる）（検証方法：`tests/hooks/` の bats テスト）"
+        },
+        {
+          "id": "AC-007",
+          "source": "#587 Success Criteria",
+          "text": "Worktree 外 cd ブロック率 100%（検証方法：`tests/hooks/` の bats テスト）"
+        },
+        {
+          "id": "AC-008",
+          "source": "#587 Success Criteria",
+          "text": "正当な操作の誤ブロック率 0%（参照系 git branch, Worktree 内 cd 等）（検証方法：`tests/hooks/` の bats テスト）"
+        },
+        {
+          "id": "AC-009",
+          "source": "#587 Success Criteria",
+          "text": "bats テスト 全13ケース合格（検証方法：`tests/hooks/` の bats テスト）"
+        },
+        {
+          "id": "AC-010",
+          "source": "#528 SC-004",
+          "text": "エラーメッセージ表示時間 3秒未満（検証方法：`tests/hooks/` の bats テスト）"
+        },
+        {
+          "id": "AC-011",
+          "source": "#528 SC-006",
+          "text": "複合コマンド内の検出率 100%（検証方法：`tests/hooks/` の bats テスト）"
+        }
+      ]
+    },
+    {
+      "heading": "非機能要件",
+      "entries": [
+        {
+          "id": "NF-001",
+          "source": "#587 NFR-001",
+          "text": "フックの応答時間は 100ms 未満であること（ユーザー体験への影響を最小化）（測定条件：`tests/hooks/benchmark-hooks.sh` の測定）"
+        }
+      ]
+    },
+    {
+      "heading": "依存仕様",
+      "entries": [
+        {
+          "text": "なし"
+        }
+      ]
+    },
+    {
+      "heading": "変更履歴",
+      "entries": [
+        {
+          "version": 1,
+          "revision": 1,
+          "text": [
+            "（2027-01-01）：初版。",
+            "Issue #1094：#587 の作業境界の要件と、統合元 #528 の要件を移した。",
+            "#587 の gptoss の判定は canonical-model-names に置いた。"
+          ]
+        }
+      ]
+    }
+  ]
+}

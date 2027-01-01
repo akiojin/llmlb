@@ -1,0 +1,593 @@
+{
+  "id": "endpoint-type-detection",
+  "title": "エンドポイントタイプの検出と LM Studio 連携",
+  "area": "endpoints",
+  "version": 1,
+  "revision": 1,
+  "status": "current",
+  "depends_on": [
+    "endpoint-lifecycle"
+  ],
+  "issues": [
+    575,
+    577,
+    557,
+    524
+  ],
+  "supersedes_issues": [
+    486,
+    524,
+    557,
+    575,
+    577
+  ],
+  "intro": [],
+  "sections": [
+    {
+      "heading": "目的と対象範囲",
+      "entries": [
+        {
+          "item": [
+            "llmlbは複数のLLM推論エンドポイント（xLLM、Ollama、vLLM、OpenAI互換）を自動検出・分類し、タイプに応じた最適な機能連携を行うロードバランサーである。",
+            "LM Studioは広く利用されているローカルLLMサーバーだが、従来は`openai_compatible`タイプに分類されていたため、LM Studio固有のAPI（`/api/v1/models`、モデルメタデータ取得、モデルダウンロード等）を活用できなかった。",
+            "（出典：#524 Background（#517 のコメント））"
+          ]
+        },
+        {
+          "item": [
+            "本仕様では、LM Studioを独立した`EndpointType::LmStudio`として検出・分類し、固有APIを通じたメタデータ取得・モデルダウンロード・モデル名マッピング等の機能連携を実現する。",
+            "（出典：#524 Background（#517 のコメント））"
+          ]
+        },
+        {
+          "group": "利用者と目的"
+        },
+        {
+          "item": [
+            "**LM Studioエンドポイントの自動検出**：ユーザーとして、LM Studioサーバーのエンドポイントを登録した際に、llmlbが自動的にLM Studioとして識別し、`lm_studio`タイプとして分類されることを期待する。",
+            "（出典：#524 US-1（#517 のコメント））"
+          ]
+        },
+        {
+          "item": [
+            "**LM Studio固有メタデータの取得**：ユーザーとして、LM Studioエンドポイントに登録されたモデルのメタデータ（コンテキスト長、アーキテクチャ、量子化情報、パラメータサイズ等）がLM Studio固有API経由で自動取得されることを期待する。",
+            "（出典：#524 US-2（#517 のコメント））"
+          ]
+        },
+        {
+          "item": [
+            "**LM Studioエンドポイントからのモデルダウンロード**：ユーザーとして、LM Studioエンドポイントに対してモデルダウンロードを指示し、HuggingFaceリポジトリからモデルがダウンロードされることを期待する。",
+            "（出典：#524 US-3（#517 のコメント））"
+          ]
+        },
+        {
+          "item": [
+            "**LM Studioモデル名マッピング**：ユーザーとして、カタログからモデルを選択した際に、LM Studio用のモデル名（`publisher/model-name`形式）が自動解決されることを期待する。",
+            "（出典：#524 US-4（#517 のコメント））"
+          ]
+        },
+        {
+          "item": [
+            "管理者として、LM Studioサーバーを登録した際に、\n",
+            "  システムが自動的にLM Studioであることを識別してほしい。\n",
+            "  これにより、手動でのタイプ指定なしに適切な管理と表示が行われる。\n",
+            "  （出典：#524 ユーザーストーリー1 - LM Studioエンドポイントの自動識別 (優先度: P1)（旧Git））"
+          ]
+        },
+        {
+          "item": [
+            "管理者として、LM Studioに登録されたモデルの詳細情報\n",
+            "  （アーキテクチャ、量子化タイプ、ファイルサイズ、コンテキスト長、\n",
+            "  フォーマット、対応機能等）を確認したい。\n",
+            "  これにより、モデルの特性を把握し、適切な運用判断ができる。\n",
+            "  （出典：#524 ユーザーストーリー2 - LM Studioモデルの詳細メタデータ表示 (優先度: P1)（旧Git））"
+          ]
+        },
+        {
+          "item": [
+            "管理者として、エンドポイント一覧をLM Studioタイプでフィルタリングしたい。\n",
+            "  また、自動検出が困難な環境（特殊なネットワーク構成等）では\n",
+            "  手動でLM Studioタイプを指定できるようにしたい。\n",
+            "  （出典：#524 ユーザーストーリー3 - LM Studioタイプによるフィルタリングと手動指定 (優先度: P2)（旧Git））"
+          ]
+        },
+        {
+          "item": [
+            "管理者として、LM Studio以外のエンドポイント（vLLM、Ollama、xLLM、\n",
+            "  汎用OpenAI互換API）がLM Studioと誤検出されないことを保証したい。\n",
+            "  また、LM Studioが他のタイプとして誤検出されないことも保証したい。\n",
+            "  （出典：#524 ユーザーストーリー4 - 他タイプとの誤検出防止 (優先度: P2)（旧Git））"
+          ]
+        },
+        {
+          "item": [
+            "llama-server を登録したとき、ダッシュボードで `llama.cpp` のラベルとバッジで識別でき、手動でのタイプ選択もできる。",
+            "他のタイプと同等の操作で運用するため。",
+            "（出典：#575 US-013-A（SPEC Delta 2026-04-23））"
+          ]
+        },
+        {
+          "group": "確認が必要な点"
+        },
+        {
+          "item": [
+            "**U-17**：検出の優先順が原典と現行コードで異なる。",
+            "#575 FR-015 は xLLM > Ollama > LM Studio > vLLM > llama.cpp > OpenAI 互換、#524 の後期版（#517 コメント）は xLLM > LM Studio > Ollama > vLLM > OpenAI 互換。",
+            "現行コードは xLLM、LM Studio、SGLang・Lemonade・KoboldCpp、Ollama、vLLM、Strata・Maya、TGI、llama.cpp、OpenAI 互換の順。",
+            "（確認先：PM）"
+          ]
+        },
+        {
+          "item": [
+            "**U-18**：現行コードは原典の 6 タイプのほかに SGLang、Lemonade、KoboldCpp、Strata、Maya、TGI を検出する。",
+            "これらの要件は移行元の仕様に無い。",
+            "（確認先：PM）"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "対象外",
+      "entries": [
+        {
+          "item": [
+            "モデルの登録・カタログ・メタデータの保存は `model-registry` が定める。",
+            "本仕様はエンドポイントの種類の判定と、LM Studio から得る情報の扱いだけを扱う。"
+          ]
+        },
+        {
+          "item": "対象バージョンはLM Studio最新安定版（0.4.0以降）のみとする（出典：#524 FR-014（旧Git））"
+        },
+        {
+          "item": "接続方式は直接接続を前提とする（プロキシ経由は手動タイプ指定で対応）（出典：#524 FR-015（旧Git））"
+        },
+        {
+          "item": [
+            "llama.cpp 経由のモデルダウンロード、`--jinja` によるツール呼び出しの専用テスト、`/metrics` による精密な TPS 計測。",
+            "（出典：#575 SPEC Delta 2026-04-23）"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "用語",
+      "entries": [
+        {
+          "item": [
+            "**エンドポイントタイプ**：接続先の種別。",
+            "タイプごとに、使える管理機能（ダウンロード、メタデータ取得、削除）が異なる。"
+          ]
+        },
+        {
+          "item": [
+            "**EndpointType**: エンドポイントの種別を表す分類。",
+            "LmStudioが新たに追加される。",
+            "既存のXllm、Ollama、Vllm、OpenaiCompatible、Unknownと同列（出典：#524 主要エンティティ（旧Git））"
+          ]
+        },
+        {
+          "item": [
+            "**ModelMetadata**: モデルの詳細情報。",
+            "LM Studio固有の情報（フォーマット、対応機能等）を格納できるよう拡張される（出典：#524 主要エンティティ（旧Git））"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "振る舞い",
+      "entries": [
+        {
+          "item": [
+            "**エンドポイントタイプ自動検出**：\n",
+            "  6タイプの検出を優先度順に実行:\n",
+            "  1. **xLLM**: `/api/system` で `xllm_version` フィールド検出\n",
+            "  2. **Ollama**: `/api/tags` 応答検出\n",
+            "  3. **LM Studio**: `/api/v1/models` ヘッダ/フィールド検出\n",
+            "  4. **vLLM**: Server headerに `vllm` 含有\n",
+            "  5. **llama.cpp**: `/slots` または `/metrics`（Prometheus形式）検出\n",
+            "  6. **OpenAI互換**: 上記いずれにも該当しない場合のデフォルト\n",
+            "  （出典：#575 US-013）"
+          ]
+        },
+        {
+          "item": [
+            "**xLLM/Ollama/LM Studio エンドポイント自動検出**：\n",
+            "  **As** システム管理者\n",
+            "  **I want** xLLM、Ollama、LM Studio の３つのエンドポイントを自動検出して区別する\n",
+            "  **So that** 登録時にタイプを明示的に指定しなくても、正しく識別できる\n",
+            "  **Acceptance Scenarios:**\n",
+            "  - GIVEN エンドポイント WHEN xLLM (/api/system で xllm_version) THEN xLLMと判定する\n",
+            "  - GIVEN エンドポイント WHEN Ollama (/api/tags) を含む THEN Ollamaと判定する\n",
+            "  - GIVEN エンドポイント WHEN LM Studio (/api/v1/models) ヘッダ/フィールド THEN LM Studioと判定する\n",
+            "  - GIVEN 上記条件の複数が合致 THEN 優先度順で最も適切なタイプを選択する（優先度: xLLM > Ollama > LM Studio）\n",
+            "  **Test Coverage:** detection:: 49 tests passed\n",
+            "  ---\n",
+            "  （出典：#577 US-006a）"
+          ]
+        },
+        {
+          "item": [
+            "**vLLM エンドポイント自動検出**：\n",
+            "  **As** システム管理者\n",
+            "  **I want** vLLM エンドポイントを自動検出して区別する\n",
+            "  **So that** OpenAI互換APIと区別でき、vLLM固有の機能を活用できる\n",
+            "  **Acceptance Scenarios:**\n",
+            "  - GIVEN エンドポイント WHEN Server header に \"vllm\" を含む THEN vLLMと判定する\n",
+            "  - GIVEN vLLMエンドポイント WHEN その他の判定条件が合致 THEN 優先度順に評価（優先度: xLLM > Ollama > LM Studio > vLLM）\n",
+            "  **Test Coverage:** detection:: 49 tests passed\n",
+            "  **Related Issues:** #578\n",
+            "  ---\n",
+            "  （出典：#577 US-006b）"
+          ]
+        },
+        {
+          "item": [
+            "**llama.cpp エンドポイント自動検出**：\n",
+            "  **As** システム管理者\n",
+            "  **I want** llama.cpp サーバー（/slots, /metrics エンドポイント）を自動検出する\n",
+            "  **So that** C++ ベースの推論サーバーを適切に認識し、専用のGPU情報取得ロジックを使用できる\n",
+            "  **Acceptance Scenarios:**\n",
+            "  - GIVEN エンドポイント WHEN /slots を GET でサポート THEN llama.cpp と判定する\n",
+            "  - GIVEN エンドポイント WHEN /metrics を GET でサポート（Prometheus形式） THEN llama.cpp と判定する\n",
+            "  - GIVEN llama.cpp判定時の優先度 WHEN その他の判定条件が合致 THEN 優先度順に評価（優先度: xLLM > Ollama > LM Studio > vLLM > llama.cpp > OpenAI互換）\n",
+            "  **Implementation Details:**\n",
+            "  - Detection order: 優先度の高い順に /slots, /metrics を確認\n",
+            "  - `/slots` response example: `{\"slots\": [{\"id\": 0, \"active\": true, \"n_ctx\": 2048}]}`\n",
+            "  - `/metrics` format: Prometheus テキスト形式で `process_resident_memory_bytes` と `llama_kv_cache_usage_ratio` を抽出\n",
+            "  **Related Issues:** #495, #575, #576\n",
+            "  ---\n",
+            "  （出典：#577 US-006c）"
+          ]
+        },
+        {
+          "group": "境界条件"
+        },
+        {
+          "item": "LM Studio `/api/v1/models`がレガシー形式（`data`配列）と現行形式（`models`配列）の両方に対応（出典：#524 Edge Cases（#517 のコメント））"
+        },
+        {
+          "item": "`quantization`フィールドが文字列形式とオブジェクト形式（`{name, bits_per_weight}`）の両方に対応（出典：#524 Edge Cases（#517 のコメント））"
+        },
+        {
+          "item": "Serverヘッダーのバリエーション: `LM-Studio`, `lm-studio`, `lm studio`, `lmstudio`, `LM-Studio/0.3.5`等（出典：#524 Edge Cases（#517 のコメント））"
+        },
+        {
+          "item": "`owned_by`フィールドのバリエーション: `lm-studio`, `lmstudio-community`, `LMSTUDIO`等（出典：#524 Edge Cases（#517 のコメント））"
+        },
+        {
+          "item": "`filmstudio-team`等の誤検出防止（トークン境界ベースのマッチング）（出典：#524 Edge Cases（#517 のコメント））"
+        },
+        {
+          "item": "モデルIDに`/`や`:`を含む場合のURLエンコーディング（出典：#524 Edge Cases（#517 のコメント））"
+        },
+        {
+          "item": "LM Studioのモデル削除APIは0.4.6時点で未提供のため、削除はUnsupportedTypeエラーを返す（出典：#524 Edge Cases（#517 のコメント））"
+        },
+        {
+          "item": [
+            "LM Studioサーバーが起動直後でモデル未ロードの場合、検出はどうなるか？\n",
+            "    → 固有APIパス（/api/v1/models）のレスポンス形式で判定するため、\n",
+            "    モデル有無に関わらず検出可能\n",
+            "  （出典：#524 エッジケース（旧Git））"
+          ]
+        },
+        {
+          "item": [
+            "LM Studioの固有APIエンドポイントがレスポンスを返さない（タイムアウト等）場合は？\n",
+            "    → フォールバック判定（Serverヘッダー、owned_by）に移行する\n",
+            "  （出典：#524 エッジケース（旧Git））"
+          ]
+        },
+        {
+          "item": [
+            "LM Studio 0.4.0未満の旧バージョンの場合は？\n",
+            "    → 固有APIが存在しない場合はフォールバック判定を試み、\n",
+            "    それでも検出できなければopenai_compatibleとして分類される（意図的）\n",
+            "  （出典：#524 エッジケース（旧Git））"
+          ]
+        },
+        {
+          "item": [
+            "エンドポイントのベースURLが非標準ポート（1234以外）の場合は？\n",
+            "    → ポートに依存せず、APIレスポンスの内容で判定するため影響なし\n",
+            "  （出典：#524 エッジケース（旧Git））"
+          ]
+        },
+        {
+          "item": "未知のエンドポイントタイプ → `openai_compatible`をデフォルトとする（出典：#486 EC-06）"
+        }
+      ]
+    },
+    {
+      "heading": "機能要件",
+      "entries": [
+        {
+          "group": "タイプの検出"
+        },
+        {
+          "id": "FR-001",
+          "source": "#575 FR-015",
+          "text": "6タイプの自動検出（優先度: xLLM > Ollama > LM Studio > vLLM > llama.cpp > OpenAI互換）"
+        },
+        {
+          "id": "FR-002",
+          "source": "#524 FR-001（#517 のコメント）",
+          "text": "`EndpointType`列挙型に`LmStudio`バリアントを追加し、`lm_studio`文字列との相互変換をサポートする"
+        },
+        {
+          "id": "FR-003",
+          "source": "#524 FR-002（#517 のコメント）",
+          "text": "エンドポイントタイプ検出の優先順位を`xLLM > LM Studio > Ollama > vLLM > OpenAI互換`とする"
+        },
+        {
+          "id": "FR-004",
+          "source": "#524 FR-003（#517 のコメント）",
+          "text": "LM Studio検出は3段階のプローブを実行する: (1) `/api/v1/models`固有フィールド検査、(2) `/v1/models` Serverヘッダー検査、(3) `/v1/models` owned_byフィールド検査"
+        },
+        {
+          "id": "FR-005",
+          "source": "#524 FR-010（旧Git）",
+          "text": "エンドポイント一覧APIでlm_studioタイプによるフィルタリングが可能である必要がある"
+        },
+        {
+          "id": "FR-006",
+          "source": "#524 FR-011（旧Git）",
+          "text": "エンドポイント登録時にendpoint_type: \"lm_studio\" を手動指定できる必要がある"
+        },
+        {
+          "id": "FR-007",
+          "source": "#524 FR-012（旧Git）",
+          "text": "タイプが未確定（Unknown）のLM Studioエンドポイントはヘルスチェック成功時に再検出される必要がある"
+        },
+        {
+          "id": "FR-008",
+          "source": "#524 FR-013（旧Git）",
+          "text": "LM Studio以外のエンドポイントタイプがlm_studioとして誤検出されないことを保証する必要がある"
+        },
+        {
+          "id": "FR-009",
+          "source": "#575 US-013-A（SPEC Delta 2026-04-23）",
+          "text": "ダッシュボードのエンドポイント追加のタイプ選択肢、一覧のバッジ（`secondary`）、詳細画面のラベルに `llama.cpp` を表示する。"
+        },
+        {
+          "id": "FR-010",
+          "source": "#524 FR-004（#517 のコメント）",
+          "text": "LM Studioメタデータ取得は`GET /api/v1/models/:model`を使用し、ModelMetadata構造体にマッピングする"
+        },
+        {
+          "id": "FR-011",
+          "source": "#524 FR-005（#517 のコメント）",
+          "text": "LM Studioモデルダウンロードは`POST /api/v1/models/download`を使用し、HuggingFace URLとquantizationを送信する"
+        },
+        {
+          "id": "FR-012",
+          "source": "#524 FR-006（#517 のコメント）",
+          "text": "LM Studioモデル名マッピングは`publisher/model-name`形式を使用し、HFリポジトリ名として推測する"
+        },
+        {
+          "id": "FR-013",
+          "source": "#524 FR-007（#517 のコメント）",
+          "text": "LM Studioはモデルダウンロード・メタデータ取得をサポートするが、モデル削除はサポートしない"
+        },
+        {
+          "id": "FR-014",
+          "source": "#524 FR-008（#517 のコメント）",
+          "text": "モデル同期時にLM Studioエンドポイントのmax_tokensを自動取得する"
+        },
+        {
+          "id": "FR-015",
+          "source": "#524 FR-006（旧Git）",
+          "text": [
+            "取得するメタデータにはアーキテクチャ、ファイルサイズ、パラメータサイズ、コンテキスト長、フォーマット、量子化情報（名前・ビット数）を含む必要がある。",
+            "対応機能（vision、tool_use等）はフラットなOptionalブールフィールド（supports_vision, supports_tool_use）として表現する"
+          ]
+        },
+        {
+          "id": "FR-016",
+          "source": "#524 FR-007（旧Git）",
+          "text": [
+            "既存のモデルメタデータ構造を拡張し、新フィールド（format, capabilities等）は全エンドポイントタイプ共通とする。",
+            "各タイプは取得可能な範囲で値を返し、未対応フィールドはnullとする"
+          ]
+        },
+        {
+          "id": "FR-017",
+          "source": "#524 NFR-004（#517 のコメント）",
+          "text": "誤検出率はゼロを目標とする（vLLM、Ollama、標準OpenAI APIとの混同なし）"
+        },
+        {
+          "group": "LM Studio との連携"
+        },
+        {
+          "group": "品質・安全・互換の条件"
+        }
+      ]
+    },
+    {
+      "heading": "受け入れ基準",
+      "entries": [
+        {
+          "id": "AC-001",
+          "source": "#575 Acceptance Scenarios",
+          "text": "Given 未指定タイプ When 登録 Then xLLM→Ollama→LM Studio→vLLM→llama.cpp→OpenAI互換の順で自動検出（検証方法：検出プローブの単体テスト（`llmlb/src/detection/`）と登録 API の統合テスト）"
+        },
+        {
+          "id": "AC-002",
+          "source": "#524 Acceptance Scenarios（#517 のコメント）",
+          "text": "Given LM Studioサーバーが稼働している場合、When エンドポイント登録・タイプ検出を実行すると、Then `lm_studio`タイプとして検出される（検証方法：検出プローブの単体テスト（`llmlb/src/detection/`）と登録 API の統合テスト）"
+        },
+        {
+          "id": "AC-003",
+          "source": "#524 Acceptance Scenarios（#517 のコメント）",
+          "text": "Given `/api/v1/models`がLM Studio固有フィールド（publisher, arch, state）を含むレスポンスを返す場合、When 検出プローブを実行すると、Then LM Studioとして識別される（検証方法：検出プローブの単体テスト（`llmlb/src/detection/`）と登録 API の統合テスト）"
+        },
+        {
+          "id": "AC-004",
+          "source": "#524 Acceptance Scenarios（#517 のコメント）",
+          "text": "Given `/v1/models`レスポンスのServerヘッダーに`lm-studio`が含まれる場合、When 検出プローブを実行すると、Then LM Studioとして識別される（検証方法：検出プローブの単体テスト（`llmlb/src/detection/`）と登録 API の統合テスト）"
+        },
+        {
+          "id": "AC-005",
+          "source": "#524 Acceptance Scenarios（#517 のコメント）",
+          "text": "Given `/v1/models`レスポンスの`owned_by`フィールドに`lmstudio`マーカーが含まれる場合、When 検出プローブを実行すると、Then LM Studioとして識別される（検証方法：検出プローブの単体テスト（`llmlb/src/detection/`）と登録 API の統合テスト）"
+        },
+        {
+          "id": "AC-006",
+          "source": "#524 Acceptance Scenarios（#517 のコメント）",
+          "text": "Given LM Studioエンドポイントにモデルがロードされている場合、When メタデータ取得を実行すると、Then context_length、arch、quantization、parameter_size等が返される（検証方法：検出プローブの単体テスト（`llmlb/src/detection/`）と登録 API の統合テスト）"
+        },
+        {
+          "id": "AC-007",
+          "source": "#524 Acceptance Scenarios（#517 のコメント）",
+          "text": "Given LM Studioエンドポイントが稼働している場合、When モデルダウンロードを実行すると、Then HuggingFace URLとquantizationを指定したPOSTリクエストが送信される（検証方法：検出プローブの単体テスト（`llmlb/src/detection/`）と登録 API の統合テスト）"
+        },
+        {
+          "id": "AC-008",
+          "source": "#524 Acceptance Scenarios（#517 のコメント）",
+          "text": "Given vLLM・Ollama・OpenAI互換サーバーが稼働している場合、When 検出プローブを実行すると、Then LM Studioとして誤検出されない（検証方法：検出プローブの単体テスト（`llmlb/src/detection/`）と登録 API の統合テスト）"
+        },
+        {
+          "id": "AC-009",
+          "source": "#524 SC-001（#517 のコメント）",
+          "text": "`EndpointType::LmStudio`が正しくシリアライズ/デシリアライズされる（検証方法：検出プローブの単体テスト（`llmlb/src/detection/`）と登録 API の統合テスト）"
+        },
+        {
+          "id": "AC-010",
+          "source": "#524 SC-002（#517 のコメント）",
+          "text": "LM Studio固有フィールド（publisher, arch, state）を持つ`/api/v1/models`レスポンスが正しく検出される（検証方法：検出プローブの単体テスト（`llmlb/src/detection/`）と登録 API の統合テスト）"
+        },
+        {
+          "id": "AC-011",
+          "source": "#524 SC-003（#517 のコメント）",
+          "text": "Serverヘッダーおよびowned_byフィールドによるフォールバック検出が機能する（検証方法：検出プローブの単体テスト（`llmlb/src/detection/`）と登録 API の統合テスト）"
+        },
+        {
+          "id": "AC-012",
+          "source": "#524 SC-004（#517 のコメント）",
+          "text": "メタデータ取得が全フィールド（context_length, arch, quantization, parameter_size, size_bytes, capabilities）を正しくパースする（検証方法：検出プローブの単体テスト（`llmlb/src/detection/`）と登録 API の統合テスト）"
+        },
+        {
+          "id": "AC-013",
+          "source": "#524 SC-005（#517 のコメント）",
+          "text": "モデルダウンロードリクエストが正しいJSON形式で送信される（検証方法：検出プローブの単体テスト（`llmlb/src/detection/`）と登録 API の統合テスト）"
+        },
+        {
+          "id": "AC-014",
+          "source": "#524 SC-006（#517 のコメント）",
+          "text": "検出優先順位が正しく機能し、xLLM > LM Studio > Ollama > vLLM > OpenAI互換の順序が守られる（検証方法：検出プローブの単体テスト（`llmlb/src/detection/`）と登録 API の統合テスト）"
+        },
+        {
+          "id": "AC-015",
+          "source": "#524 ユーザーストーリー1 - LM Studioエンドポイントの自動識別 (優先度: P1)（旧Git）",
+          "text": "**前提** 検出済みのLM Studioエンドポイントが存在、**実行** エンドポイント詳細を取得、**結果** endpoint_type_sourceが「auto」、endpoint_type_reasonに検出根拠が含まれる（検証方法：検出プローブの単体テスト（`llmlb/src/detection/`）と登録 API の統合テスト）"
+        },
+        {
+          "id": "AC-016",
+          "source": "#524 ユーザーストーリー1 - LM Studioエンドポイントの自動識別 (優先度: P1)（旧Git）",
+          "text": "**前提** LM Studioエンドポイントが一時オフライン後に復旧、**実行** ヘルスチェックが成功、**結果** タイプがlm_studioとして再検出される（検証方法：検出プローブの単体テスト（`llmlb/src/detection/`）と登録 API の統合テスト）"
+        },
+        {
+          "id": "AC-017",
+          "source": "#524 ユーザーストーリー2 - LM Studioモデルの詳細メタデータ表示 (優先度: P1)（旧Git）",
+          "text": "**前提** LM Studioにモデルがロード済み、**実行** モデル一覧を取得、**結果** アーキテクチャ（llama, mistral等）、量子化タイプ、パラメータサイズが表示される（検証方法：検出プローブの単体テスト（`llmlb/src/detection/`）と登録 API の統合テスト）"
+        },
+        {
+          "id": "AC-018",
+          "source": "#524 ユーザーストーリー2 - LM Studioモデルの詳細メタデータ表示 (優先度: P1)（旧Git）",
+          "text": "**前提** LM Studioに複数フォーマット（GGUF/MLX）のモデルが存在、**実行** モデル一覧を取得、**結果** 各モデルのフォーマット情報が正しく表示される（検証方法：検出プローブの単体テスト（`llmlb/src/detection/`）と登録 API の統合テスト）"
+        },
+        {
+          "id": "AC-019",
+          "source": "#524 ユーザーストーリー2 - LM Studioモデルの詳細メタデータ表示 (優先度: P1)（旧Git）",
+          "text": "**前提** LM Studioにビジョン対応モデルが存在、**実行** モデルメタデータを取得、**結果** ビジョン対応やツール利用対応などのcapabilities情報が含まれる（検証方法：検出プローブの単体テスト（`llmlb/src/detection/`）と登録 API の統合テスト）"
+        },
+        {
+          "id": "AC-020",
+          "source": "#524 ユーザーストーリー3 - LM Studioタイプによるフィルタリングと手動指定 (優先度: P2)（旧Git）",
+          "text": "**前提** LM Studio・Ollama・vLLMのエンドポイントが登録済み、**実行** `GET /api/endpoints?type=lm_studio` を実行、**結果** LM Studioエンドポイントのみが返される（検証方法：検出プローブの単体テスト（`llmlb/src/detection/`）と登録 API の統合テスト）"
+        },
+        {
+          "id": "AC-021",
+          "source": "#524 ユーザーストーリー3 - LM Studioタイプによるフィルタリングと手動指定 (優先度: P2)（旧Git）",
+          "text": "**前提** 管理者がAPIを利用、**実行** `endpoint_type: \"lm_studio\"` を手動指定してエンドポイントを登録、**結果** 自動検出をスキップし、lm_studioタイプとして登録される（検証方法：検出プローブの単体テスト（`llmlb/src/detection/`）と登録 API の統合テスト）"
+        },
+        {
+          "id": "AC-022",
+          "source": "#524 ユーザーストーリー3 - LM Studioタイプによるフィルタリングと手動指定 (優先度: P2)（旧Git）",
+          "text": "**前提** 手動指定でlm_studioタイプが設定済み、**実行** エンドポイント詳細を取得、**結果** endpoint_type_sourceが「manual」と表示される（検証方法：検出プローブの単体テスト（`llmlb/src/detection/`）と登録 API の統合テスト）"
+        },
+        {
+          "id": "AC-023",
+          "source": "#524 SC-004（旧Git）",
+          "text": "エンドポイント一覧のlm_studioフィルタが正しく機能する（検証方法：検出プローブの単体テスト（`llmlb/src/detection/`）と登録 API の統合テスト）"
+        },
+        {
+          "id": "AC-024",
+          "source": "#575 US-013-A（SPEC Delta 2026-04-23）",
+          "text": [
+            "llama.cpp のエンドポイントを、Server ヘッダーまたは `/v1/version` で検出し、`POST /api/endpoints` の登録で `endpoint_type=llamacpp` として保存し、`?type=llamacpp` で絞り込める。",
+            "（検証方法：wiremock による統合テスト）"
+          ]
+        },
+        {
+          "id": "AC-025",
+          "source": "#575 US-013-A（SPEC Delta 2026-04-23）",
+          "text": [
+            "llama.cpp のエンドポイントで `/v1/chat/completions` のストリーミング応答と TPS 集計が働く。",
+            "（検証方法：wiremock による統合テスト）"
+          ]
+        },
+        {
+          "id": "AC-026",
+          "source": "#577 受入",
+          "text": [
+            "`User-Agent` の `llama.cpp/*` または `/v1/version` の応答から llama.cpp と識別し、pending から online へ移る。",
+            "（検証方法：タイプ検出の単体テスト）"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "非機能要件",
+      "entries": [
+        {
+          "id": "NF-001",
+          "source": "#524 NFR-001（#517 のコメント）",
+          "text": "検出プローブのタイムアウトは5秒以内（既存の`DETECTION_TIMEOUT`に準拠）（測定条件：LM Studio への要求 1 回）"
+        },
+        {
+          "id": "NF-002",
+          "source": "#524 NFR-002（#517 のコメント）",
+          "text": "メタデータ取得のタイムアウトは10秒以内（測定条件：LM Studio への要求 1 回）"
+        },
+        {
+          "id": "NF-003",
+          "source": "#524 NFR-003（#517 のコメント）",
+          "text": "ダウンロードリクエスト（開始指示）のタイムアウトは30秒以内（測定条件：LM Studio への要求 1 回）"
+        }
+      ]
+    },
+    {
+      "heading": "依存仕様",
+      "entries": [
+        {
+          "item": "`endpoint-lifecycle`：登録、状態の管理、ヘルスチェック時の再検出。"
+        }
+      ]
+    },
+    {
+      "heading": "変更履歴",
+      "entries": [
+        {
+          "version": 1,
+          "revision": 1,
+          "text": [
+            "（2027-01-01）：初版。",
+            "Issue #1094：#575・#577 のタイプ検出と、統合元 #524・#557 の要件を移した。",
+            "#524 の仕様は索引の取り違えで #517 のコメントにあるため、旧 Git の原文（d959803a、SPEC-af1ec86d）と照合した。"
+          ]
+        }
+      ]
+    }
+  ]
+}

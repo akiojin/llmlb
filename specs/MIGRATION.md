@@ -1,7 +1,7 @@
 # 仕様移行の対応表
 
 [#1093](https://github.com/akiojin/llmlb/issues/1093) の対象は GitHub の仕様 Issue 90 件です。2027-01-01 に取得した状態は Open 4 件、Closed 86 件です。
-表の区分は仕様の継承関係を示します。全件の Specs タブへの登録は未移行で、新しい領域・ID は未確定です。
+表の区分は仕様の継承関係を示します。[#1094](https://github.com/akiojin/llmlb/issues/1094) で現行の要件を `specs/<領域>/<ID>.json` に移しました。現行の規則は JSON が正で、移行元の Issue は履歴です。
 
 - 現行は参照先として維持する仕様です。GitHub 上の終了済み仕様も含みます。
 - 統合は移行元の内容を別の仕様が引き継いだ記録です。後継がさらに統合された場合は、その行からたどれます。
@@ -103,9 +103,202 @@
 | [#949](https://github.com/akiojin/llmlb/issues/949) | SPEC: 組織・アカウント別の月間使用量上限と新規受付制御 | Closed | 廃止 | [裁定](https://github.com/akiojin/llmlb/issues/949#issuecomment-7901333243)により月間上限・予約・残量表示は見送り。計測部分は [#947](https://github.com/akiojin/llmlb/issues/947) → MET-001 | [仕様・受入・タスク](https://github.com/akiojin/llmlb/issues/949)、[計画](https://github.com/akiojin/llmlb/issues/949#issuecomment-6418646707) |
 | [#950](https://github.com/akiojin/llmlb/issues/950) | SPEC: llmlb全体のテキスト生成既定モデル | Open | 現行 | [#575](https://github.com/akiojin/llmlb/issues/575) の追補。[未完了の受入と残タスク](#950-既定モデル) | [仕様・受入](https://github.com/akiojin/llmlb/issues/950#issuecomment-6418872619)、[計画](https://github.com/akiojin/llmlb/issues/950#issuecomment-6418880883)、[タスク](https://github.com/akiojin/llmlb/issues/950)、[保全裁定](https://github.com/akiojin/llmlb/issues/950#issuecomment-6569506599) |
 
+## 移行先の領域と仕様
+
+領域は利用者や運用者が触れる主な機能で分けました。ID は機能を表す英語名で、リポジトリ全体で一意です。複数の領域にまたがる仕様は主な機能の領域に一度だけ置き、他の仕様は `depends_on` で参照します。
+「出典」は JSON の `supersedes_issues` と同じ番号です。規則ごとの旧番号は、各規則の `source` に残しました。
+
+| 領域 | 仕様 | 名前 | 出典 | 機能要件 | 受け入れ基準 |
+| --- | --- | --- | --- | --- | --- |
+| gateway：利用者の要求を受けて転送する API と振り分け | [anthropic-messages-api](gateway/anthropic-messages-api.json) | Anthropic Messages API 互換 | #575、#500、#614 | 8 | 4 |
+| gateway：利用者の要求を受けて転送する API と振り分け | [cloud-provider-routing](gateway/cloud-provider-routing.json) | クラウドプロバイダーへの転送とモデル一覧 | #575、#491、#518 | 19 | 15 |
+| gateway：利用者の要求を受けて転送する API と振り分け | [load-balancing](gateway/load-balancing.json) | 負荷分散とリクエストの待機 | #575、#576、#479、#494、#527 | 38 | 13 |
+| gateway：利用者の要求を受けて転送する API と振り分け | [multimodal-api](gateway/multimodal-api.json) | 画像生成・音声 API | #575、#579、#498、#523、#531、#503 | 35 | 12 |
+| gateway：利用者の要求を受けて転送する API と振り分け | [openai-compatible-api](gateway/openai-compatible-api.json) | OpenAI 互換 API ゲートウェイ | #575、#483、#500、#510、#530 | 44 | 28 |
+| gateway：利用者の要求を受けて転送する API と振り分け | [responses-api](gateway/responses-api.json) | Responses API のパススルー | #575、#516 | 9 | 10 |
+| auth：認証、権限、組織への所属 | [api-authentication](auth/api-authentication.json) | 認証とアクセス制御 | #509、#526、#560、#580 | 45 | 31 |
+| auth：認証、権限、組織への所属 | [organization-tenancy](auth/organization-tenancy.json) | 組織・所属・利用の帰属 | #947 | 5 | 14 |
+| endpoints：推論先の登録、状態、種類の判定 | [endpoint-lifecycle](endpoints/endpoint-lifecycle.json) | エンドポイントの登録・監視・同期 | #486、#489、#495、#532、#558、#575、#577 | 37 | 26 |
+| endpoints：推論先の登録、状態、種類の判定 | [endpoint-type-detection](endpoints/endpoint-type-detection.json) | エンドポイントタイプの検出と LM Studio 連携 | #486、#524、#557、#575、#577 | 17 | 26 |
+| models：モデルの情報、名前、削除、既定値 | [canonical-model-names](models/canonical-model-names.json) | モデル名の統一と解決 | #481、#513、#575、#587 | 16 | 21 |
+| models：モデルの情報、名前、削除、既定値 | [model-deletion](models/model-deletion.json) | エンドポイントからのモデル削除 | #532、#559、#575、#578 | 7 | 4 |
+| models：モデルの情報、名前、削除、既定値 | [model-registry](models/model-registry.json) | モデルの登録・カタログ・メタデータ | #481、#482、#502、#503、#504、#520、#529、#532、#535、#575、#577、#578 | 47 | 32 |
+| models：モデルの情報、名前、削除、既定値 | [text-generation-default](models/text-generation-default.json) | テキスト生成の既定モデル | #950 | 13 | 16 |
+| observability：統計、履歴、ログ、監査、通知 | [audit-log](observability/audit-log.json) | 監査ログ | #499、#511、#583 | 46 | 38 |
+| observability：統計、履歴、ログ、監査、通知 | [client-analytics](observability/client-analytics.json) | クライアントの利用分析 | #499、#583 | 16 | 7 |
+| observability：統計、履歴、ログ、監査、通知 | [logging](observability/logging.json) | アプリケーションログ | #484、#485、#508、#583 | 31 | 21 |
+| observability：統計、履歴、ログ、監査、通知 | [operations-notification](observability/operations-notification.json) | 運用通知 | #777 | 7 | 8 |
+| observability：統計、履歴、ログ、監査、通知 | [request-history](observability/request-history.json) | リクエスト履歴 | #478、#537、#582 | 16 | 15 |
+| observability：統計、履歴、ログ、監査、通知 | [usage-statistics](observability/usage-statistics.json) | 利用統計とメトリクス | #492、#493、#515、#525、#561、#582 | 31 | 18 |
+| dashboard：管理画面の表示と操作 | [data-refresh](dashboard/data-refresh.json) | 画面データの更新通知と取得の構造 | #556、#581、#582、#821 | 16 | 9 |
+| dashboard：管理画面の表示と操作 | [endpoint-request-order](dashboard/endpoint-request-order.json) | Endpoints 一覧の最終リクエスト受付順 | #944 | 4 | 10 |
+| dashboard：管理画面の表示と操作 | [playground-conversation](dashboard/playground-conversation.json) | LB Playground の会話の保存と復元 | #945 | 4 | 9 |
+| dashboard：管理画面の表示と操作 | [playground](dashboard/playground.json) | Playground での試用と負荷試験 | #497、#505、#575、#579 | 23 | 9 |
+| dashboard：管理画面の表示と操作 | [request-activity](dashboard/request-activity.json) | リクエストの処理状況のリアルタイム表示 | #937 | 4 | 9 |
+| dashboard：管理画面の表示と操作 | [web-ui](dashboard/web-ui.json) | 管理ダッシュボードの画面と操作 | #505、#512、#522、#533、#581、#582 | 50 | 26 |
+| operations：コマンドと自動更新 | [cli](operations/cli.json) | コマンドラインの操作とサーバーの起動・停止 | #480、#501、#507、#584 | 62 | 19 |
+| operations：コマンドと自動更新 | [self-update](operations/self-update.json) | 承認後の自動更新と再起動 | #501、#521、#584 | 33 | 23 |
+| development：CI、リリース、コード構造、開発の安全 | [ci-release](development/ci-release.json) | CI の品質ゲート・テスト・リリース | #490、#496、#519、#534、#585 | 83 | 32 |
+| development：CI、リリース、コード構造、開発の安全 | [code-architecture](development/code-architecture.json) | コードの構造と共通の基盤 | #506、#536、#586、#699 | 19 | 21 |
+| development：CI、リリース、コード構造、開発の安全 | [test-flake-prevention](development/test-flake-prevention.json) | テストのフレークの検出と予防 | #838 | 6 | 8 |
+| development：CI、リリース、コード構造、開発の安全 | [work-boundary](development/work-boundary.json) | 割り当てられた作業環境の保護 | #528、#587 | 19 | 11 |
+
+合計は 32 仕様、機能要件 810 件、受け入れ基準 545 件です。
+
+## 移行元から移行先への対応
+
+「移行先と規則」は、原文を登録した仕様と新しい番号です。「ほか n 項目」は番号の無い目的・用語・振る舞いなどを指します。
+「同じ内容として統合」は、別の移行元から登録済みの規則と内容が同じため、二重に登録しなかった旧番号です。
+索引を取り違えた Issue の行には、そのコメントに書かれていた別の Issue の規則も含みます。廃止の #517 に LM Studio の規則があるのはこのためです。
+背景や作業記録の段落は要件ではないため、ここには数えません。
+
+| 移行元 | 区分 | 移行先と規則 | 同じ内容として統合した旧番号 | 引き継がない範囲と確認事項 |
+| --- | --- | --- | --- | --- |
+| #478 | 統合 | [request-history](observability/request-history.json)：FR-011–013・FR-016・AC-001–015、ほか 4 項目 | US-001・US-004・EC-001–006・FR-002・FR-004・FR-006–007・NFR-002–003 → request-history（#582） | なし |
+| #479 | 統合 | [load-balancing](gateway/load-balancing.json)：FR-018–019・AC-009–011、ほか 10 項目 | 「背景」 4 項目・SC-02・SC-05–07・EC-01–06・FR-002–004・FR-007・NFR-001–004 → load-balancing | レイテンシ優先は TPS 優先に置換（5 項目） |
+| #480 | 統合 | [cli](operations/cli.json)：FR-032–036・FR-045–048・FR-061・AC-001–009、ほか 14 項目 | SC-01–03・EC-01–07・FR-001–003・FR-005・FR-008–009・NFR-001–006・SC-001–003 → cli（#584） | なし |
+| #481 | 統合 | [model-registry](models/model-registry.json)：FR-001–003・FR-036–037・AC-001–003、ほか 24 項目。[canonical-model-names](models/canonical-model-names.json)：FR-007 | FR-003 → canonical-model-names。SC-002–003 → model-registry（AS-002・AS-003） | なし |
+| #482 | 統合 | [model-registry](models/model-registry.json)：FR-016–023・FR-038–039・AC-004–011・NF-001–002、ほか 11 項目 | なし | なし |
+| #483 | 統合 | [load-balancing](gateway/load-balancing.json)：1 項目。[openai-compatible-api](gateway/openai-compatible-api.json)：FR-007–010・FR-030–032・FR-037–040・AC-005–011・NF-001、ほか 5 項目 | US-5・AS-5–6・FR-005・SC-003 → responses-api。US-6–7・AS-9–10・FR-006–007 → multimodal-api。US-8・EC-6・FR-011 → cloud-provider-routing。EC-4–5・FR-010・FR-012 → load-balancing。FR-008・NFR-004 → api-authentication。SC-002・SC-004 → openai-compatible-api の受け入れ基準 | レイテンシ優先は #494・#575 FR-005 の TPS 優先に置換（2 項目） |
+| #484 | 統合 | [logging](observability/logging.json)：AC-015–021、ほか 2 項目 | US-001–009・AS-001–005・EC-001–006・FR-001–009・NFR-001–004 → logging（#583） | なし |
+| #485 | 統合 | [logging](observability/logging.json)：2 項目 | US-01–05・SC-01–08・EC-01–06・FR-001–008・NFR-001–005・SC-001–003 → logging（#583） | なし |
+| #486 | 統合 | [endpoint-lifecycle](endpoints/endpoint-lifecycle.json)：FR-002–009・FR-028–033・AC-001–008・AC-023–024・NF-001、ほか 14 項目。[endpoint-type-detection](endpoints/endpoint-type-detection.json)：1 項目 | EC-06・FR-009 → endpoint-type-detection。FR-002・FR-004 → endpoint-lifecycle（#575 FR-013）。SC-004 → api-authentication | なし |
+| #488 | 廃止 | なし | なし | 破損時の自動修復は xLLM の仕様へ移管済み。llmlb の要件には登録しない |
+| #489 | 統合 | [endpoint-lifecycle](endpoints/endpoint-lifecycle.json)：FR-016・AC-025、ほか 4 項目 | 「制約事項」 2 項目 → endpoint-lifecycle（#532 NFR-002） | 履歴の保持は #486 NFR-003 の 30 日を採用（現行コードと一致）。endpoint-lifecycle の対象外に反映（3 項目） |
+| #490 | 統合 | [ci-release](development/ci-release.json)：AC-001–007、ほか 4 項目 | EC-1–4・「Functional Requirements」・「Non-Functional Requirements」 → ci-release（#585） | なし |
+| #491 | 統合 | [cloud-provider-routing](gateway/cloud-provider-routing.json)：FR-002–005・AC-015、ほか 14 項目 | なし | なし |
+| #492 | 統合 | [usage-statistics](observability/usage-statistics.json)：AC-001–008、ほか 11 項目 | US-01 → usage-statistics（#582 US-001） | なし |
+| #493 | 統合 | [usage-statistics](observability/usage-statistics.json)：AC-009–012、ほか 12 項目 | なし | なし |
+| #494 | 統合 | [load-balancing](gateway/load-balancing.json)：FR-005–007・FR-020–024・FR-029–031・AC-005–008・NF-004–005、ほか 13 項目 | 「背景」・FR-001–004・FR-006・FR-008・FR-014–015・SC-001・SC-006–008 → load-balancing | なし |
+| #495 | 統合 | [endpoint-lifecycle](endpoints/endpoint-lifecycle.json)：FR-020–027・FR-035–037・AC-012–017・NF-004、ほか 13 項目 | 「背景」 2 項目 → endpoint-lifecycle の要件の要約 | なし |
+| #496 | 統合 | [ci-release](development/ci-release.json)：FR-027・FR-083・AC-008–019、ほか 7 項目 | 「Edge Cases」 4 項目・FR-001–002・FR-004–014・NFR-001–004 → ci-release（#585） | なし |
+| #497 | 統合 | [playground](dashboard/playground.json)：FR-008–023・AC-001–006・NF-001–002、ほか 6 項目 | なし | なし |
+| #498 | 統合 | [multimodal-api](gateway/multimodal-api.json)：FR-004–015・FR-031–033・AC-001–007、ほか 7 項目 | 「成功基準」 6 項目 → multimodal-api の受け入れ基準 | なし |
+| #499 | 統合 | [audit-log](observability/audit-log.json)：AC-038。[client-analytics](observability/client-analytics.json)：FR-001・AC-001–005、ほか 2 項目 | US-02–07・FR-002–013・NFR-001–004 → client-analytics（#583 US-016〜US-021、FR-019〜FR-030） | なし |
+| #500 | 統合 | [anthropic-messages-api](gateway/anthropic-messages-api.json)：FR-001–002・AC-002、ほか 1 項目。[openai-compatible-api](gateway/openai-compatible-api.json)：同じ内容を登録済み | US-007・FR-011–012・SC-005 → anthropic-messages-api | なし |
+| #501 | 統合 | [cli](operations/cli.json)：FR-007–011・AC-010–012、ほか 5 項目。[self-update](operations/self-update.json)：1 項目 | US-005 → self-update。FR-001・FR-005・NFR-001–004 → cli（#584） | なし |
+| #502 | 統合 | [api-authentication](auth/api-authentication.json)：AC-031。[audit-log](observability/audit-log.json)：FR-009–010・FR-023・FR-038・FR-043–046・AC-033–037・NF-001、ほか 3 項目。[model-registry](models/model-registry.json)：FR-009–015・FR-045–047・AC-012–013・AC-025・AC-028–031、ほか 10 項目。[web-ui](dashboard/web-ui.json)：AC-022–025 | US-001–003・US-005・FR-001–004・FR-006–007・FR-009–011・FR-013 → audit-log（#583・#511 旧 Git） | model-registry の確認が必要な点（カタログ検索の範囲）に記載 |
+| #503 | 統合 | [model-registry](models/model-registry.json)：FR-004・FR-043・AC-014・AC-028–031、ほか 3 項目。[multimodal-api](gateway/multimodal-api.json)：FR-030 | 「機能仕様書: llmlb 自動アップデート（承認後に更新して再起動）」 → self-update（#521。初期版の同じ仕様）。「ユーザーストーリー2 - モデル指定チャット (P1)」・FR-004・「成功基準 (必須)」 → openai-compatible-api。「ユーザーストーリー3 - 画像入出力 (P1)」・「ユーザーストーリー4 - 音声入出力 (P1)」・FR-005–006・「成功基準 (必須)」 → multimodal-api。「ユーザーストーリー5 - モデル削除 (P1)」・FR-008・「成功基準 (必須)」 → model-registry | プッシュ型の登録・ハートビートは廃止（#517） |
+| #504 | 統合 | [api-authentication](auth/api-authentication.json)：AC-031。[model-registry](models/model-registry.json)：FR-005–008・FR-025・FR-044・NF-003、ほか 7 項目。[web-ui](dashboard/web-ui.json)：AC-022–025。[cloud-provider-routing](gateway/cloud-provider-routing.json)：FR-006–014・AC-010–014・NF-001–002、ほか 6 項目 | FR-3・FR-5 → model-registry（#502 FR-002・FR-003） | 対応モデルリストは 2026-01-25 に廃止。model-registry の確認が必要な点（同期通知）と model-deletion に記載。model-registry の確認が必要な点（2026-01-02 の聞き取り項目）に記載（143 項目） |
+| #505 | 統合 | [api-authentication](auth/api-authentication.json)：AC-031。[endpoint-lifecycle](endpoints/endpoint-lifecycle.json)：1 項目。[web-ui](dashboard/web-ui.json)：FR-005–007・FR-032・FR-049–050・AC-022–025・NF-002、ほか 14 項目。[playground](dashboard/playground.json)：FR-001、ほか 9 項目 | 「ユーザーストーリー - 管理ダッシュボードとリアルタイム監視」 4 項目・FR-019 → web-ui・data-refresh（#582、#821）。「Session 2025-12-30」 2 項目 → cloud-provider-routing の確認が必要な点（クラウドの API キーの設定方法） | 索引の取り違え：#517 の仕様と同じ内容。#517 の行を参照（31 項目）。LB Playground の API キー入力は US-025-A で廃止 |
+| #506 | 統合 | [code-architecture](development/code-architecture.json)：FR-014–016、ほか 13 項目 | US-001–005・FR-001・FR-004・NFR-001–004・SC-001–004 → code-architecture（#586・#699） | 完了した一回限りの作業（v6.0.0 の破壊的変更の案内）。互換の条件は code-architecture に登録 |
+| #507 | 統合 | [cli](operations/cli.json)：FR-062・AC-013–019、ほか 7 項目 | 「エッジケース」 5 項目・FR-001–009・NFR-001–003・SC-001–002・SC-004 → cli（#584） | なし |
+| #508 | 統合 | [logging](observability/logging.json)：FR-010–011・FR-021–022、ほか 8 項目 | US-3 → logging（#583 US-024） | logging の対象外に反映 |
+| #509 | 統合 | [api-authentication](auth/api-authentication.json)：FR-022–024・AC-021–022・AC-025・AC-028–030、ほか 2 項目 | US-1–4・「Acceptance Scenarios」 6 項目・「Edge Cases」 5 項目・FR-001–002・FR-006–010・NFR-001–005・SC-002–004 → api-authentication（#580） | なし |
+| #510 | 統合 | [openai-compatible-api](gateway/openai-compatible-api.json)：FR-016–019・FR-033–034・AC-012–014、ほか 4 項目 | FR-003 → api-authentication | 旧 SPEC 番号の相互参照。新しい依存仕様で置換 |
+| #511 | 統合 | [audit-log](observability/audit-log.json)：FR-004–010・FR-018–023・FR-033–038・FR-040–046・AC-010–037・NF-001–003、ほか 22 項目 | FR-001–002・FR-007・FR-009・FR-025–027・「Session 2026-02-20」 4 項目・SC-002 → audit-log（#583、#502 のコメント） | 索引の取り違え：#532 の仕様と同じ内容。#532 の行を参照（31 項目）。audit-log の確認が必要な点（request_history の統合）に記載（4 項目） |
+| #512 | 統合 | [web-ui](dashboard/web-ui.json)：FR-013–022・FR-027・FR-043–046・AC-001–006・AC-026、ほか 8 項目 | なし | なし |
+| #513 | 統合 | [canonical-model-names](models/canonical-model-names.json)：6 項目 | なし | なし |
+| #514 | 廃止 | なし | なし | LB 主導の配布は廃止。後継の #529 は model-registry に登録 |
+| #515 | 統合 | [usage-statistics](observability/usage-statistics.json)：10 項目 | なし | なし |
+| #516 | 統合 | [load-balancing](gateway/load-balancing.json)：1 項目。[responses-api](gateway/responses-api.json)：FR-001–009・AC-001–010、ほか 14 項目 | なし | レイテンシを選択に使う条件は TPS 優先に置換（レイテンシ更新は FR-004 に保持）（2 項目） |
+| #517 | 廃止 | [endpoint-lifecycle](endpoints/endpoint-lifecycle.json)：1 項目。[endpoint-type-detection](endpoints/endpoint-type-detection.json)：FR-002–004・FR-010–014・FR-017・AC-002–014・NF-001–003、ほか 13 項目 | なし | ノードの自己登録は廃止。代わりは endpoint-lifecycle（56 項目） |
+| #518 | 統合 | [endpoint-lifecycle](endpoints/endpoint-lifecycle.json)：1 項目。[cloud-provider-routing](gateway/cloud-provider-routing.json)：FR-006–019・AC-002–014・NF-001–002、ほか 11 項目 | 「ユーザーストーリー1 - 利用可能なモデル一覧の確認 (優先度: P1)」・「ユーザーストーリー2 - 高速なモデル一覧取得 (優先度: P2)」・「ユーザーストーリー3 - 障害時の継続的な利用 (優先度: P3)」・FR-001–006・「主要エンティティ」 3 項目・「成功基準 (必須)」 4 項目 → cloud-provider-routing（#504 のコメントにある後期版） | 索引の取り違え：#517 の仕様と同じ内容。#517 の行を参照（31 項目）。cloud-provider-routing の確認が必要な点に記載（14 項目） |
+| #519 | 統合 | [ci-release](development/ci-release.json)：FR-036–041・FR-069–070・AC-025–027・AC-032、ほか 8 項目 | NFR-001・NFR-003–004・SC-004–006 → ci-release（#585） | なし |
+| #520 | 統合 | [model-registry](models/model-registry.json)：AC-031–032、ほか 14 項目 | なし | なし |
+| #521 | 統合 | [self-update](operations/self-update.json)：FR-013–029・AC-001–023・NF-001–003、ほか 20 項目 | FR-010–011・FR-014 → self-update（#584 FR-029・FR-036・FR-038） | なし |
+| #522 | 統合 | [web-ui](dashboard/web-ui.json)：AC-009–015、ほか 11 項目 | なし | なし |
+| #523 | 統合 | [multimodal-api](gateway/multimodal-api.json)：FR-016–029・FR-034–035・AC-008–012・NF-001–002、ほか 5 項目 | SC-006 → multimodal-api の受け入れ基準 | なし |
+| #524 | 統合 | [endpoint-type-detection](endpoints/endpoint-type-detection.json)：FR-002–008・FR-010–017・AC-002–023・NF-001–003、ほか 25 項目 | 「ユーザーストーリー1 - LM Studioエンドポイントの自動識別 (優先度:」 2 項目・「ユーザーストーリー2 - LM Studioモデルの詳細メタデータ表示 (優先度」・「ユーザーストーリー4 - 他タイプとの誤検出防止 (優先度: P2)」 4 項目・FR-001–003・FR-005・FR-008・SC-001–003 → endpoint-type-detection（#517 のコメント＝#524 の後期版） | 索引の取り違え：#532 の仕様と同じ内容。#532 の行を参照（31 項目）。endpoint-type-detection の確認が必要な点（検出の優先順）に記載。後期版 FR-005・FR-007 がダウンロード対応へ変更（現行コードと一致） |
+| #525 | 統合 | [usage-statistics](observability/usage-statistics.json)：FR-031・AC-013–016・AC-018、ほか 1 項目 | US-1–6・FR-001・FR-003–008・NFR-001–003 → usage-statistics（#582 FR-018〜FR-023、US-004） | なし |
+| #526 | 統合 | [api-authentication](auth/api-authentication.json)：FR-009・FR-020–021・AC-023–028、ほか 2 項目 | US-01・US-03–04・US-06–07・FR-001・FR-003–005・FR-008–011・NFR-001–005・SC-001–006 → api-authentication（#580） | 招待コードは廃止（#913）（2 項目） |
+| #527 | 統合 | [load-balancing](gateway/load-balancing.json)：FR-010–015・FR-032–033・AC-012–013・NF-006、ほか 13 項目 | なし | なし |
+| #528 | 統合 | [work-boundary](development/work-boundary.json)：FR-014・AC-010–011、ほか 1 項目 | 「背景」 2 項目・US-001–005・FR-001–010・NFR-001–004・SC-001–003・SC-005・SC-007 → work-boundary（#587） | なし |
+| #529 | 統合 | [model-registry](models/model-registry.json)：AC-026–027、ほか 7 項目 | なし | 索引の取り違え：#532 の仕様と同じ内容。#532 の行を参照（31 項目）。model-registry の確認が必要な点（同期通知）に記載。model-registry の確認が必要な点（経路名）に記載。原典で廃止。model-registry（#529 FR-1） |
+| #530 | 統合 | [openai-compatible-api](gateway/openai-compatible-api.json)：FR-020–027・FR-035–036・FR-041–044・AC-015–025・AC-028・NF-002、ほか 5 項目 | なし | なし |
+| #531 | 統合 | [openai-compatible-api](gateway/openai-compatible-api.json)：AC-026–027、ほか 1 項目。[multimodal-api](gateway/multimodal-api.json)：1 項目 | なし | 画像認識の独自実装は 2026-01-31 に廃止。残す基準は openai-compatible-api と multimodal-api に登録（23 項目） |
+| #532 | 統合 | [endpoint-lifecycle](endpoints/endpoint-lifecycle.json)：FR-010–013・FR-015・FR-019・FR-034・AC-009–011・AC-021–022・NF-002–003、ほか 7 項目。[model-registry](models/model-registry.json)：FR-024、ほか 1 項目。[model-deletion](models/model-deletion.json)：FR-007 | US-007 → endpoint-lifecycle（#532 FR-004）。US-008・FR-003・NFR-004・SC-004 → endpoint-type-detection。US-009・FR-009 → model-registry。US-010 → model-deletion（#578 US-010）。FR-008 → endpoint-lifecycle（#495 FR-001・FR-006）。FR-010 → model-deletion | なし |
+| #533 | 統合 | [web-ui](dashboard/web-ui.json)：FR-034–042・FR-047・AC-016–020、ほか 7 項目 | NFR-001・NFR-003 → web-ui（#582 NFR-006・NFR-007） | なし |
+| #534 | 統合 | [ci-release](development/ci-release.json)：FR-054–057・AC-020–024、ほか 11 項目 | FR-002–004・FR-006–011・NFR-001–004 → ci-release（#585） | なし |
+| #535 | 統合 | [model-registry](models/model-registry.json)：FR-027–035・FR-040–042・AC-015–024・NF-004、ほか 13 項目 | なし | なし |
+| #536 | 統合 | [code-architecture](development/code-architecture.json)：FR-001–006・AC-012–016、ほか 7 項目 | 「背景」・US-001–008・AC-001–007・EC-001–003・NFR-001–004・SC-005 → code-architecture（#586） | なし |
+| #537 | 統合 | [request-history](observability/request-history.json)：13 項目 | なし | なし |
+| #556 | 統合 | [data-refresh](dashboard/data-refresh.json)：同じ内容を登録済み | なし | 索引だけの記録。data-refresh へ（4 項目） |
+| #557 | 統合 | [endpoint-type-detection](endpoints/endpoint-type-detection.json)：同じ内容を登録済み | なし | 索引だけの記録。endpoint-type-detection（#575 US-013、#577 US-006a〜c）（4 項目） |
+| #558 | 統合 | [endpoint-lifecycle](endpoints/endpoint-lifecycle.json)：同じ内容を登録済み | なし | 索引だけの記録。endpoint-lifecycle（#577 US-004）（4 項目） |
+| #559 | 統合 | [model-deletion](models/model-deletion.json)：同じ内容を登録済み | なし | 索引だけの記録。model-deletion（#578 US-010）（4 項目） |
+| #560 | 統合 | [api-authentication](auth/api-authentication.json)：1 項目 | なし | 招待コードは廃止（#913）（4 項目） |
+| #561 | 統合 | [usage-statistics](observability/usage-statistics.json)：同じ内容を登録済み | なし | 索引だけの記録。usage-statistics（#582 US-005）（4 項目） |
+| #575 | 現行 | [endpoint-lifecycle](endpoints/endpoint-lifecycle.json)：FR-001・FR-014・FR-017–018・AC-018–020、ほか 2 項目。[load-balancing](gateway/load-balancing.json)：FR-001–004・FR-008–009・FR-016–017・FR-025–028・FR-034–038・AC-001–004・NF-001–003、ほか 3 項目。[endpoint-type-detection](endpoints/endpoint-type-detection.json)：FR-001・FR-009・AC-001・AC-024–025、ほか 3 項目。[model-registry](models/model-registry.json)：FR-026。[canonical-model-names](models/canonical-model-names.json)：FR-001–006・FR-008–014・AC-001–020、ほか 41 項目。[model-deletion](models/model-deletion.json)：FR-001–003、ほか 1 項目。[openai-compatible-api](gateway/openai-compatible-api.json)：FR-001–006・FR-011–015・FR-028–029・AC-001–004、ほか 10 項目。[responses-api](gateway/responses-api.json)：1 項目。[cloud-provider-routing](gateway/cloud-provider-routing.json)：FR-001・AC-001、ほか 1 項目。[multimodal-api](gateway/multimodal-api.json)：FR-001–003、ほか 4 項目。[playground](dashboard/playground.json)：FR-002–007・AC-007–009、ほか 3 項目。[anthropic-messages-api](gateway/anthropic-messages-api.json)：FR-003・AC-001、ほか 3 項目 | US-001・「Background」・US-016–017 → model-registry。US-011–012・US-014–015・「Acceptance Scenarios」 2 項目 → endpoint-lifecycle。US-024・「Canonical Public API」 2 項目・「Supported Ownership Matrix」・「Failure Rules」 4 項目・AS-024-1・AS-024-2・AS-024-3・AS-024-4 → model-deletion（#578 US-010 の詳細） | Vision の独自実装は廃止（multimodal-api） |
+| #576 | 統合 | [load-balancing](gateway/load-balancing.json)：同じ内容を登録済み | 「Feature Specification: ロードバランシング」・「Background」・「関連コードモジュール」 3 項目・US-001–004・「Acceptance Scenarios」 5 項目 → load-balancing（#575 に同じ内容を統合済み） | なし |
+| #577 | 統合 | [endpoint-lifecycle](endpoints/endpoint-lifecycle.json)：AC-026、ほか 6 項目。[endpoint-type-detection](endpoints/endpoint-type-detection.json)：AC-026、ほか 3 項目。[model-registry](models/model-registry.json)：1 項目。[usage-statistics](observability/usage-statistics.json)：AC-017 | US-006a・US-006b・US-006c → endpoint-type-detection。US-007 → model-registry | なし |
+| #578 | 統合 | [model-deletion](models/model-deletion.json)：FR-004–006・AC-001–004、ほか 6 項目。[model-registry](models/model-registry.json)：同じ内容を登録済み | なし | なし |
+| #579 | 統合 | [playground](dashboard/playground.json)：同じ内容を登録済み。[multimodal-api](gateway/multimodal-api.json)：同じ内容を登録済み | 「Background」・「Modules」・US-001–004・「Acceptance Scenarios」 2 項目 → multimodal-api と dashboard の playground（#575 に同じ内容を統合済み） | なし |
+| #580 | 現行 | [api-authentication](auth/api-authentication.json)：FR-001–008・FR-011–019・FR-025–045・AC-001–020・NF-001、ほか 31 項目。[web-ui](dashboard/web-ui.json)：1 項目 | なし | 招待コードは廃止（#913）（2 項目）。単一所属を前提とする #947 旧仕様の記録。失効後の受け入れ条件は organization-tenancy（3 項目） |
+| #581 | 統合 | [data-refresh](dashboard/data-refresh.json)：同じ内容を登録済み。[web-ui](dashboard/web-ui.json)：同じ内容を登録済み | 「Related Modules」 7 項目・US-001・US-006・「Canonical required coverage」 4 項目・「Explicit exclusions」 2 項目・US-007・「Transport and auth」 2 項目・「Canonical event names」 7 項目・「Client invalidation rules」 5 項目・AS-006-1・AS-006-2・AS-007-1・AS-007-2・AS-007-3 → web-ui・data-refresh（#582 に同じ内容を統合済み） | query string のトークンは #797 により受理しない（data-refresh） |
+| #582 | 現行 | [request-history](observability/request-history.json)：FR-001–010・FR-014–015、ほか 8 項目。[usage-statistics](observability/usage-statistics.json)：FR-001–030・NF-001、ほか 19 項目。[web-ui](dashboard/web-ui.json)：FR-001–004・FR-008–012・FR-023–026・FR-028–031・FR-033・FR-048・AC-007–008・AC-021・NF-001、ほか 13 項目。[data-refresh](dashboard/data-refresh.json)：FR-004–010・AC-009、ほか 17 項目。[request-activity](dashboard/request-activity.json)：1 項目 | US-006 → web-ui（#582 FR-043〜FR-045、必須の検証範囲）。US-007 → data-refresh。「Issue #945: LB Playground 会話保存」 2 項目 → playground-conversation。「Issue #944: Endpoints の最終リクエスト受付順」 2 項目 → endpoint-request-order。FR-048 → data-refresh のイベント名（`connected` を除く） | 中央の対応表と `connected` は #821 で置換。対応関係は data-refresh の AC に残る（11 項目）。#943 の検証・配送の記録。要件は web-ui の FR に登録（2 項目）。#947 の旧仕様に基づく未配送の実装記録。失効後の条件は organization-tenancy（24 項目）。#821 FR-003 で `connected` を廃止。#821 FR-004・FR-007 の購読の宣言に置換（2 項目） |
+| #583 | 現行 | [audit-log](observability/audit-log.json)：FR-001–003・FR-011–017・FR-024–032・FR-039・AC-001–009、ほか 6 項目。[logging](observability/logging.json)：FR-001–009・FR-013–020・FR-024–031・AC-001–014・NF-001–004、ほか 31 項目。[client-analytics](observability/client-analytics.json)：FR-002–016・AC-006–007・NF-001–002、ほか 7 項目 | FR-018 → client-analytics（#499 FR-001） | #947 の旧仕様に基づく未配送の実装記録。失効後の条件は organization-tenancy（24 項目） |
+| #584 | 現行 | [cli](operations/cli.json)：FR-001–006・FR-012–031・FR-037–044・FR-049–060・NF-001–003、ほか 4 項目。[self-update](operations/self-update.json)：FR-001–012・FR-030–033、ほか 1 項目 | なし | なし |
+| #585 | 現行 | [ci-release](development/ci-release.json)：FR-001–026・FR-028–035・FR-042–053・FR-058–068・FR-071–082・AC-028–031・NF-001–004、ほか 5 項目 | なし | なし |
+| #586 | 現行 | [code-architecture](development/code-architecture.json)：FR-007–013・FR-017–019・AC-001–007・AC-017–021・NF-001–003、ほか 17 項目 | FR-001・FR-003–008・NFR-001・NFR-006 → code-architecture（#536、および同じ仕様の NFR-002・NFR-005） | 完了した一回限りの作業（v6.0.0 への更新） |
+| #587 | 現行 | [work-boundary](development/work-boundary.json)：FR-001–013・FR-015–019・AC-001–009・NF-001、ほか 13 項目。[canonical-model-names](models/canonical-model-names.json)：FR-015–016・AC-021 | 「Success Criteria」 → work-boundary（NFR-001）。US-001 → canonical-model-names | なし |
+| #614 | 統合 | [anthropic-messages-api](gateway/anthropic-messages-api.json)：FR-004–008・AC-003–004、ほか 9 項目 | なし | なし |
+| #699 | 現行 | [code-architecture](development/code-architecture.json)：AC-008–011、ほか 3 項目 | US-009–010・US-012–013 → code-architecture（#586） | なし |
+| #777 | 現行 | [operations-notification](observability/operations-notification.json)：FR-001–007・AC-001–008、ほか 9 項目 | なし | なし |
+| #780 | 廃止 | なし | なし | 画面の多言語化は撤去を維持。要件には登録しない |
+| #821 | 現行 | [data-refresh](dashboard/data-refresh.json)：FR-001–003・FR-011–016・AC-001–008、ほか 14 項目 | なし | 完了監査の証跡。受け入れ基準は data-refresh に登録（11 項目） |
+| #838 | 現行 | [test-flake-prevention](development/test-flake-prevention.json)：FR-001–006・AC-001–008、ほか 12 項目 | なし | なし |
+| #937 | 現行 | [request-activity](dashboard/request-activity.json)：FR-001–004・AC-001–009・NF-001、ほか 16 項目 | 「Notes」 → request-activity の対象外 | なし |
+| #944 | 現行 | [endpoint-request-order](dashboard/endpoint-request-order.json)：FR-001–004・AC-001–010、ほか 32 項目 | なし | なし |
+| #945 | 現行 | [playground-conversation](dashboard/playground-conversation.json)：FR-001–004・AC-001–009、ほか 22 項目 | なし | なし |
+| #947 | 分割追跡 | [organization-tenancy](auth/organization-tenancy.json)：FR-001–005・AC-001–014、ほか 4 項目 | なし | organization-tenancy の目的と状態に反映、または旧仕様の失効の説明（15 項目） |
+| #949 | 廃止 | [organization-tenancy](auth/organization-tenancy.json)：FR-001–004、ほか 2 項目 | なし | 月間上限は見送り（2026-12 の裁定）。計測の要件だけを organization-tenancy に移した（55 項目）。organization-tenancy の対象外・計測の引継ぎに反映（4 項目） |
+| #950 | 現行 | [responses-api](gateway/responses-api.json)：1 項目。[text-generation-default](models/text-generation-default.json)：FR-001–013・AC-001–016、ほか 31 項目 | なし | なし |
+
+計画、タスク、TDD の記録は、完了済みの Issue では移行元に残し、JSON へは要件と受け入れ基準だけを移しました。未完了の #944・#945・#947・#950 は、計画と残タスクも JSON に移しました。
+
+## 確認が必要な点
+
+原文どうし、または原文と現行コードが食い違う点です。移行では決めず、各仕様の「目的と対象範囲」に同じ番号で残しました。
+
+| 番号 | 仕様 | 内容 | 確認先 |
+| --- | --- | --- | --- |
+| U-01 | [openai-compatible-api](gateway/openai-compatible-api.json) | #510 の API カテゴリと権限の表には、廃止済みの招待 API と、その後に増えた経路が反映されていない。現行の経路は `llmlb/src/api/router/` が正で、表の改訂要否は決まっていない。 | PM |
+| U-02 | [openai-compatible-api](gateway/openai-compatible-api.json) | #483 の EC-1 と #531 の廃止後も残す基準（受入 AC-006）は、画像を含む Chat Completions を拒否するとしているが、#530 と #950 は能力による判定を定める。画像入力の拒否条件を 1 つにまとめる必要がある。 | PM |
+| U-03 | [cloud-provider-routing](gateway/cloud-provider-routing.json) | クラウドの API キーの設定方法が異なる。#518 の旧 Git 版は、ダッシュボードの設定画面での入力・マスク表示・DB への暗号化保存と、環境変数の両方を定める（FR-008、2025-12-30・2026-01-02 の聞き取り）。後期版と現行コードは環境変数だけである。設定画面を取り下げた記録は無い。 | PM |
+| U-04 | [cloud-provider-routing](gateway/cloud-provider-routing.json) | #518 の旧 Git 版には、プロバイダー別のタブ（FR-007）、レートリミットの残量の常時表示、接続の診断表示、静的な価格の定義がある。後期版と #582 の画面の要件に現れず、取り下げの記録も無い。現行要件には数えない。 | PM |
+| U-05 | [cloud-provider-routing](gateway/cloud-provider-routing.json) | プレフィックスの無い同名モデルの扱いが、#518 の旧 Git 版の中で異なる。2025-12-30 の聞き取りはローカル優先、2026-01-02 の聞き取りはエラーとしてプレフィックスを必須とする。 | PM |
+| U-06 | [load-balancing](gateway/load-balancing.json) | 待機の上限と失敗時の扱いが、原典・現行コード・後続の決定で異なる。原典（#575 FR-009・FR-010、#527）は環境変数による設定、3 段階の受付制御、429・504 応答を定める。現行コード（#977 の修正後、`llmlb/src/api/proxy.rs`）は 100 件・5 秒の固定値で、時間切れや満杯でもエラーにせず選択へ進む。#1011 は設定画面化（既定 120 秒・100 件）を実装する予定。どの時点の規則を現行とするかは決めず、原文を残す。 | PM、#1011 |
+| U-07 | [load-balancing](gateway/load-balancing.json) | #1034 の組織ごとの同時実行枠は単位と値が未決定。本仕様には含めない。 | #1034 |
+| U-08 | [api-authentication](auth/api-authentication.json) | パスワードの最小長が異なる。#580 US-011 と #526 US-06 は 6 文字以上、現行コード（`llmlb/src/auth/password.rs`）は 8 文字以上 72 バイト以下で英大文字などの条件も検査する。 | PM |
+| U-09 | [api-authentication](auth/api-authentication.json) | ユーザー登録の規則が移行中である。現行コードは #913 の登録申請と管理者承認。#1030 は 2026-12-23 の決定として、承認を伴わない即時の自己登録（登録しただけでは未所属）へ置き換える予定で、未着手の作業が残る。 | PM、#1030 |
+| U-10 | [api-authentication](auth/api-authentication.json) | API キーの発行者と期限の規則が異なる。#580 は認証済みユーザー本人の発行と任意の期限、後続の #1031 は全体管理者だけの発行と必須の期限（既定 90 日・最長 365 日）を定める。#1031 は終了済みだが、#580 の本文には反映されていない。 | PM、#1031、#1033 |
+| U-11 | [organization-tenancy](auth/organization-tenancy.json) | 計測・集計の引継ぎ候補 MET-001 は骨子だけで、担当の Issue が決まっていない。受付時の帰属、UTC の月境界、二重計上の防止、権限内の実績表示の条件をここで保持する。 | PM、#947 |
+| U-12 | [organization-tenancy](auth/organization-tenancy.json) | 組織名に使えない文字の範囲（異体字セレクターの扱い、Q-T2-05）が未決定。 | 本人の確認、#1029 |
+| U-13 | [organization-tenancy](auth/organization-tenancy.json) | TEN-001・TEN-002・UI-003・ALC-001 の仕様本文は設計ブランチにだけあり、develop と GitHub に公開されていない。本仕様は GitHub に残る条件だけを移した。 | PM |
+| U-14 | [organization-tenancy](auth/organization-tenancy.json) | 監査の表示名と、使用履歴の ID・表示名を残す範囲・期限（Q-T1-03）が未決定。 | PM、#1031 |
+| U-15 | [endpoint-lifecycle](endpoints/endpoint-lifecycle.json) | モデル一覧の再同期の間隔が異なる。#575 US-015・FR-017 は 5 分、現行コードの既定値は 900 秒（`LLMLB_AUTO_SYNC_MODELS_INTERVAL_SECS` で変更可）。 | PM |
+| U-16 | [endpoint-lifecycle](endpoints/endpoint-lifecycle.json) | エンドポイントの API キーの保存方法が異なる。#486 FR-010・SC-002 は暗号化保存、#532 NFR-003 は「SQLite に保存」とだけ定める。どちらを現行の規則とするかと、実装との照合は PM の判断を待つ。 | PM |
+| U-17 | [endpoint-type-detection](endpoints/endpoint-type-detection.json) | 検出の優先順が原典と現行コードで異なる。#575 FR-015 は xLLM > Ollama > LM Studio > vLLM > llama.cpp > OpenAI 互換、#524 の後期版（#517 コメント）は xLLM > LM Studio > Ollama > vLLM > OpenAI 互換。現行コードは xLLM、LM Studio、SGLang・Lemonade・KoboldCpp、Ollama、vLLM、Strata・Maya、TGI、llama.cpp、OpenAI 互換の順。 | PM |
+| U-18 | [endpoint-type-detection](endpoints/endpoint-type-detection.json) | 現行コードは原典の 6 タイプのほかに SGLang、Lemonade、KoboldCpp、Strata、Maya、TGI を検出する。これらの要件は移行元の仕様に無い。 | PM |
+| U-19 | [model-registry](models/model-registry.json) | #504 の旧 Git 版には 2026-01-02 の聞き取りで決めた91 項目（画面、履歴、通知、コスト、セッションなど）がある。後継の #578・#582 に引き継いだ記録がなく、招待コード、ノード承認、日本語対応、`runtime_id` など後に廃止・変更した内容も含む。現行要件としては登録せず、原文の場所だけを残す（`llmlb` の旧コミット d959803a、`specs/SPEC-6cd7f960/spec.md`）。 | PM |
+| U-20 | [model-registry](models/model-registry.json) | #529・#504 はモデル登録時にノードへ同期通知（`/api/models/sync`）を送ると定めるが、現行コードにこの通知は無い。 | PM |
+| U-21 | [model-registry](models/model-registry.json) | モデル登録と削除の経路名が原典で揃っていない。#529 は `POST /v1/models/register`、#503 は `DELETE /v1/models/:name`、#504 と現行コードは `/api/models/register` と `/api/models/{model_name}` を使う。 | PM |
+| U-22 | [model-registry](models/model-registry.json) | ダウンロード中モデルへの推論を 503 で拒否する規則（#504 FR-8）と、HF カタログの検索を範囲外とする規則（#502 FR-006）が、後の #482（カタログ検索 API）とどう両立するかは記録が無い。現行コードにはカタログ検索 API がある。 | PM |
+| U-23 | [usage-statistics](observability/usage-statistics.json) | クラウド利用の日次集計の輸出（FR-034〜FR-037 の元要件）は #582 の表で未完了の印のままだが、2026-08-11 以降の PM の監査コメントは実装済みとしている。現行コードには輸出の経路がある。完了の判定は移行の作業では変えていない。 | PM |
+| U-24 | [logging](observability/logging.json) | ロードバランサーのログ API の権限が原典の中で異なる。#583 FR-017 は Admin の JWT または LogsRead 権限、SEC-001 は Viewer 以上の JWT を求める。 | PM |
+| U-25 | [audit-log](observability/audit-log.json) | #511 の旧 Git 版は request_history を廃止して監査ログへ統合すると定める（FR-017・FR-018・SC-005）。後の #537 は履歴を独立して保存し、#582 は二つの記録元から集計する。現行コードは request_history を使い続けている。統合の方針を取り下げた記録は無い。 | PM |
+| U-26 | [audit-log](observability/audit-log.json) | 検証の周期（起動時と 24 時間ごと、#511 旧 Git FR-011・FR-012）と、改ざん検出後に新しいチェーンで記録を続ける規則（FR-012a）は、後期版と #583 に現れない。取り下げの記録も無いため、原文どおり残した。 | PM |
+| U-27 | [web-ui](dashboard/web-ui.json) | #505 の旧 Git 版（2025-10-30）が定めるノードの表示（CPU・GPU・温度・プロセス、IP アドレス、ロード状態）、ノードの設定・強制切断、クラウドプロバイダーの状態表示は、エンドポイントをブラックボックスとして扱う現在の方針と食い違うものを含む。後継の #581・#582 に取り下げの記録が無い。「対象外」に原文を残し、現行要件としては数えない。 | PM |
+| U-28 | [web-ui](dashboard/web-ui.json) | テーマは #505 の旧 Git 版が Dark・Light・High Contrast の 3 種類を定める。現行コード（`useTheme.ts`）は Dark と Light だけを持つ。High Contrast を取り下げた記録は無い。 | PM |
+| U-29 | [web-ui](dashboard/web-ui.json) | モデル削除の対象は #512 US-04・FR-008 が xLLM と Ollama、現行コードは Ollama だけである。model-deletion の現行規則に合わせるかは決まっていない。 | PM |
+| U-30 | [data-refresh](dashboard/data-refresh.json) | #582 FR-046（WebSocket の認証）の追加追跡は #953 が持ち、終わっていない。本仕様は認証の要件だけを定め、#953 の完了は判定していない。 | #953 |
+| U-31 | [ci-release](development/ci-release.json) | `main` への PR の入口が原典の中で食い違う。#534 US-2 は `hotfix/` ブランチの PR を `main` へマージできるとするが、同じ節と #585 FR-042、現行の `pr-gate.yml` は `release/` と `develop` 以外を拒否する。 | PM |
+| U-32 | [ci-release](development/ci-release.json) | 自動マージの対象が異なる。#585 US-001 は全 PR、FR-008・FR-043・EC-011 は Dependabot だけ、現行の `auto-merge.yml` は Dependabot とリポジトリ所有者を対象にする。 | PM |
+| U-33 | [ci-release](development/ci-release.json) | Rust テストの OS が異なる。#585 FR-004 は ubuntu と windows、#496 US-2 は Linux・macOS・Windows を定める。現行の `test.yml` は 3 つの OS で実行する。 | PM |
+| U-34 | [ci-release](development/ci-release.json) | #585 の FR-027〜FR-032 と #519 の AC-009・AC-010・AC-012（安定性、所要時間、フレーク率）は、原典で完了の印が付いていない。達成の判定は移行の作業では変えていない。 | PM |
+| U-35 | [code-architecture](development/code-architecture.json) | #536・#586 は Repository trait を 9 種類とし、招待用を含む。招待コードは後に廃止された。現行の `db/traits.rs` には 7 種類があり、ApiKey・Invitation・AuditLog 用は無く、EndpointDailyStats 用がある。一覧の改訂要否は決まっていない。 | PM |
+| U-36 | [code-architecture](development/code-architecture.json) | プラットフォーム分岐の統一（#586 US-011・FR-013）は、#699 の受け入れ基準に含まれない。対応表は #586 で実装済みと記録している。 | PM |
+
 ## 未完了の仕様
 
-保全コミットは取得時点の origin/develop との差分で確認しました。受け入れ条件は各 Issue の原文で管理します。
+保全コミットは取得時点の origin/develop との差分で確認しました。受け入れ条件、計画、残タスクは次の仕様に移しました。
+元の Issue は Open のまま変更していません。完了の判定は各 Issue の証跡で行います。
+
+- #944：[endpoint-request-order](dashboard/endpoint-request-order.json)
+- #945：[playground-conversation](dashboard/playground-conversation.json)
+- #947：[organization-tenancy](auth/organization-tenancy.json)
+- #950：[text-generation-default](models/text-generation-default.json)
 
 ### #944 Endpoints 一覧の受付順
 
@@ -185,7 +378,7 @@
 ## 資料の不一致と追跡上の注意
 
 次の旧 Issue は索引とコメントの主題にずれがあります。移行元のリンクと削除前の資料を保持し、
-どの記述を現行の JSON に引き継ぐかは後継の仕様と照合するまで保留します。
+次の対応で現行の JSON に移しました。
 
 | 原文 | コメントと索引の差異 | 削除前の資料 |
 | --- | --- | --- |
@@ -199,6 +392,24 @@
 | [Issue 524](https://github.com/akiojin/llmlb/issues/524) | 仕様はエンドポイント登録、計画は完全自動リリース、タスクは LM Studio で一致 | [削除前の旧資料](https://github.com/akiojin/llmlb/tree/d959803a60e37a3b047524292c6e9c5b1fa3fdac/specs/SPEC-af1ec86d) |
 | [Issue 529](https://github.com/akiojin/llmlb/issues/529) | 仕様はエンドポイント登録、計画は完全自動リリース、タスクは LM Studio | [削除前の旧資料](https://github.com/akiojin/llmlb/tree/d959803a60e37a3b047524292c6e9c5b1fa3fdac/specs/SPEC-dcaeaec4) |
 
+上の 9 件は、コメントの題材が本来どの Issue のものかを旧 Git の原文で確かめました。
+規則の `source` には「#511 US-004（#502 のコメント）」のように、本来の番号と、記載のあるコメントの両方を書きました。
+
+| コメントのある Issue | 仕様コメントの本来の Issue |
+| --- | --- |
+| #502 | #511 |
+| #503 | #521 |
+| #504 | #518 |
+| #505 | #517 |
+| #511 | #532 |
+| #517 | #524 |
+| #518 | #517 |
+| #524 | #532 |
+| #529 | #532 |
+
+仕様コメントのうち、#505・#518 は #517（廃止）、#511・#524・#529 は #532 と同じ内容です。二重には登録していません。
+9 件の本来の要件は、旧 Git の原文（`d959803a`）と後継の仕様から移しました。
+
 - [#478](https://github.com/akiojin/llmlb/issues/478) の[旧 OpenAPI 契約](https://github.com/akiojin/llmlb/issues/478#issuecomment-4003519435)は `/api/dashboard/request-history`・既定 25 件を記載し、
   [仕様](https://github.com/akiojin/llmlb/issues/478#issuecomment-4108807717)と[利用例](https://github.com/akiojin/llmlb/issues/478#issuecomment-4108808909)は `/api/dashboard/request-responses`・既定 10 件を記載する。
   後者の経路は [#582 の FR-024・US-012](https://github.com/akiojin/llmlb/issues/582#issuecomment-6575143621)に継承されている。
@@ -207,7 +418,8 @@
 - [#500](https://github.com/akiojin/llmlb/issues/500) の[旧利用例](https://github.com/akiojin/llmlb/issues/500#issuecomment-4108770407)には文字化けした箇所がある。現行記述は [#575](https://github.com/akiojin/llmlb/issues/575) を参照する。
 - [#520](https://github.com/akiojin/llmlb/issues/520) の[Issue 仕様](https://github.com/akiojin/llmlb/issues/520#issuecomment-4108738619)は形式選択を実装完了とする一方、
   [削除前の旧資料](https://github.com/akiojin/llmlb/tree/d959803a60e37a3b047524292c6e9c5b1fa3fdac/specs/SPEC-a61b24f2)と[#481 の仕様](https://github.com/akiojin/llmlb/issues/481#issuecomment-4108218616)は旧形式選択方針を廃止扱いとする。
-  [#578](https://github.com/akiojin/llmlb/issues/578) への統合と [#577](https://github.com/akiojin/llmlb/issues/577) のメタデータ継承は確認できる。旧選択方針の移行は保留。
+  [#578](https://github.com/akiojin/llmlb/issues/578) への統合と [#577](https://github.com/akiojin/llmlb/issues/577) のメタデータ継承は確認できる。旧選択方針（`gguf_policy`）は移さず、
+  ファイル名の指定と自動判定を [model-registry](models/model-registry.json) に登録した。
 - [#577 の旧仕様](https://github.com/akiojin/llmlb/issues/577#issuecomment-4199052240)はモデル同期の旧番号を #506、画面表示の旧番号を #516 としている。
   両 Issue の原文と一致しないため、モデル同期は [#558](https://github.com/akiojin/llmlb/issues/558) と [#575](https://github.com/akiojin/llmlb/issues/575) の US-015 で確認する。
 - [#513](https://github.com/akiojin/llmlb/issues/513) は [#504](https://github.com/akiojin/llmlb/issues/504) と [#587](https://github.com/akiojin/llmlb/issues/587) への統合記録があり、[#575](https://github.com/akiojin/llmlb/issues/575) にも旧番号が掲載されている。
@@ -220,6 +432,10 @@
    固定リンクを使う。資料に欠損・不一致がある場合は上記の補足を参照する。
 3. 表の移行元番号とタイトル・状態、コメントアンカーを取得結果に照合する。後継の本文・コメントで継承範囲を確認し、
    複数の統合経路を保持する。Markdown の検査も行う。
+4. 各 JSON の `supersedes_issues` を集め、廃止 5 件を除く 85 件がいずれかの仕様に現れること、90 件の外の番号が無いことを確かめる。
+5. `spec.read` に全見出しを指定して本文を読み戻す。ID の重複、`depends_on` の参照先、必須見出し、`spec.format` の差分を検査する。
 
 集計は 90 件（現行 16、統合 68、廃止 5、分割追跡 1）。
-番号集合の漏れ 0 件、重複 0 件、余分 0 件。残作業や資料の不一致は上記の記録を引き継ぎます。
+番号集合の漏れ 0 件、重複 0 件、余分 0 件。
+移行先は 32 仕様です。85 件は移行先へ、廃止 5 件は廃止の根拠と後継へたどれます。行き先を決めていない移行元は 0 件です。
+確認が必要な点は 36 件で、残作業や資料の不一致とともに上記の記録を引き継ぎます。

@@ -1,0 +1,218 @@
+{
+  "id": "anthropic-messages-api",
+  "title": "Anthropic Messages API 互換",
+  "area": "gateway",
+  "version": 1,
+  "revision": 1,
+  "status": "current",
+  "depends_on": [
+    "openai-compatible-api",
+    "cloud-provider-routing"
+  ],
+  "issues": [
+    575,
+    614,
+    500
+  ],
+  "supersedes_issues": [
+    575,
+    500,
+    614
+  ],
+  "intro": [],
+  "sections": [
+    {
+      "heading": "目的と対象範囲",
+      "entries": [
+        {
+          "item": [
+            "**Anthropic Messages API対応**：POST /v1/messages でAnthropic Messages APIネイティブエンドポイントを提供。",
+            "ローカルエンドポイントへのリクエスト変換（Anthropic→OpenAI互換形式）。",
+            "クラウドモデル（anthropic:*）のパススルー。",
+            "ストリーミング（SSE message_start→content_block_delta→message_stop）/非ストリーミング両対応。",
+            "x-api-key + anthropic-version ヘッダー認証。",
+            "Anthropicネイティブエラーフォーマット（type: \"error\" スキーマ）。",
+            "（出典：#575 US-006）"
+          ]
+        },
+        {
+          "item": [
+            "Claude Code を llmlb バックエンドで動作させるため、Anthropic Messages API (`/v1/messages`) の tool calling を受け入れ、OpenAI function calling へ透過変換する必要がある。",
+            "（出典：#614 Background）"
+          ]
+        },
+        {
+          "item": "Claude Code のバックエンド API として llmlb を利用できること（出典：#614 Business Requirement）"
+        },
+        {
+          "item": "`tools` / `tool_choice` / `tool_result` を含む Anthropic リクエスト往復が成功すること（出典：#614 Business Requirement）"
+        },
+        {
+          "item": "ストリーミング時も tool_use イベントが正しく変換されること（出典：#614 Business Requirement）"
+        },
+        {
+          "item": [
+            "**Claude Code 互換の tool calling 対応**：\n",
+            "  **As a** 開発者\n",
+            "  **I want** llmlb を `ANTHROPIC_BASE_URL` に設定して Claude Code の通常操作を実行したい\n",
+            "  **So that** Bash / Read / Write 等のツールを伴うワークフローを llmlb 経由で利用できる\n",
+            "  （出典：#614 US-001）"
+          ]
+        },
+        {
+          "item": [
+            "**Anthropic SDK互換のメッセージAPI**：Anthropicクライアントが `POST /v1/messages` と `x-api-key` / `anthropic-version` で llmlb に接続すると、Anthropic互換のレスポンスを受け取れる。",
+            "（出典：#500 US-007）"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "対象外",
+      "entries": [
+        {
+          "item": [
+            "`thinking` と system ブロックの扱いを変えること。",
+            "文書化に留め、別途扱う（出典：#575 US-031）。"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "用語",
+      "entries": [
+        {
+          "item": "**tool_use / tool_result**：Anthropic Messages API のツール呼び出しと、その結果を表すコンテンツブロック。"
+        }
+      ]
+    },
+    {
+      "heading": "振る舞い",
+      "entries": [
+        {
+          "item": "`/v1/messages` は `top_k` と `metadata` を上流へ転送する。`thinking` と system ブロックの扱いは文書化に留め、別途扱う（出典：#575 ルール）"
+        },
+        {
+          "item": "Given `POST /v1/messages` に `tools` / `tool_choice` が含まれる When llmlb が受信する Then OpenAI function calling 形式へ変換して upstream に転送される（出典：#614 Acceptance Scenarios）"
+        },
+        {
+          "item": "Given upstream が OpenAI tool call を返す When llmlb が応答を変換する Then Anthropic `tool_use` コンテンツブロックとして返る（出典：#614 Acceptance Scenarios）"
+        },
+        {
+          "item": "Given `tool_result` を含むメッセージ往復がある When リクエスト変換する Then tool result が正しく反映される（出典：#614 Acceptance Scenarios）"
+        },
+        {
+          "item": "Given ストリーミングレスポンスが tool call を含む When SSE を変換する Then Anthropic 互換のイベント列になる（出典：#614 Acceptance Scenarios）"
+        }
+      ]
+    },
+    {
+      "heading": "機能要件",
+      "entries": [
+        {
+          "id": "FR-001",
+          "title": "Anthropicネイティブ入口",
+          "source": "#500 FR-011",
+          "text": "`POST /v1/messages` を提供し、`anthropic:` プレフィックス付きモデルは Anthropic Cloud に、そのほかのモデルはローカル OpenAI互換エンドポイントへ変換転送する。"
+        },
+        {
+          "id": "FR-002",
+          "title": "Anthropic互換エラーとストリーミング",
+          "source": "#500 FR-012",
+          "text": "`/v1/messages` の認証・検証・上流エラーは Anthropicエラー形式で返し、`stream: true` では Anthropic SSE イベント列に変換する。"
+        },
+        {
+          "id": "FR-003",
+          "source": "#575 FR-038",
+          "text": "`/v1/messages` は `top_k` と `metadata` を上流へ転送する"
+        },
+        {
+          "id": "FR-004",
+          "source": "#614 FR-001",
+          "text": "`POST /v1/messages` で `tools` / `tool_choice` を受け入れる"
+        },
+        {
+          "id": "FR-005",
+          "source": "#614 FR-002",
+          "text": "Anthropic tool 定義を OpenAI function calling 形式へ変換する"
+        },
+        {
+          "id": "FR-006",
+          "source": "#614 FR-003",
+          "text": "OpenAI tool call 応答を Anthropic `tool_use` へ変換する"
+        },
+        {
+          "id": "FR-007",
+          "source": "#614 FR-004",
+          "text": "`tool_result` メッセージの往復をサポートする"
+        },
+        {
+          "id": "FR-008",
+          "source": "#614 FR-005",
+          "text": "ストリーミングの tool call SSE イベントを変換する"
+        }
+      ]
+    },
+    {
+      "heading": "受け入れ基準",
+      "entries": [
+        {
+          "id": "AC-001",
+          "source": "#575 AS-031-3",
+          "text": "Given `top_k` と `metadata` を含む `/v1/messages` リクエスト When ローカルエンドポイントへ転送 Then 上流が受信したボディに両方が含まれる（検証方法：`/v1/messages` の変換テスト（`llmlb/src/api/anthropic/tests.rs`、`llmlb/tests/`））"
+        },
+        {
+          "id": "AC-002",
+          "title": "Anthropicクライアント互換性",
+          "source": "#500 SC-005",
+          "text": [
+            "Anthropic形式のリクエストがローカルモデルと `anthropic:` クラウドモデルの両方で正常完了する。",
+            "（検証方法：`/v1/messages` の統合テスト）"
+          ]
+        },
+        {
+          "id": "AC-003",
+          "source": "#614 Success Criteria",
+          "text": "Claude Code が llmlb 経由でツール付きセッションを実行できる（検証方法：ツール呼び出しの変換テストと Claude Code からの接続確認）"
+        },
+        {
+          "id": "AC-004",
+          "source": "#614 Success Criteria",
+          "text": "非ストリーミング / ストリーミングの両方で tool calling が成立する（検証方法：ツール呼び出しの変換テストと Claude Code からの接続確認）"
+        }
+      ]
+    },
+    {
+      "heading": "非機能要件",
+      "entries": [
+        {
+          "text": "なし"
+        }
+      ]
+    },
+    {
+      "heading": "依存仕様",
+      "entries": [
+        {
+          "item": "`openai-compatible-api`：ローカルエンドポイントへ送る共通の規則。"
+        },
+        {
+          "item": "`cloud-provider-routing`：`anthropic:` モデルの転送。"
+        }
+      ]
+    },
+    {
+      "heading": "変更履歴",
+      "entries": [
+        {
+          "version": 1,
+          "revision": 1,
+          "text": [
+            "（2027-01-01）：初版。",
+            "Issue #1094：#575 の US-006・US-031 と統合元 #500・#614 の要件を移した。"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,568 @@
+{
+  "id": "canonical-model-names",
+  "title": "モデル名の統一と解決",
+  "area": "models",
+  "version": 1,
+  "revision": 1,
+  "status": "current",
+  "depends_on": [
+    "model-registry"
+  ],
+  "issues": [
+    575,
+    643,
+    775,
+    776,
+    793
+  ],
+  "supersedes_issues": [
+    481,
+    513,
+    575,
+    587
+  ],
+  "intro": [],
+  "sections": [
+    {
+      "heading": "目的と対象範囲",
+      "entries": [
+        {
+          "item": [
+            "**モデル識別子のCanonical統一（論理モデル単位）**：\n",
+            "  **As a** API利用者／ダッシュボード利用者\n",
+            "  **I want to** 同じ論理モデルを指す複数の表記（owner違い・量子化違い・大文字小文字違い）が1つのCanonicalに統一され、サイズ・チューニング違いは別モデルとして区別される\n",
+            "  **So that** モデル一覧が論理モデル単位で見やすく整理され、canonical名でも詳細指定でも一貫してモデルを選べる\n",
+            "  （出典：#575 US-029）"
+          ]
+        },
+        {
+          "item": [
+            "同一の「Gemma 4」系を指す表記がモデル一覧に乱立する（例: `gemma4:latest`, `ggml-org/gemma-4-E2B-it-GGUF`, `ggml-org/gemma-4-E4B-it-GGUF:Q4_K_M`, `google/gemma-4-26b-a4b`, `google/gemma-4-26B-A4B-it`, `google/gemma-4-e4b`）。",
+            "owner・サイズ・量子化・大文字小文字・tuningがバラバラで、未登録表記はself-canonical fallbackにより各々別エントリになる。",
+            "ただしE2B/E4B/26B-A4Bは別サイズ＝別モデルであり、全件を1つに統合してはならない。",
+            "（出典：#575 背景（解決する問題））"
+          ]
+        },
+        {
+          "item": [
+            "**Canonicalテーブルの鮮度維持**：\n",
+            "  **As a** llmlb の運用者／メンテナ\n",
+            "  **I want to** 内蔵 canonical テーブルの各エントリがいつ実在確認されたかが記録され、確認が古くなったエントリを検査が自動で検出する\n",
+            "  **So that** 廃止・改名されたモデルや追従漏れが「一度書いたきり」で放置されず、テーブルの陳腐化に気付ける\n",
+            "  （出典：#575 US-030）"
+          ]
+        },
+        {
+          "item": [
+            "内蔵 canonical テーブルは人手で編集する静的データで、エントリが陳腐化しても検知する手段がなかった。",
+            "2026-09-30 の実在確認では 18 件中 2 件（`Qwen/Qwen3-30B`、`nvidia/nemotron-3-super-120b-a12b`）が Hugging Face 上に存在しない ID だった。",
+            "（出典：#575 背景（解決する問題））"
+          ]
+        },
+        {
+          "item": [
+            "**上流へ送るモデル名の解決規則の一本化**：\n",
+            "  **As a** llmlb 経由でローカルエンドポイントの推論を利用するクライアント開発者・運用者\n",
+            "  **I want to** エンドポイントへ送信されるモデル名が、どの推論ルートでも同じ 1 つの規則で決まる\n",
+            "  **So that** モデル名解決の修正が一部のルートにしか効かない、という不具合の再発を防げる\n",
+            "  （出典：#575 US-032）"
+          ]
+        },
+        {
+          "item": [
+            "`/v1/chat/completions` `/v1/completions` `/v1/embeddings` は、送信先エンドポイント向けのモデル名を 2 つの異なる規則で続けて解決し、後段が前段の結果を必ず上書きしていた。",
+            "前段の規則は `/v1/responses` と `/v1/messages` でだけ有効であり、ルートによって規則が食い違っていた。",
+            "前段の規則を検証するテストは、チャット系ルートが実際に送るモデル名を保証していなかった。",
+            "（出典：#575 背景（解決する問題））"
+          ]
+        },
+        {
+          "item": [
+            "llmlbはHuggingFaceからモデルをダウンロードする際、`config.json`の`architectures`フィールドを解析して適切なランタイムヒントを推論する。",
+            "gptoss系モデル（OpenAI独自アーキテクチャ）は`GptOssForCausalLM`や`GPTOSSModel`などの文字列で識別されるが、これらを正しく`gptoss_cpp`ランタイムにマッピングする必要がある。",
+            "（出典：#513 ビジネス背景）"
+          ]
+        },
+        {
+          "item": [
+            "**アーキテクチャ名からのランタイム自動判定**：\n",
+            "  **誰が**: llmlbの管理者\n",
+            "  **何をしたい**: HuggingFaceからgptoss系モデルをダウンロードする際に、`config.json`のアーキテクチャ情報から自動的に`gptoss_cpp`ランタイムが選択されること\n",
+            "  **なぜ**: 手動でランタイムを指定する手間を省き、モデル追加の操作を簡素化するため\n",
+            "  **受入条件**:\n",
+            "  - AC-1.1: `config.json`の`architectures`に`GptOss`を含む文字列がある場合、ランタイムヒントとして`gptoss_cpp`が返される\n",
+            "  - AC-1.2: `config.json`の`architectures`に`GPTOSS`を含む文字列がある場合、ランタイムヒントとして`gptoss_cpp`が返される\n",
+            "  - AC-1.3: `config.json`の`model_type`に`gpt_oss`または`gptoss`を含む文字列がある場合、ランタイムヒントとして`gptoss_cpp`が返される\n",
+            "  - AC-1.4: `architectures`フィールドが`model_type`フィールドより優先される\n",
+            "  （出典：#513 US-1）"
+          ]
+        },
+        {
+          "item": [
+            "**モデル名マッピング**：\n",
+            "  **誰が**: llmlbの管理者\n",
+            "  **何をしたい**: gptoss系モデルがエンジン間（Ollama、LM Studio等）で異なる名前で登録されていても、正規名（HFリポ名）に統一解決されること\n",
+            "  **なぜ**: 複数エンドポイントを統合管理する際に、同一モデルの識別を自動化するため\n",
+            "  **受入条件**:\n",
+            "  - AC-2.1: `openai/gpt-oss-20b`が正規名として定義され、Ollamaエイリアス`gpt-oss:20b`およびLM Studioエイリアス`openai/gpt-oss-20b`が解決可能\n",
+            "  - AC-2.2: `openai/gpt-oss-120b`が正規名として定義され、Ollamaエイリアス`gpt-oss:120b`が解決可能\n",
+            "  - AC-2.3: 正規名からエンジン固有名への逆引きが可能\n",
+            "  - AC-2.4: エンドポイントタイプを問わないワイルドカード解決（`resolve_canonical_any`）が可能\n",
+            "  （出典：#513 US-2）"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "対象外",
+      "entries": [
+        {
+          "item": "gptoss以外のアーキテクチャのエイリアス追加（Nemotronは別途既存実装あり）（出典：#513 スコープ外）"
+        },
+        {
+          "item": "ダッシュボードUIでのアーキテクチャ表示（出典：#513 スコープ外）"
+        },
+        {
+          "item": "`config.json`以外のメタデータソースからのランタイム推論（出典：#513 スコープ外）"
+        }
+      ]
+    },
+    {
+      "heading": "用語",
+      "entries": [
+        {
+          "item": "**Canonical 名**：同じ論理モデルを指す表記をまとめた正規名。"
+        },
+        {
+          "item": "**variant**：同じ Canonical 名の下にある、所有者・量子化・大文字小文字だけが違う表記。"
+        },
+        {
+          "item": "identity(model) = (family, size/arch, tuning)（出典：#575 論理モデルの定義（identity））"
+        },
+        {
+          "item": "**size/arch**（例: E2B, E4B, 26B-A4B, 27B, 30B-A3B）は identity の一部 → 別モデル（出典：#575 論理モデルの定義（identity））"
+        },
+        {
+          "item": "**tuning**（base / it=instruction-tuned）は identity の一部 → 別モデル（出典：#575 論理モデルの定義（identity））"
+        },
+        {
+          "item": "**quantization**（例: `:Q4_K_M` `:F16` `IQ4_XS`）は identity に含めない → 同一Canonical下のvariant（出典：#575 論理モデルの定義（identity））"
+        },
+        {
+          "item": "**owner / 大文字小文字** は identity に含めない → variant・正規化対象（出典：#575 論理モデルの定義（identity））"
+        }
+      ]
+    },
+    {
+      "heading": "振る舞い",
+      "entries": [
+        {
+          "item": "`BUILTIN_MAPPINGS` に該当があればその canonical を採用する（出典：#575 Canonical選定ルール）"
+        },
+        {
+          "item": [
+            "なければ同一 identity の候補リポジトリから**一次配布元（公式org）**の repo ID を採用する。",
+            "再配布org（例: ggml-org, unsloth, lmstudio-community, TheBloke, mlx-community）およびGGUF・量子化変換リポジトリは alias に降格する（出典：#575 Canonical選定ルール）"
+          ]
+        },
+        {
+          "item": "一次配布元が判別不能なら **self-canonical**（マージせず別エントリ＝安全側）とする（出典：#575 Canonical選定ルール）"
+        },
+        {
+          "item": "known は `BUILTIN_MAPPINGS`、未知は repo 名から family/size/tuning/quantization/owner をヒューリスティック抽出してグループ化・canonical 推定する（best-effort）（出典：#575 グルーピング手法（ハイブリッド））"
+        },
+        {
+          "item": "推定が誤っても、詳細指定 + 全パターン列挙 + self-canonical fallback によりルーティングは壊れない（安全側設計）（出典：#575 グルーピング手法（ハイブリッド））"
+        },
+        {
+          "item": "入力は **canonical名・詳細指定（特定repo/量子化）の両方**を受理する（出典：#575 ルーティング）"
+        },
+        {
+          "item": "canonical名でのリクエストは配下variant実体を**等価に扱いTPS優先**で選択する（量子化差は許容）（出典：#575 ルーティング）"
+        },
+        {
+          "item": "詳細指定は完全一致でルーティングする（出典：#575 ルーティング）"
+        },
+        {
+          "item": [
+            "粗い指定（canonical名のみ）は approximate 解決でよい。",
+            "厳密さが要る場合のみ詳細指定を使う（出典：#575 ルーティング）"
+          ]
+        },
+        {
+          "item": "collapse せず **canonical + 全aliasパターンを列挙**する（すべてrequestable）（出典：#575 モデル一覧出力（/v1/models））"
+        },
+        {
+          "item": "各エントリに canonical_name / quantization / owned_by / aliases を付与する（既存フィールド踏襲）（出典：#575 モデル一覧出力（/v1/models））"
+        },
+        {
+          "item": "`id` は「実際にリクエストできる名前」であること（クライアント互換維持）（出典：#575 モデル一覧出力（/v1/models））"
+        },
+        {
+          "item": "**Canonical表示**（論理モデルでグルーピング）⇔ **詳細表示**（全variant列挙）のトグルを提供する（出典：#575 ダッシュボード表示）"
+        },
+        {
+          "item": "各 canonical は「Hugging Face 上の実在を確認した最終確認日」を持つ（出典：#575 ルール）"
+        },
+        {
+          "item": [
+            "最終確認日からの経過日数が閾値（既定 180 日）を超えたエントリが 1 件でもあれば、鮮度検査は失敗する。",
+            "最終確認日の欠落・不正な日付・未来日も失敗とする（出典：#575 ルール）"
+          ]
+        },
+        {
+          "item": [
+            "鮮度検査はネットワーク到達性に依存しない（上流障害で CI を落とさない）。",
+            "オンラインでの実在確認は最終確認日を更新する人手の作業とする（出典：#575 ルール）"
+          ]
+        },
+        {
+          "item": [
+            "canonical の追加は「稼働中エンドポイントが報告し、実際に解決に失敗したモデル ID」または「実在確認で改名が判明したもの」に限る。",
+            "推測では追加しない（出典：#575 ルール）"
+          ]
+        },
+        {
+          "item": "改名で canonical を差し替えた場合、旧 ID は alias として受理し続ける（既存クライアントの指定を壊さない）（出典：#575 ルール）"
+        },
+        {
+          "item": "ローカルエンドポイントへ送るモデル名は、`/v1/chat/completions` `/v1/completions` `/v1/embeddings` `/v1/responses` `/v1/messages` のすべてで同じ 1 つの規則で決める（出典：#575 ルール）"
+        },
+        {
+          "item": [
+            "規則の優先順位は次のとおりとする\n",
+            "    1. 選択されたエンドポイントが公開するモデルを一覧の順に調べ、モデル ID または canonical 名が「クライアントが指定した名前」か「ルーティングで解決した名前」に一致した最初のモデルの ID\n",
+            "    2. 内蔵マッピングが示すエンジン固有名（クライアントが指定した名前、ルーティングで解決した名前の順に引く）\n",
+            "    3. ルーティングで解決した名前\n",
+            "  （出典：#575 ルール）"
+          ]
+        },
+        {
+          "item": "基準は一本化前の `/v1/chat/completions` 系の挙動とし、チャット系ルートが送るモデル名は変えない（出典：#575 ルール）"
+        },
+        {
+          "item": "`/v1/responses` と `/v1/messages` は、2 つの規則が食い違っていた入力でだけ送信モデル名が変わる（EC-014）（出典：#575 ルール）"
+        },
+        {
+          "item": "上流へ送ったモデル名と、タイムアウト時のモデルロード確認に使うモデル名は同じ値とする（出典：#575 ルール）"
+        },
+        {
+          "item": "エンドポイントのモデル一覧の取得は 1 リクエストにつき 1 回のままとする（出典：#575 ルール）"
+        },
+        {
+          "group": "境界条件"
+        },
+        {
+          "item": "同一サイズ・同一tuningでowner/量子化/大文字小文字のみ異なる → 同一Canonical下のvariantに集約（出典：#575 EC-009）"
+        },
+        {
+          "item": "サイズ違い（E2B/E4B/26B-A4B）・tuning違い（base/it）→ 別Canonicalに分離（マージしない）（出典：#575 EC-010）"
+        },
+        {
+          "item": "一次配布元が判別不能な未知モデル → self-canonicalで独立エントリ（誤マージ回避）（出典：#575 EC-011）"
+        },
+        {
+          "item": "canonical名リクエストで配下に複数variant → TPS優先で等価選択（量子化差は許容）（出典：#575 EC-012）"
+        },
+        {
+          "item": "量子化サフィックス（`:Q4_K_M`等）はidentityに含めずvariant扱い（base IDで再解決）（出典：#575 EC-013）"
+        },
+        {
+          "item": "エンドポイントが、クライアント指定名と同名のモデル ID と、同じ canonical 名を持つ別のモデルを併せて公開 → 一覧で先に現れたモデルの ID を送る（一本化前のチャット系ルートの挙動。`/v1/responses` と `/v1/messages` は従来、同名のモデル ID を優先していた）（出典：#575 EC-014）"
+        }
+      ]
+    },
+    {
+      "heading": "機能要件",
+      "entries": [
+        {
+          "group": "論理モデルと Canonical 名"
+        },
+        {
+          "id": "FR-001",
+          "source": "#575 FR-026",
+          "text": [
+            "モデル identity を (family, size/arch, tuning) で定義する。",
+            "size/arch と tuning（base/it）が異なるものは別モデル、quantization・owner・大文字小文字が異なるものは同一Canonical下のvariantとして扱う"
+          ]
+        },
+        {
+          "id": "FR-002",
+          "source": "#575 FR-027",
+          "text": [
+            "Canonical識別子は (1) BUILTIN_MAPPINGS → (2) 一次配布元（公式org）repo ID → (3) self-canonical の順で決定する。",
+            "再配布org・GGUF/量子化変換repoはaliasに降格する"
+          ]
+        },
+        {
+          "id": "FR-003",
+          "source": "#575 FR-028",
+          "text": "未知モデルは repo 名から family/size/tuning/quantization/owner をヒューリスティック抽出してグループ化・canonical推定する（best-effort、判別不能時はself-canonical）"
+        },
+        {
+          "id": "FR-004",
+          "source": "#575 FR-029",
+          "text": [
+            "モデル指定入力はcanonical名・詳細指定（特定repo/量子化）の両方を受理する。",
+            "canonical名は配下variantを等価に扱いTPS優先で選択し、詳細指定は完全一致でルーティングする"
+          ]
+        },
+        {
+          "id": "FR-005",
+          "source": "#575 FR-030",
+          "text": [
+            "`/v1/models` はcollapseせずcanonical + 全aliasパターンを列挙する。",
+            "各エントリに canonical_name / quantization / owned_by / aliases を付与し、`id` は実際にリクエスト可能な名前とする"
+          ]
+        },
+        {
+          "id": "FR-006",
+          "source": "#575 FR-031",
+          "text": "ダッシュボードのモデル一覧はCanonical表示（論理モデル集約）と詳細表示（全variant列挙）のトグルを提供する"
+        },
+        {
+          "id": "FR-007",
+          "title": "/v1/models 一覧",
+          "source": "#481 FR-003",
+          "text": [
+            "`/v1/models` は online endpoint が現在報告しているモデルの統合一覧を返却する。",
+            "readyステータスはNodeの同期結果に基づいて決定する。`mapping.rs` に存在するモデルは、返却 `id` で `canonical_name` を優先する。\n",
+            "\n",
+            "現行実装で builtin mapping が定義されている canonical 名と engine 別 alias は以下の通り。",
+            "canonical 名は Hugging Face repo ID を正とし、この対応表自体が llmlb の builtin support を表す。",
+            "モデルが現在どの endpoint にも存在しなくても、この表にあれば llmlb は canonical 化と engine 別 alias 変換を行える。\n",
+            "\n",
+            "| canonical | Ollama alias | LM Studio alias | 備考 |\n",
+            "|-----------|--------------|-----------------|------|\n",
+            "| `openai/gpt-oss-20b` | `gpt-oss:20b` | `openai/gpt-oss-20b` | LM Studio は canonical 名と同一 |\n",
+            "| `openai/gpt-oss-120b` | `gpt-oss:120b` | `openai/gpt-oss-120b` | LM Studio は canonical 名と同一 |\n",
+            "| `Qwen/qwen3-coder-30b` | `qwen3-coder:30b` | `qwen/qwen3-coder-30b` | LM Studio Hub key を使用 |\n",
+            "| `Qwen/Qwen3-30B` | `qwen3:30b` | `qwen/qwen3-30b-a3b` | LM Studio 側は 30B-A3B runtime 名に対応 |\n",
+            "| `meta-llama/Llama-3.3-70B-Instruct` | `llama3.3:70b` | `meta/llama-3.3-70b` | LM Studio Hub key を使用 |\n",
+            "| `google/gemma-3-27b-it` | `gemma3:27b` | `google/gemma-3-27b` | LM Studio 側は Hub key に合わせる |\n",
+            "| `Qwen/Qwen3.5-35B-A3B` | `qwen3.5:35b-a3b`<br>`qwen3.5-35b-a3b` | `qwen3.5-35b-a3b`<br>`qwen/qwen3.5-35b-a3b`<br>`qwen/qwen3.5-35b-a3b:2` | Ollama の公式名と既存 alias、LM Studio の短縮 key と既存 alias を許容 |\n",
+            "| `nvidia/nemotron-3-super-120b-a12b` | `nemotron-3-super:120b-a12b` | `nvidia-nemotron-3-super-120b-a12b`<br>`nvidia/nemotron-3-super` | Ollama の公式 runtime 名と、LM Studio の実 runtime / Hub key の両方を許容 |\n",
+            "| `nvidia/Nemotron-3-Nano` | `nemotron-3-nano:30b` | `nvidia/nemotron-3-nano` | Ollama / LM Studio の両対応 |\n",
+            "| `Qwen/Qwen2.5-14B-Instruct-AWQ` | `qwen2.5:14b-instruct` | `Qwen/Qwen2.5-14B-Instruct-AWQ` | LM Studio が canonical 名そのままで報告するケースを許容 |\n",
+            "| `nomic-ai/nomic-embed-text-v1.5` | `nomic-embed-text:latest`<br>`nomic-embed-text`<br>`nomic-embed-text:v1.5` | `text-embedding-nomic-embed-text-v1.5`<br>`nomic-ai/nomic-embed-text-v1.5` | 埋め込みモデル。",
+            "Ollama の runtime 名と LM Studio の実 runtime / HF-style alias を許容 |\n",
+            "| `THUDM/glm-4.7-flash` | `glm-4.7-flash:latest`<br>`glm-4.7-flash` | `zai-org/glm-4.7-flash` | Ollama の runtime 名と LM Studio の Hub key を許容 |\n",
+            "\n",
+            "注記:\n",
+            "\n",
+            "- `mapping.rs` は llmlb の builtin support table であり、endpoint inventory そのものではない。\n",
+            "- `/v1/models` は online endpoint が現在報告しているモデルだけを返し、`canonical_name` がある場合はそれを `id` に使う。\n",
+            "- エンドポイント詳細や endpoint 個別のモデル一覧 API は現時点では `model_id` を返すため、画面によっては engine 固有名が表示される。"
+          ]
+        },
+        {
+          "id": "FR-008",
+          "source": "#575 FR-032",
+          "text": "内蔵 canonical テーブルの各エントリは、Hugging Face 上の実在を確認した最終確認日を持つ"
+        },
+        {
+          "id": "FR-009",
+          "source": "#575 FR-033",
+          "text": [
+            "鮮度検査は、最終確認日が閾値（既定 180 日）を超えた・欠落した・不正な・未来日のエントリがある場合に失敗する。",
+            "検査はネットワーク到達性に依存しない"
+          ]
+        },
+        {
+          "id": "FR-010",
+          "source": "#575 FR-034",
+          "text": "鮮度検査は CI の必須チェックとローカル品質チェック一式（`make quality-checks`）の両方で実行する"
+        },
+        {
+          "id": "FR-011",
+          "source": "#575 FR-035",
+          "text": [
+            "canonical の追加は、稼働中エンドポイントで実測した解決失敗、または実在確認で判明した改名に限る。",
+            "改名時は旧 ID を alias として受理し続ける"
+          ]
+        },
+        {
+          "id": "FR-012",
+          "source": "#575 FR-040",
+          "text": "ローカルエンドポイントへ送信するモデル名は、`/v1/chat/completions` `/v1/completions` `/v1/embeddings` `/v1/responses` `/v1/messages` のすべてで単一の解決規則により決定する"
+        },
+        {
+          "id": "FR-013",
+          "source": "#575 FR-041",
+          "text": "解決規則の優先順位は、(1) 選択されたエンドポイントが公開するモデルのうち、モデル ID または canonical 名がクライアント指定名かルーティング解決名に一致した最初のモデルの ID、(2) 内蔵マッピングのエンジン固有名（クライアント指定名、ルーティング解決名の順）、(3) ルーティング解決名、とする"
+        },
+        {
+          "id": "FR-014",
+          "source": "#575 FR-042",
+          "text": [
+            "上流へ送信したモデル名と、送信後の処理（タイムアウト時のモデルロード確認）で使うモデル名は同一の値とする。",
+            "エンドポイントのモデル一覧の取得は 1 リクエストにつき 1 回とする"
+          ]
+        },
+        {
+          "id": "FR-015",
+          "source": "#587 Requirements",
+          "text": "組み込みマッピングテーブルに静的定義し、HF config.json の architectures フィールドからランタイムを判定する"
+        },
+        {
+          "id": "FR-016",
+          "title": "gptoss ランタイム自動判定",
+          "source": "#587 US-001",
+          "text": [
+            "**Given** HuggingFace モデルの config.json に `architectures` フィールドが存在する\n",
+            "**When** フィールド値に `GptOssForCausalLM` が含まれる\n",
+            "**Then** `gptoss_cpp` ランタイムに自動マッピングされる"
+          ]
+        },
+        {
+          "group": "内蔵テーブルの鮮度"
+        },
+        {
+          "group": "上流へ送る名前"
+        },
+        {
+          "group": "ランタイムの判定"
+        }
+      ]
+    },
+    {
+      "heading": "受け入れ基準",
+      "entries": [
+        {
+          "id": "AC-001",
+          "source": "#575 AS-029-1",
+          "text": "Given `ggml-org/gemma-4-E4B-it-GGUF:Q4_K_M` と `google/gemma-4-e4b`（同一identity）When モデル一覧 Then 同一Canonical（一次配布元 `google/...`）配下のvariantとして集約される（検証方法：モデル名解決の単体・契約テスト（`llmlb/src/models/`、`llmlb/tests/`））"
+        },
+        {
+          "id": "AC-002",
+          "source": "#575 AS-029-2",
+          "text": "Given `gemma-4-E2B-it` と `gemma-4-E4B-it`（サイズ違い）When モデル一覧 Then 別Canonicalとして分離される（検証方法：モデル名解決の単体・契約テスト（`llmlb/src/models/`、`llmlb/tests/`））"
+        },
+        {
+          "id": "AC-003",
+          "source": "#575 AS-029-3",
+          "text": "Given `gemma-4-26b-a4b`（base）と `gemma-4-26b-a4b-it`（it）When モデル一覧 Then 別Canonicalとして分離される（検証方法：モデル名解決の単体・契約テスト（`llmlb/src/models/`、`llmlb/tests/`））"
+        },
+        {
+          "id": "AC-004",
+          "source": "#575 AS-029-4",
+          "text": "Given canonical名でリクエスト・配下に量子化違い実体が複数 When 推論 Then 等価に扱いTPS優先で選択される（検証方法：モデル名解決の単体・契約テスト（`llmlb/src/models/`、`llmlb/tests/`））"
+        },
+        {
+          "id": "AC-005",
+          "source": "#575 AS-029-5",
+          "text": "Given 詳細指定（特定repo:量子化）でリクエスト When 推論 Then 完全一致でルーティングされる（検証方法：モデル名解決の単体・契約テスト（`llmlb/src/models/`、`llmlb/tests/`））"
+        },
+        {
+          "id": "AC-006",
+          "source": "#575 AS-029-6",
+          "text": "Given 一次配布元が判別不能な未知モデル When モデル一覧 Then self-canonicalで独立エントリとなる（誤マージしない）（検証方法：モデル名解決の単体・契約テスト（`llmlb/src/models/`、`llmlb/tests/`））"
+        },
+        {
+          "id": "AC-007",
+          "source": "#575 AS-029-7",
+          "text": "Given `/v1/models` 取得 When レスポンス Then canonical + 全aliasパターンが列挙され、いずれのidでもリクエスト可能（検証方法：モデル名解決の単体・契約テスト（`llmlb/src/models/`、`llmlb/tests/`））"
+        },
+        {
+          "id": "AC-008",
+          "source": "#575 AS-029-8",
+          "text": "Given ダッシュボード When Canonical/詳細トグル切替 Then 論理モデル集約表示と全variant列挙表示が切り替わる（検証方法：モデル名解決の単体・契約テスト（`llmlb/src/models/`、`llmlb/tests/`））"
+        },
+        {
+          "id": "AC-009",
+          "source": "#575 AS-030-1",
+          "text": "Given 全エントリの最終確認日が閾値以内 When 鮮度検査 Then 成功する（検証方法：鮮度検査（`make quality-checks` に含む））"
+        },
+        {
+          "id": "AC-010",
+          "source": "#575 AS-030-2",
+          "text": "Given 最終確認日が閾値を超えたエントリが 1 件ある When 鮮度検査 Then そのエントリを名指しして失敗する（検証方法：鮮度検査（`make quality-checks` に含む））"
+        },
+        {
+          "id": "AC-011",
+          "source": "#575 AS-030-3",
+          "text": "Given 最終確認日が欠落・不正・未来日のエントリがある When 鮮度検査 Then 失敗する（検証方法：鮮度検査（`make quality-checks` に含む））"
+        },
+        {
+          "id": "AC-012",
+          "source": "#575 AS-030-4",
+          "text": "Given ネットワークに到達できない環境 When 鮮度検査 Then 結果が変わらない（検証方法：鮮度検査（`make quality-checks` に含む））"
+        },
+        {
+          "id": "AC-013",
+          "source": "#575 AS-030-5",
+          "text": "Given プルリクエスト When CI Then 鮮度検査が必須チェックとして実行され、ローカルの品質チェック一式にも含まれる（検証方法：鮮度検査（`make quality-checks` に含む））"
+        },
+        {
+          "id": "AC-014",
+          "source": "#575 AS-030-6",
+          "text": "Given 改名前の旧 canonical ID でのリクエスト When 解決 Then 現行の canonical に解決される（検証方法：鮮度検査（`make quality-checks` に含む））"
+        },
+        {
+          "id": "AC-015",
+          "source": "#575 AS-032-1",
+          "text": "Given エンドポイントがクライアント指定名と同じモデル ID を公開 When 転送 Then 上流はそのモデル ID を受け取る（検証方法：モデル名解決の単体・契約テスト（`llmlb/src/models/`、`llmlb/tests/`））"
+        },
+        {
+          "id": "AC-016",
+          "source": "#575 AS-032-2",
+          "text": "Given エンドポイントが canonical 名の一致するモデルを公開 When canonical 名で要求 Then 上流はそのモデルのエンジン固有 ID を受け取る（検証方法：モデル名解決の単体・契約テスト（`llmlb/src/models/`、`llmlb/tests/`））"
+        },
+        {
+          "id": "AC-017",
+          "source": "#575 AS-032-3",
+          "text": "Given エンドポイントのモデル一覧に一致が無い、または一覧の取得に失敗 When 内蔵マッピングに該当あり Then 上流はマッピングのエンジン固有名を受け取る（検証方法：モデル名解決の単体・契約テスト（`llmlb/src/models/`、`llmlb/tests/`））"
+        },
+        {
+          "id": "AC-018",
+          "source": "#575 AS-032-4",
+          "text": "Given 一覧にも内蔵マッピングにも一致しない When 転送 Then 上流はルーティングで解決した名前を受け取る（検証方法：モデル名解決の単体・契約テスト（`llmlb/src/models/`、`llmlb/tests/`））"
+        },
+        {
+          "id": "AC-019",
+          "source": "#575 AS-032-5",
+          "text": "Given 2 つの旧規則が食い違う入力 When 解決 Then 一本化前のチャット系ルートと同じ結果になる（検証方法：モデル名解決の単体・契約テスト（`llmlb/src/models/`、`llmlb/tests/`））"
+        },
+        {
+          "id": "AC-020",
+          "source": "#575 AS-032-6",
+          "text": "Given `/v1/chat/completions` へのリクエスト When 転送 Then 上流が受信したボディの `model` が上記の規則どおりである（検証方法：モデル名解決の単体・契約テスト（`llmlb/src/models/`、`llmlb/tests/`））"
+        },
+        {
+          "id": "AC-021",
+          "source": "#587 Acceptance Scenarios",
+          "text": "Given HF モデルの config.json When architectures に GptOssForCausalLM 含む Then gptoss_cpp ランタイムに自動マッピング（検証方法：ランタイム判定の単体テスト（`llmlb/src/api/models/tests/manifest.rs`））"
+        }
+      ]
+    },
+    {
+      "heading": "非機能要件",
+      "entries": [
+        {
+          "text": "なし"
+        }
+      ]
+    },
+    {
+      "heading": "依存仕様",
+      "entries": [
+        {
+          "item": "`model-registry`：登録モデルの情報とモデル一覧。"
+        }
+      ]
+    },
+    {
+      "heading": "変更履歴",
+      "entries": [
+        {
+          "version": 1,
+          "revision": 1,
+          "text": [
+            "（2027-01-01）：初版。",
+            "Issue #1094：#575 の US-029・US-030・US-032 と、統合元 #481 の別名規則、#513・#587 のランタイム判定を移した。"
+          ]
+        }
+      ]
+    }
+  ]
+}

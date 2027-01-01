@@ -1,0 +1,835 @@
+{
+  "id": "usage-statistics",
+  "title": "利用統計とメトリクス",
+  "area": "observability",
+  "version": 1,
+  "revision": 1,
+  "status": "current",
+  "depends_on": [
+    "load-balancing",
+    "api-authentication"
+  ],
+  "issues": [
+    582,
+    947
+  ],
+  "supersedes_issues": [
+    492,
+    493,
+    515,
+    525,
+    561,
+    582
+  ],
+  "intro": [],
+  "sections": [
+    {
+      "heading": "目的と対象範囲",
+      "entries": [
+        {
+          "item": [
+            "ロードバランサー（llmlb）が管理するエンドポイントごと・モデルごとの推論スループット（TPS: Tokens Per Second）をリアルタイムに計測・可視化する機能。\n",
+            "  運用者がエンドポイントとモデルの組み合わせごとのパフォーマンスを即座に把握し、ボトルネック特定や容量計画に活用できるようにする。\n",
+            "  （出典：#492 概要）"
+          ]
+        },
+        {
+          "item": "複数のエンドポイント（xLLM、vLLM、Ollama等）を運用する際、各エンドポイント×モデルの推論速度を横断的に比較したいニーズがある（出典：#492 ビジネス背景・Why）"
+        },
+        {
+          "item": "レイテンシベース負荷分散の判断根拠として、TPS情報はエンドポイント性能の直接的な指標となる（出典：#492 ビジネス背景・Why）"
+        },
+        {
+          "item": "ベンチマーク機能と本番データの両方からTPSを取得し、信頼性の高い性能比較を実現する（出典：#492 ビジネス背景・Why）"
+        },
+        {
+          "item": [
+            "llmlbはOpenAI互換APIゲートウェイとして、複数のエンドポイントにリクエストを振り分ける。\n",
+            "  運用者がシステム全体のトークン消費量を把握し、コスト管理やキャパシティプランニングを\n",
+            "  行うためには、トークン使用量の累積統計が不可欠である。\n",
+            "  （出典：#493 背景）"
+          ]
+        },
+        {
+          "item": [
+            "運用管理者がエンドポイントの利用状況を定量的に把握し、\n",
+            "  パフォーマンス劣化やエラー増加を早期検出できるようになる。\n",
+            "  （出典：#515 ビジネス価値）"
+          ]
+        },
+        {
+          "item": [
+            "ダッシュボードが表示するメトリクス値（リクエストカウンタ、レイテンシ、TPS、リクエスト履歴タイムライン、平均レスポンス時間）がサーバー再起動後にゼロにリセットされていた。",
+            "根本原因はインメモリキャッシュとDB間の同期不足、およびDB永続化データの起動時復元ロジックの欠如であった。",
+            "（出典：#525 背景）"
+          ]
+        },
+        {
+          "group": "利用者と目的"
+        },
+        {
+          "item": [
+            "**エンドポイント×モデル単位 TPS 可視化**：\n",
+            "  **As a** 運用担当者\n",
+            "  **I want** エンドポイントごと・モデルごとのTPS（EMA平滑化値）、リクエスト数、出力トークン累計を確認したい\n",
+            "  **So that** ボトルネック特定や容量計画に活用できる\n",
+            "\n",
+            "  ```gherkin\n",
+            "  Scenario: モデル別TPS確認\n",
+            "    Given ダッシュボードでエンドポイント詳細を開いている\n",
+            "    When 対象エンドポイントに対するリクエストが処理されている\n",
+            "    Then モデル×API種別ごとのTPS、リクエスト数、出力トークン累計が表示される\n",
+            "\n",
+            "  Scenario: WebSocketリアルタイムTPS更新\n",
+            "    Given ダッシュボードのWebSocket接続が確立されている\n",
+            "    When エンドポイントで推論リクエストが完了する\n",
+            "    Then TpsUpdatedイベントが配信されTPS表示が自動更新される\n",
+            "  ```\n",
+            "  （出典：#582 US-001）"
+          ]
+        },
+        {
+          "item": [
+            "**トークン累積統計機能**：\n",
+            "  **As a** 運用担当者\n",
+            "  **I want** システム全体の入力・出力・合計トークン数の累計、日次・月次推移を確認したい\n",
+            "  **So that** コスト管理やキャパシティプランニングに活用できる\n",
+            "\n",
+            "  ```gherkin\n",
+            "  Scenario: トークン累計取得\n",
+            "    Given llmlbサーバーが起動しリクエストが処理されている\n",
+            "    When GET /api/dashboard/stats/tokens を実行する\n",
+            "    Then total_input_tokens, total_output_tokens, total_tokens が返される\n",
+            "\n",
+            "  Scenario: 日次トークン統計\n",
+            "    Given llmlbサーバーが起動している\n",
+            "    When GET /api/dashboard/stats/tokens/daily?days=7 を実行する\n",
+            "    Then 直近7日間の日別トークン統計配列が返される\n",
+            "\n",
+            "  Scenario: デュアルソース集計\n",
+            "    Given audit_log と request_history の両方にトークン統計が記録されている\n",
+            "    When ダッシュボード統計を集計する\n",
+            "    Then 各トークン値は audit_log と request_history の max() が採用される\n",
+            "  ```\n",
+            "  （出典：#582 US-002）"
+          ]
+        },
+        {
+          "item": [
+            "**エンドポイント単位リクエスト統計**：\n",
+            "  **As a** 運用管理者\n",
+            "  **I want** エンドポイント単位のリクエスト数・成功率・エラー率を日次・モデル別で確認したい\n",
+            "  **So that** パフォーマンス劣化やエラー増加を早期検出できる\n",
+            "\n",
+            "  ```gherkin\n",
+            "  Scenario: 当日リクエスト統計\n",
+            "    Given エンドポイントが登録されている\n",
+            "    When GET /api/endpoints/{id}/today-stats を実行する\n",
+            "    Then 当日のtotal_requests, successful_requests, failed_requests が返される\n",
+            "\n",
+            "  Scenario: 日次リクエスト推移\n",
+            "    Given エンドポイントが登録されている\n",
+            "    When GET /api/endpoints/{id}/daily-stats?days=7 を実行する\n",
+            "    Then 直近7日間の日別集計データ配列が日付昇順で返される\n",
+            "  ```\n",
+            "  （出典：#582 US-003）"
+          ]
+        },
+        {
+          "item": [
+            "**ダッシュボードメトリクスの永続化と復元**：\n",
+            "  **As a** システム管理者\n",
+            "  **I want** サーバー再起動後もリクエストカウンタ、レイテンシ、TPS、履歴タイムラインが復元される\n",
+            "  **So that** 再起動によるメトリクスのリセットを防止できる\n",
+            "\n",
+            "  ```gherkin\n",
+            "  Scenario: リクエストカウンタ復元\n",
+            "    Given llmlbサーバーを再起動した\n",
+            "    When ダッシュボードを開く\n",
+            "    Then リクエストカウンタが再起動前の値を保持している\n",
+            "\n",
+            "  Scenario: DBクエリ失敗時のフォールバック\n",
+            "    Given DBクエリが失敗した\n",
+            "    When ダッシュボード統計を取得する\n",
+            "    Then キャッシュ済みの最終値にフォールバックしエラーにならない\n",
+            "  ```\n",
+            "  （出典：#582 US-004）"
+          ]
+        },
+        {
+          "item": [
+            "**クラウドメトリクスエクスポート**：\n",
+            "  **As** 運用担当者\n",
+            "  **I want** openai/google/anthropicの利用メトリクスを日次集計しJSON/CSVで最大90日分exportしたい\n",
+            "  **So that** providerごとの利用状況を運用・報告用途で持ち出せる\n",
+            "  （出典：#582 US-005）"
+          ]
+        },
+        {
+          "item": [
+            "**メトリクス永続化**：\n",
+            "  **As a** システム管理者\n",
+            "  **I want** サーバー再起動後もメトリクスが復元される\n",
+            "  **So that** 再起動によるデータロスを防止できる\n",
+            "  （出典：#582 US-011）"
+          ]
+        },
+        {
+          "item": [
+            "**運用者としてエンドポイント概要でTPS集約値を確認したい**：\n",
+            "  **Given** ダッシュボードの概要画面を開いている\n",
+            "  **When** 各エンドポイントにTPSデータが存在する\n",
+            "  **Then** エンドポイントごとの集約TPS（加重平均）、計測済みモデル数、出力トークン累計、リクエスト累計が一覧できる\n",
+            "  （出典：#492 US-02）"
+          ]
+        },
+        {
+          "item": [
+            "**運用者としてベンチマーク経由でTPSを計測したい**：\n",
+            "  **Given** ベンチマーク実行画面にアクセスしている\n",
+            "  **When** モデル名・API種別・リクエスト数等を指定してベンチマークを開始する\n",
+            "  **Then** 固定プロンプトで繰り返しリクエストが実行され、mean/p50/p95 TPSがエンドポイント別に算出される\n",
+            "  （出典：#492 US-03）"
+          ]
+        },
+        {
+          "item": [
+            "**運用者としてTPS更新をリアルタイムに受信したい**：\n",
+            "  **Given** ダッシュボードのWebSocket接続が確立されている\n",
+            "  **When** エンドポイントで推論リクエストが完了する\n",
+            "  **Then** `TpsUpdated`イベントが配信され、対象エンドポイントのTPS表示が自動更新される\n",
+            "  （出典：#492 US-04）"
+          ]
+        },
+        {
+          "item": [
+            "**トークン累計の一覧表示**：\n",
+            "  運用者として、システム全体の入力・出力・合計トークン数の累計を\n",
+            "  ダッシュボードで確認できることで、全体のトークン消費量を把握できる。\n",
+            "  （出典：#493 US-001）"
+          ]
+        },
+        {
+          "item": [
+            "**日次トークン統計の取得**：\n",
+            "  運用者として、直近N日間の日別トークン消費推移を確認できることで、\n",
+            "  日ごとの利用傾向を分析し、コスト予測に活用できる。\n",
+            "  （出典：#493 US-002）"
+          ]
+        },
+        {
+          "item": [
+            "**月次トークン統計の取得**：\n",
+            "  運用者として、直近N ヶ月間の月別トークン消費推移を確認できることで、\n",
+            "  長期的な利用トレンドを把握しコスト管理に役立てられる。\n",
+            "  （出典：#493 US-003）"
+          ]
+        },
+        {
+          "item": [
+            "**モデル別トークン統計**：\n",
+            "  運用者として、モデル別のトークン消費内訳を確認できることで、\n",
+            "  どのモデルがリソースを多く消費しているかを特定できる。\n",
+            "  （出典：#493 US-004）"
+          ]
+        },
+        {
+          "item": [
+            "**エンドポイント別トークン統計**：\n",
+            "  運用者として、エンドポイント別のトークン消費内訳を確認できることで、\n",
+            "  各バックエンドの負荷状況を把握できる。\n",
+            "  （出典：#493 US-005）"
+          ]
+        },
+        {
+          "item": [
+            "**ダッシュボードでの統計可視化**：\n",
+            "  運用者として、ダッシュボードのトークン統計セクションで日次・月次の\n",
+            "  トークン消費推移をグラフィカルに確認できることで、直感的に利用状況を理解できる。\n",
+            "  （出典：#493 US-006）"
+          ]
+        },
+        {
+          "item": [
+            "**当日リクエスト統計の確認**：\n",
+            "  **As a** 運用管理者\n",
+            "  **I want to** エンドポイント詳細画面で当日のリクエスト数・成功数・失敗数を確認したい\n",
+            "  **So that** リアルタイムに近い利用状況を把握できる\n",
+            "  **受け入れ条件**:\n",
+            "  - `GET /api/endpoints/{id}/today-stats` が当日の集計データを返す\n",
+            "  - レスポンスに `date`, `total_requests`, `successful_requests`, `failed_requests` を含む\n",
+            "  - データが存在しない場合はカウンタ0のエントリを返す\n",
+            "  （出典：#515 US-1）"
+          ]
+        },
+        {
+          "item": [
+            "**日次リクエスト統計の確認**：\n",
+            "  **As a** 運用管理者\n",
+            "  **I want to** エンドポイントの過去N日間のリクエスト推移をチャートで確認したい\n",
+            "  **So that** 利用傾向の変化やトラフィックパターンを把握できる\n",
+            "  **受け入れ条件**:\n",
+            "  - `GET /api/endpoints/{id}/daily-stats?days=N` が日別集計データの配列を返す\n",
+            "  - デフォルト7日、最大365日\n",
+            "  - 日付昇順でソートされる\n",
+            "  - 全モデルの合計値が日付ごとに集計される\n",
+            "  （出典：#515 US-2）"
+          ]
+        },
+        {
+          "item": [
+            "**モデル別リクエスト統計の確認**：\n",
+            "  **As a** 運用管理者\n",
+            "  **I want to** エンドポイントごとのモデル別利用統計を確認したい\n",
+            "  **So that** どのモデルが多く利用されているか把握できる\n",
+            "  **受け入れ条件**:\n",
+            "  - `GET /api/endpoints/{id}/model-stats` がモデル別集計データの配列を返す\n",
+            "  - リクエスト数降順でソートされる\n",
+            "  - `model_id`, `total_requests`, `successful_requests`, `failed_requests`, `total_output_tokens`, `total_duration_ms` を含む\n",
+            "  （出典：#515 US-3）"
+          ]
+        },
+        {
+          "item": [
+            "**全エンドポイント横断モデル統計**：\n",
+            "  **As a** 運用管理者\n",
+            "  **I want to** 全エンドポイントを横断したモデル別統計を確認したい\n",
+            "  **So that** システム全体のモデル利用状況を俯瞰できる\n",
+            "  **受け入れ条件**:\n",
+            "  - `GET /api/dashboard/model-stats` が全エンドポイント横断の集計を返す\n",
+            "  - 削除済みエンドポイントの統計は除外される\n",
+            "  - リクエスト数降順でソートされる\n",
+            "  （出典：#515 US-4）"
+          ]
+        },
+        {
+          "item": [
+            "**リアルタイム統計記録**：\n",
+            "  **As a** システム\n",
+            "  **I want to** プロキシ経由の各リクエスト完了時に日次統計テーブルをUPSERTしたい\n",
+            "  **So that** 別途バッチ処理なしで常に最新の統計が利用可能になる\n",
+            "  **受け入れ条件**:\n",
+            "  - `proxy.rs` でリクエスト完了時に `upsert_daily_stats_with_api_kind` を呼び出す\n",
+            "  - 成功/失敗、出力トークン数、処理時間を記録する\n",
+            "  - API種別（chat_completions, completions, responses等）を区別する\n",
+            "  - 同一キー（endpoint_id, model_id, date, api_kind）に対してはカウンタをインクリメント\n",
+            "  （出典：#515 US-5）"
+          ]
+        },
+        {
+          "group": "確認が必要な点"
+        },
+        {
+          "item": [
+            "**U-23**：クラウド利用の日次集計の輸出（FR-034〜FR-037 の元要件）は #582 の表で未完了の印のままだが、2026-08-11 以降の PM の監査コメントは実装済みとしている。",
+            "現行コードには輸出の経路がある。",
+            "完了の判定は移行の作業では変えていない。",
+            "（確認先：PM）"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "対象外",
+      "entries": [
+        {
+          "item": [
+            "要求と応答の一件ごとの記録は `request-history`、エンドポイントの選択への利用は `load-balancing` が定める。",
+            "本仕様は集計と表示のための値だけを扱う。"
+          ]
+        },
+        {
+          "item": "TPS値に基づく自動スケーリング（出典：#492 スコープ外）"
+        },
+        {
+          "item": "TPS閾値アラート（出典：#492 スコープ外）"
+        },
+        {
+          "item": "TPS履歴グラフ（時系列チャート）（出典：#492 スコープ外）"
+        },
+        {
+          "item": "外部クラウドエンドポイントのTPS計測（出典：#492 スコープ外）"
+        },
+        {
+          "item": "トークン消費量に基づくアラート・通知機能（出典：#493 スコープ外）"
+        },
+        {
+          "item": "ユーザー別のトークン消費統計（出典：#493 スコープ外）"
+        },
+        {
+          "item": "トークン使用量の上限設定・レート制限（出典：#493 スコープ外）"
+        },
+        {
+          "item": "リアルタイムストリーミング中のトークンカウント表示（出典：#493 スコープ外）"
+        },
+        {
+          "item": "トークンコスト（金額）の計算・表示（出典：#493 スコープ外）"
+        },
+        {
+          "item": "リアルタイムWebSocket通知（ポーリングで代替）（出典：#515 スコープ外）"
+        },
+        {
+          "item": "エンドポイント間の比較ダッシュボード（出典：#515 スコープ外）"
+        },
+        {
+          "item": "カスタム期間指定（日数パラメータで代替）（出典：#515 スコープ外）"
+        },
+        {
+          "item": "CSV/JSONエクスポート（出典：#515 スコープ外）"
+        },
+        {
+          "item": "組織・アカウント別の利用実績は organization-tenancy に引継ぎ条件を置く。"
+        }
+      ]
+    },
+    {
+      "heading": "用語",
+      "entries": [
+        {
+          "item": "**UTC 日次 bucket**：UTC の日付で区切った集計単位。"
+        },
+        {
+          "item": "**二つの記録元**：トークンの集計に使う監査ログ（audit_log）とリクエスト履歴（request_history）。"
+        }
+      ]
+    },
+    {
+      "heading": "振る舞い",
+      "entries": [
+        {
+          "item": "サーバー再起動時のリクエストカウンタ・レイテンシ・TPS・タイムライン復元（出典：#582 メトリクス永続化）"
+        },
+        {
+          "item": "DBクエリ失敗時のフォールバック（キャッシュ済み最終値を使用）（出典：#582 メトリクス永続化）"
+        },
+        {
+          "item": "片方のソース（audit_log or request_history）取得失敗時はもう片方の値を使用（出典：#582 メトリクス永続化）"
+        },
+        {
+          "item": "days>90のリクエスト → reject（出典：#582 クラウドメトリクス）"
+        },
+        {
+          "item": "90日超過データの自動削除（rolling retention）（出典：#582 クラウドメトリクス）"
+        },
+        {
+          "item": "provider scope は openai, google, anthropic の3種に固定する（出典：#582 Scope Decisions）"
+        },
+        {
+          "item": "aggregation grain は UTC 日次 bucket とする（出典：#582 Scope Decisions）"
+        },
+        {
+          "item": "retention は rolling 90 days とする（出典：#582 Scope Decisions）"
+        },
+        {
+          "item": "export format は JSON / CSV のみとする（出典：#582 Scope Decisions）"
+        },
+        {
+          "item": "current `GET /api/metrics/cloud` Prometheus text export はそのまま維持する（出典：#582 Scope Decisions）"
+        },
+        {
+          "item": "`GET /api/metrics/cloud` -> Prometheus text export（既存scrape path）（出典：#582 Public APIs）"
+        },
+        {
+          "item": "`GET /api/metrics/cloud/export?format=json|csv&days=1..90` -> daily aggregate export（出典：#582 Public APIs）"
+        },
+        {
+          "item": [
+            "date, provider, request_count, success_count, error_count, avg_latency_ms, p95_latency_ms\n",
+            "\n",
+            "  ```gherkin\n",
+            "  Scenario: 日次集計取得\n",
+            "    Given openai/google/anthropicへのリクエストが処理されている\n",
+            "    When GET /api/metrics/cloud/export?format=json&days=30 を実行する\n",
+            "    Then 日次集計がJSON形式で返される\n",
+            "\n",
+            "  Scenario: CSVエクスポート\n",
+            "    Given クラウドメトリクスデータが存在する\n",
+            "    When GET /api/metrics/cloud/export?format=csv&days=7 を実行する\n",
+            "    Then CSVヘッダー付きのデータが返される\n",
+            "\n",
+            "  Scenario: 90日制限\n",
+            "    Given 任意の状態\n",
+            "    When GET /api/metrics/cloud/export?days=91 を実行する\n",
+            "    Then リクエストがrejectされる\n",
+            "\n",
+            "  Scenario: Prometheus互換維持\n",
+            "    Given Prometheusスクレイパーが設定されている\n",
+            "    When GET /api/metrics/cloud を実行する\n",
+            "    Then Prometheus text format のメトリクスが返される\n",
+            "  ```\n",
+            "  （出典：#582 Export row fields）"
+          ]
+        },
+        {
+          "text": [
+            "```gherkin\n",
+            "Given llmlbサーバーが起動している\n",
+            "When GET /api/dashboard/overview を実行する\n",
+            "Then stats オブジェクトに total_input_tokens, total_output_tokens, total_tokens が含まれる\n",
+            "And audit_log と request_history の双方から最大値を採用している\n",
+            "```"
+          ]
+        },
+        {
+          "text": [
+            "```gherkin\n",
+            "Given audit_log と request_history の両方にトークン統計が記録されている\n",
+            "When ダッシュボード統計を集計する\n",
+            "Then 各トークン値は audit_log と request_history の max() が採用される\n",
+            "And 片方のソースが取得失敗しても、もう片方の値が使用される\n",
+            "```"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "機能要件",
+      "entries": [
+        {
+          "group": "TPS とトークン、リクエスト統計"
+        },
+        {
+          "id": "FR-001",
+          "source": "#582 FR-001",
+          "text": "`GET /api/endpoints/{id}/model-tps`がModelTpsEntry[]を返す"
+        },
+        {
+          "id": "FR-002",
+          "source": "#582 FR-002",
+          "text": "ダッシュボード概要のendpoint_tpsフィールドにEndpointTpsSummary[]が含まれる"
+        },
+        {
+          "id": "FR-003",
+          "source": "#582 FR-003",
+          "text": "`POST /api/benchmarks/tps`でベンチマーク非同期開始、`GET /api/benchmarks/tps/{run_id}`で結果取得"
+        },
+        {
+          "id": "FR-004",
+          "source": "#582 FR-004",
+          "text": "WebSocket経由でTpsUpdatedイベントが配信される"
+        },
+        {
+          "id": "FR-005",
+          "source": "#582 FR-005",
+          "text": "TPS計測対象はテキスト生成系API（chat_completions, completions, responses）のみ"
+        },
+        {
+          "id": "FR-006",
+          "source": "#582 FR-006",
+          "text": "TPS EMAはα=0.2で平滑化される"
+        },
+        {
+          "id": "FR-007",
+          "source": "#582 FR-007",
+          "text": "TPS計測データはendpoint_daily_statsテーブルに永続化される"
+        },
+        {
+          "id": "FR-008",
+          "source": "#582 FR-008",
+          "text": "EndpointModelTpsTableコンポーネントが10秒間隔で自動リフレッシュ"
+        },
+        {
+          "id": "FR-009",
+          "source": "#582 FR-009",
+          "text": "`GET /api/dashboard/stats/tokens`でトークン累計（total_input/output/total）を取得"
+        },
+        {
+          "id": "FR-010",
+          "source": "#582 FR-010",
+          "text": "`GET /api/dashboard/stats/tokens/daily?days=N`で日次トークン統計取得"
+        },
+        {
+          "id": "FR-011",
+          "source": "#582 FR-011",
+          "text": "`GET /api/dashboard/stats/tokens/monthly?months=N`で月次トークン統計取得"
+        },
+        {
+          "id": "FR-012",
+          "source": "#582 FR-012",
+          "text": "`GET /api/dashboard/overview`のstatsにトークン累計を含む（デュアルソース集計: audit_log/request_historyのmax）"
+        },
+        {
+          "id": "FR-013",
+          "source": "#582 FR-013",
+          "text": "`GET /api/endpoints/{id}/today-stats`で当日のリクエスト統計を返す"
+        },
+        {
+          "id": "FR-014",
+          "source": "#582 FR-014",
+          "text": "`GET /api/endpoints/{id}/daily-stats?days=N`で日別集計データ配列を返す（デフォルト7日、最大365日）"
+        },
+        {
+          "id": "FR-015",
+          "source": "#582 FR-015",
+          "text": "`GET /api/endpoints/{id}/model-stats`でモデル別集計データ配列を返す（リクエスト数降順）"
+        },
+        {
+          "id": "FR-016",
+          "source": "#582 FR-016",
+          "text": "`GET /api/dashboard/model-stats`で全エンドポイント横断のモデル別統計を返す"
+        },
+        {
+          "id": "FR-017",
+          "source": "#582 FR-017",
+          "text": "proxy.rsでリクエスト完了時にupsert_daily_stats_with_api_kindを呼び出す（リアルタイム統計記録）"
+        },
+        {
+          "id": "FR-018",
+          "source": "#582 FR-018",
+          "text": "エンドポイント単位のリクエストカウンタ（total/success/failed）をSQLiteのendpointsテーブルに永続化"
+        },
+        {
+          "id": "FR-019",
+          "source": "#582 FR-019",
+          "text": "サーバー起動時にDBからリクエスト履歴（直近60分）をLoadManagerにseed"
+        },
+        {
+          "id": "FR-020",
+          "source": "#582 FR-020",
+          "text": "サーバー起動時にDBから当日のTPS関連データをTpsTrackerMapにseed"
+        },
+        {
+          "id": "FR-021",
+          "source": "#582 FR-021",
+          "text": "平均レスポンスタイムがインメモリでNoneの場合、永続化済みレイテンシから加重平均を算出"
+        },
+        {
+          "id": "FR-022",
+          "source": "#582 FR-022",
+          "text": "トークン統計はaudit_logとrequest_historyの双方から取得し過小計上を防止"
+        },
+        {
+          "id": "FR-023",
+          "source": "#582 FR-023",
+          "text": "DBクエリ失敗時はキャッシュ済みの最終値にフォールバック"
+        },
+        {
+          "id": "FR-024",
+          "source": "#582 FR-034",
+          "text": "openai/google/anthropicの日次集計（UTC日次bucket）を保存する"
+        },
+        {
+          "id": "FR-025",
+          "source": "#582 FR-035",
+          "text": "`GET /api/metrics/cloud/export?format=json"
+        },
+        {
+          "id": "FR-026",
+          "source": "#582 FR-036",
+          "text": "exportフィールド: date, provider, request_count, success_count, error_count, avg_latency_ms, p95_latency_ms"
+        },
+        {
+          "id": "FR-027",
+          "source": "#582 FR-037",
+          "text": "days>90をrejectし90日を超えるデータは保持しない（rolling 90 days retention）"
+        },
+        {
+          "id": "FR-028",
+          "source": "#582 FR-038",
+          "text": "`GET /api/metrics/cloud`（Prometheus text export）は既存互換を維持"
+        },
+        {
+          "id": "FR-029",
+          "source": "#582 NFR-002",
+          "text": "DB永続化の非同期実行（基準：推論リクエストのレイテンシに影響を与えない）"
+        },
+        {
+          "id": "FR-030",
+          "source": "#582 NFR-003",
+          "text": "日次統計データ設計（基準：孤児データを許容しFK制約なし）"
+        },
+        {
+          "id": "FR-031",
+          "source": "#525 FR-002",
+          "text": "エンドポイント×モデル×日付粒度の日次統計を`endpoint_daily_stats`テーブルに記録する"
+        },
+        {
+          "group": "クラウド利用の集計"
+        },
+        {
+          "group": "品質・安全・互換の条件"
+        }
+      ]
+    },
+    {
+      "heading": "受け入れ基準",
+      "entries": [
+        {
+          "id": "AC-001",
+          "source": "#492 AC-01",
+          "text": "`GET /api/endpoints/{id}/model-tps` が `ModelTpsEntry[]` を返す（検証方法：統計 API の契約・統合テスト）"
+        },
+        {
+          "id": "AC-002",
+          "source": "#492 AC-02",
+          "text": "ダッシュボード概要の `endpoint_tps` フィールドに `EndpointTpsSummary[]` が含まれる（検証方法：統計 API の契約・統合テスト）"
+        },
+        {
+          "id": "AC-003",
+          "source": "#492 AC-03",
+          "text": "`POST /api/benchmarks/tps` でベンチマークが非同期開始され、`GET /api/benchmarks/tps/{run_id}` で結果を取得できる（検証方法：統計 API の契約・統合テスト）"
+        },
+        {
+          "id": "AC-004",
+          "source": "#492 AC-04",
+          "text": "WebSocket経由で `TpsUpdated` イベントが配信される（検証方法：統計 API の契約・統合テスト）"
+        },
+        {
+          "id": "AC-005",
+          "source": "#492 AC-05",
+          "text": [
+            "TPS計測対象はテキスト生成系API（chat_completions, completions, responses）のみ。",
+            "embeddings/audio/imagesは除外（検証方法：統計 API の契約・統合テスト）"
+          ]
+        },
+        {
+          "id": "AC-006",
+          "source": "#492 AC-06",
+          "text": "TPS EMAはα=0.2で平滑化される（検証方法：統計 API の契約・統合テスト）"
+        },
+        {
+          "id": "AC-007",
+          "source": "#492 AC-07",
+          "text": "TPS計測データは `endpoint_daily_stats` テーブルに永続化される（output_tokens, duration_ms累計）（検証方法：統計 API の契約・統合テスト）"
+        },
+        {
+          "id": "AC-008",
+          "source": "#492 AC-08",
+          "text": "`EndpointModelTpsTable` コンポーネントが10秒間隔で自動リフレッシュされる（検証方法：統計 API の契約・統合テスト）"
+        },
+        {
+          "id": "AC-009",
+          "title": "トークン累計取得API",
+          "source": "#493 AC-001",
+          "text": [
+            "```gherkin\n",
+            "Given llmlbサーバーが起動している\n",
+            "And 過去にトークンを消費するリクエストが処理されている\n",
+            "When GET /api/dashboard/stats/tokens を実行する\n",
+            "Then レスポンスに total_input_tokens, total_output_tokens, total_tokens が含まれる\n",
+            "And 各値は0以上の整数である\n",
+            "```\n",
+            "\n",
+            "（検証方法：統計 API の契約・統合テスト）"
+          ]
+        },
+        {
+          "id": "AC-010",
+          "title": "日次トークン統計API",
+          "source": "#493 AC-002",
+          "text": [
+            "```gherkin\n",
+            "Given llmlbサーバーが起動している\n",
+            "When GET /api/dashboard/stats/tokens/daily?days=7 を実行する\n",
+            "Then 直近7日間の日別トークン統計配列が返される\n",
+            "And 各エントリに date, total_input_tokens, total_output_tokens, total_tokens, request_count が含まれる\n",
+            "```\n",
+            "\n",
+            "（検証方法：統計 API の契約・統合テスト）"
+          ]
+        },
+        {
+          "id": "AC-011",
+          "title": "月次トークン統計API",
+          "source": "#493 AC-003",
+          "text": [
+            "```gherkin\n",
+            "Given llmlbサーバーが起動している\n",
+            "When GET /api/dashboard/stats/tokens/monthly?months=3 を実行する\n",
+            "Then 直近3ヶ月間の月別トークン統計配列が返される\n",
+            "And 各エントリに month, total_input_tokens, total_output_tokens, total_tokens, request_count が含まれる\n",
+            "```\n",
+            "\n",
+            "（検証方法：統計 API の契約・統合テスト）"
+          ]
+        },
+        {
+          "id": "AC-012",
+          "title": "ダッシュボードUIでの表示",
+          "source": "#493 AC-006",
+          "text": [
+            "```gherkin\n",
+            "Given ダッシュボード画面を開いている\n",
+            "When TokenStatsSection が表示される\n",
+            "Then 日次トークン統計（直近7日間）と月次トークン統計が表示される\n",
+            "```\n",
+            "\n",
+            "（検証方法：統計 API の契約・統合テスト）"
+          ]
+        },
+        {
+          "id": "AC-013",
+          "source": "#525 SC-001",
+          "text": "サーバー再起動後にリクエストカウンタがゼロにリセットされない（検証方法：再起動後の復元の統合テスト）"
+        },
+        {
+          "id": "AC-014",
+          "source": "#525 SC-002",
+          "text": "サーバー再起動後にリクエスト履歴タイムラインが直近60分分表示される（検証方法：再起動後の復元の統合テスト）"
+        },
+        {
+          "id": "AC-015",
+          "source": "#525 SC-003",
+          "text": "サーバー再起動後にTPS値が当日分のデータで復元される（検証方法：再起動後の復元の統合テスト）"
+        },
+        {
+          "id": "AC-016",
+          "source": "#525 SC-004",
+          "text": "DBクエリ失敗時にダッシュボードがエラーにならず、フォールバック値が表示される（検証方法：再起動後の復元の統合テスト）"
+        },
+        {
+          "id": "AC-017",
+          "source": "#577 受入 US-008",
+          "text": [
+            "ストリーミングの要求には、上流へ `stream_options.include_usage: true` を付ける。",
+            "クライアントが `stream_options` を指定した場合は、その指定を優先する。",
+            "（検証方法：Rust の契約・統合テスト）"
+          ]
+        },
+        {
+          "id": "AC-018",
+          "source": "#525 受入 AC-10",
+          "text": [
+            "平均応答時間は、記録が取得できない場合に代わりの計算で求める。",
+            "（検証方法：ダッシュボード API の統合テスト）"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "非機能要件",
+      "entries": [
+        {
+          "id": "NF-001",
+          "source": "#582 NFR-001",
+          "text": "ダッシュボードAPI応答時間（基準：stats取得含め500ms以内）"
+        }
+      ]
+    },
+    {
+      "heading": "依存仕様",
+      "entries": [
+        {
+          "item": "`load-balancing`：TPS の計測と平滑化。"
+        },
+        {
+          "item": "`api-authentication`：統計 API の認証。"
+        }
+      ]
+    },
+    {
+      "heading": "変更履歴",
+      "entries": [
+        {
+          "version": 1,
+          "revision": 1,
+          "text": [
+            "（2027-01-01）：初版。",
+            "Issue #1094：#582 の統計・永続化・クラウド集計の要件と、統合元 #492・#493・#515・#525・#561 の要件を移した。",
+            "画面と配信は dashboard 領域へ分けた。"
+          ]
+        }
+      ]
+    }
+  ]
+}

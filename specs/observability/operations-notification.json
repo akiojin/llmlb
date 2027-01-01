@@ -1,0 +1,293 @@
+{
+  "id": "operations-notification",
+  "title": "運用通知",
+  "area": "observability",
+  "version": 1,
+  "revision": 1,
+  "status": "current",
+  "depends_on": [
+    "endpoint-lifecycle",
+    "api-authentication"
+  ],
+  "issues": [
+    777
+  ],
+  "supersedes_issues": [
+    777
+  ],
+  "intro": [],
+  "sections": [
+    {
+      "heading": "目的と対象範囲",
+      "entries": [
+        {
+          "item": [
+            "現在、エンドポイントが落ちたことに気付く経路はダッシュボードを開いて見ることだけで、\n",
+            "  運用者が画面を見ていない時間の障害は検知できない。",
+            "稼働状況の定期的な把握手段も無い。\n",
+            "  本 SPEC は (A) 障害の即時メール通知と (B) 全エンドポイント状態の日次ダイジェストを追加する。\n",
+            "  （出典：#777 目的（BODY））"
+          ]
+        },
+        {
+          "group": "利用者と目的"
+        },
+        {
+          "item": [
+            "運用者として、エンドポイントが Offline に到達したことをメールで即時に受け取りたい。",
+            "ダッシュボードを見ていない時間の障害に気付けるようにするため。",
+            "（出典：#777 US-001（BODY））"
+          ]
+        },
+        {
+          "item": [
+            "運用者として、全登録エンドポイントの状態一覧を 1 日 1 回メールで受け取りたい。",
+            "障害が無い日も稼働状況を把握するため。",
+            "（出典：#777 US-002（BODY））"
+          ]
+        },
+        {
+          "item": [
+            "管理者として、通知の有効／無効・送信時刻・宛先をダッシュボードから確認・変更したい。",
+            "運用の都合で通知を止めたり時刻を変えたりするため。",
+            "（出典：#777 US-003（BODY））"
+          ]
+        },
+        {
+          "item": [
+            "管理者として、通知先メールアドレスをユーザーごとに設定したい。",
+            "ログイン識別子とは独立に通知先を決めるため。",
+            "（出典：#777 US-004（BODY））"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "対象外",
+      "entries": [
+        {
+          "item": [
+            "PM default ruling (override available): **単一インスタンス運用を前提とする。**",
+            " 複数インスタンスで動かすと同一障害で\n",
+            "  「管理者数 × インスタンス数」通のメールが飛ぶため送信の排他が必要になるが、調査で HA 構成の痕跡を確認できなかったため\n",
+            "  前提から外した。",
+            "複数インスタンス運用の予定がある場合は一行で指示すれば AC-4 に排他の要件を追加する。\n",
+            "  （出典：#777 Notes（BODY））"
+          ]
+        },
+        {
+          "item": [
+            "PM default ruling (override available): **即時通知の対象は Offline 到達のみとする。**",
+            " Error 到達や復帰（Offline → Online）の\n",
+            "  通知は含めない。",
+            "復帰通知が必要な場合は一行で指示すれば AC-3 に追加する。\n",
+            "  （出典：#777 Notes（BODY））"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "用語",
+      "entries": [
+        {
+          "item": "**日次ダイジェスト**：登録した全エンドポイントの状態をまとめ、1 日 1 回送るメール。"
+        }
+      ]
+    },
+    {
+      "heading": "振る舞い",
+      "entries": [
+        {
+          "item": [
+            "初回のヘルスチェックは、即時通知の購読を始めた後に開始する。",
+            "起動直後の Offline への遷移を取りこぼさないためである（出典：#777 T-011、#834）。"
+          ]
+        },
+        {
+          "item": [
+            "PM default ruling (override available): **トランスポートは汎用 SMTP（`lettre` 等）を既定とする。**",
+            " SendGrid / SES のような\n",
+            "  API ベースのサービスを使う場合はトランスポート実装が変わるが、AC-1 の抽象を置いておけば差し替えで済む。\n",
+            "  API サービスを前提にしたい場合は一行で指示すれば変更する。\n",
+            "  （出典：#777 Notes（BODY））"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "機能要件",
+      "entries": [
+        {
+          "id": "FR-001",
+          "source": "#777 FR-001（BODY）",
+          "text": [
+            "`users` テーブルに nullable な `email` カラムを持つ。",
+            "email はログイン識別子ではなく通知先であり、NULL のユーザーは従来どおり全機能を使える。"
+          ]
+        },
+        {
+          "id": "FR-002",
+          "source": "#777 FR-002（BODY）",
+          "text": [
+            "メール送信はトランスポートを差し替え可能な抽象の背後に置く。",
+            "テストは記録用実装を使い、実際の送信を行わずに宛先と本文を検証する。"
+          ]
+        },
+        {
+          "id": "FR-003",
+          "source": "#777 FR-003（BODY）",
+          "text": [
+            "SMTP の秘密情報（ユーザー名・パスワード）は環境変数から読む。",
+            "非秘密設定（host / port / from / 有効化フラグ / 送信時刻 / 言語）は `settings` テーブルから読む。"
+          ]
+        },
+        {
+          "id": "FR-004",
+          "source": "#777 FR-004（BODY）",
+          "text": [
+            "即時通知は `EndpointStatusChanged` を購読し、`new_status == Offline && old_status != Offline` のときだけ送信する。",
+            "連続した Offline イベントで重複送信しない。"
+          ]
+        },
+        {
+          "id": "FR-005",
+          "source": "#777 FR-005（BODY）",
+          "text": [
+            "日次ダイジェストは壁時計基準で送信する。",
+            "次回実行時刻を計算して待機し、最終送信日を `settings` に永続化する。",
+            "プロセス再起動をまたいでも送信時刻がずれず、同日に二重送信しない。"
+          ]
+        },
+        {
+          "id": "FR-006",
+          "source": "#777 FR-006（BODY）",
+          "text": "メール本文テンプレートを日本語・英語で持ち、`settings` の言語設定に従って選択する。"
+        },
+        {
+          "id": "FR-007",
+          "source": "#777 FR-007（BODY）",
+          "text": [
+            "SMTP 設定が未設定・不正でもアプリは起動する。",
+            "通知機能のみを無効化し、理由をログと設定 UI に出す。",
+            "起動失敗にしない。"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "受け入れ基準",
+      "entries": [
+        {
+          "id": "AC-001",
+          "source": "#777 AC-1（BODY）",
+          "text": [
+            "メール送信基盤を追加する。",
+            "トランスポートを差し替え可能な抽象にし、テストでは記録用実装で**実際に送信せず**宛先と本文を検証する。",
+            "SMTP 認証情報は環境変数、非秘密設定は `settings` テーブルから読む。",
+            "（FR-002 / FR-003、T-003）（検証方法：`make notification-tests`、`make dashboard-checks`）"
+          ]
+        },
+        {
+          "id": "AC-002",
+          "source": "#777 AC-2（BODY）",
+          "text": [
+            "`users` に nullable な `email` を追加し、ユーザー管理 API とダッシュボード UI で設定・変更・表示できるようにする。**",
+            "email がログイン識別子ではなく通知先であることを UI 上で明示する。**",
+            " 既存ユーザーが email NULL のまま全機能を使えることをテストで示す。",
+            "（FR-001、T-001 / T-002）（検証方法：`make notification-tests`、`make dashboard-checks`）"
+          ]
+        },
+        {
+          "id": "AC-003",
+          "source": "#777 AC-4（BODY）",
+          "text": [
+            "日次ダイジェストを実装する。",
+            "壁時計基準のスケジューラで全登録エンドポイントの状態一覧を DB から集約して送信し、**プロセス再起動をまたいでも送信時刻がずれないこと**と**同日に二重送信しないこと**をテストで示す。",
+            "（FR-005、T-004 / T-005）（検証方法：`make notification-tests`、`make dashboard-checks`）"
+          ]
+        },
+        {
+          "id": "AC-004",
+          "source": "#777 AC-5（BODY）",
+          "text": [
+            "ダッシュボードに通知設定 UI を追加する。",
+            "有効／無効、送信時刻、宛先（email 設定済み管理者の一覧）を確認・変更できること。",
+            "（US-003、T-008）（検証方法：`make notification-tests`、`make dashboard-checks`）"
+          ]
+        },
+        {
+          "id": "AC-005",
+          "source": "#777 AC-6（BODY）",
+          "text": [
+            "メール本文テンプレートを日本語・英語で用意し、`settings` の言語設定に従って選択することをテストで示す。",
+            "（FR-006、T-007）（検証方法：`make notification-tests`、`make dashboard-checks`）"
+          ]
+        },
+        {
+          "id": "AC-006",
+          "source": "#777 AC-7（BODY）",
+          "text": [
+            "SMTP 設定が未設定・不正な場合、**アプリは起動し通知機能のみが無効化される**こと、理由がログと設定 UI に出ることをテストで示す。",
+            "起動失敗にしないこと。",
+            "（FR-007、T-009）（検証方法：`make notification-tests`、`make dashboard-checks`）"
+          ]
+        },
+        {
+          "id": "AC-007",
+          "source": "#777 AC-8（BODY）",
+          "text": [
+            "AC-1〜AC-7 の検証を **CI の必須チェックと `make quality-checks` の両方に追加する。**",
+            " CI 設定の該当行を PR 本文に引用する。",
+            "（T-010）（検証方法：`make notification-tests`、`make dashboard-checks`）"
+          ]
+        },
+        {
+          "id": "AC-008",
+          "source": "#777 AC-3（BODY）",
+          "text": [
+            "即時通知を実装する。`EventBus::subscribe()` で `EndpointStatusChanged` を購読し、`new_status == Offline && old_status != Offline` のときだけ送信する。",
+            "連続 Offline で重複送信しないことをテストで示す。",
+            "前提のPR #728（Issue #692）は merge commit `868f5e35` で着地済み。",
+            "（FR-004、T-006）\n",
+            "  - Issue #809 / PR #810 で購読側を実装・着地。",
+            "publisher は PR #728（merge commit `868f5e35`）で着地済み。",
+            "購読開始前の初回チェックによる取りこぼしは T-011 で修正・検証する。",
+            "（検証方法：`make notification-tests`）"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "非機能要件",
+      "entries": [
+        {
+          "text": "なし"
+        }
+      ]
+    },
+    {
+      "heading": "依存仕様",
+      "entries": [
+        {
+          "item": "`endpoint-lifecycle`：状態の遷移。"
+        },
+        {
+          "item": "`api-authentication`：ユーザー管理と admin 権限。"
+        }
+      ]
+    },
+    {
+      "heading": "変更履歴",
+      "entries": [
+        {
+          "version": 1,
+          "revision": 1,
+          "text": [
+            "（2027-01-01）：初版。",
+            "Issue #1094：#777 の障害の即時通知と日次ダイジェストの要件を移した。"
+          ]
+        }
+      ]
+    }
+  ]
+}

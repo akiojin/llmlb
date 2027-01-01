@@ -1,0 +1,556 @@
+{
+  "id": "request-history",
+  "title": "リクエスト履歴",
+  "area": "observability",
+  "version": 1,
+  "revision": 1,
+  "status": "current",
+  "depends_on": [
+    "api-authentication"
+  ],
+  "issues": [
+    582,
+    537
+  ],
+  "supersedes_issues": [
+    478,
+    537,
+    582
+  ],
+  "intro": [],
+  "sections": [
+    {
+      "heading": "目的と対象範囲",
+      "entries": [
+        {
+          "item": [
+            "ロードバランサー（llmlb）に送られたリクエストとエンドポイントから返されたレスポンスをSQLiteに永続保存し、ダッシュボードAPIから一覧・詳細・フィルタリング・エクスポートできるようにする機能。",
+            "（出典：#537 概要）"
+          ]
+        },
+        {
+          "item": "運用者がリクエスト/レスポンスの履歴を確認し、推論品質の検証やトラブルシューティングに活用できる（出典：#537 ビジネス価値）"
+        },
+        {
+          "item": "トークン使用量をモデル別・エンドポイント別・日次・月次で集計し、コスト管理を支援する（出典：#537 ビジネス価値）"
+        },
+        {
+          "item": "クライアントIP別のアクセスランキングにより、不正利用の検出を可能にする（出典：#537 ビジネス価値）"
+        },
+        {
+          "item": [
+            "ダッシュボードのリクエスト履歴一覧は、運用規模の拡大に伴いレコード数が増加する。\n",
+            "  全件を一度に返却するとAPIレスポンスが肥大化し、UIの描画パフォーマンスが劣化する。\n",
+            "  ページネーション・フィルタリング・エクスポートを導入することで、\n",
+            "  大量データでも快適に閲覧・分析できるようにする。\n",
+            "  （出典：#478 背景）"
+          ]
+        },
+        {
+          "group": "利用者と目的"
+        },
+        {
+          "item": [
+            "**リクエスト履歴一覧の確認**：\n",
+            "  **As a** ロードバランサー管理者\n",
+            "  **I want to** ダッシュボードでリクエスト履歴を一覧表示したい\n",
+            "  **So that** 過去の推論リクエストの状況を把握できる\n",
+            "  **受入条件**:\n",
+            "  - モデル名、エンドポイントID、ステータス（success/error）、開始/終了時刻、クライアントIPでフィルタリングできる\n",
+            "  - ページネーション対応（デフォルト100件/ページ、最大500件）\n",
+            "  - タイムスタンプ降順でソートされる\n",
+            "  （出典：#537 US-1）"
+          ]
+        },
+        {
+          "item": [
+            "**リクエスト履歴の詳細確認**：\n",
+            "  **As a** ロードバランサー管理者\n",
+            "  **I want to** 個別のリクエスト履歴の詳細（リクエスト/レスポンスボディ含む）を確認したい\n",
+            "  **So that** 推論の入出力内容を検証できる\n",
+            "  **受入条件**:\n",
+            "  - UUID指定で個別レコードを取得できる\n",
+            "  - リクエスト/レスポンスボディ（JSON）、処理時間、トークン数等の全フィールドが含まれる\n",
+            "  - 存在しないIDの場合は404を返す\n",
+            "  （出典：#537 US-2）"
+          ]
+        },
+        {
+          "item": [
+            "**リクエスト履歴のエクスポート**：\n",
+            "  **As a** ロードバランサー管理者\n",
+            "  **I want to** リクエスト履歴をJSON/CSV形式でエクスポートしたい\n",
+            "  **So that** 外部ツールで分析できる\n",
+            "  **受入条件**:\n",
+            "  - JSON/CSV形式を選択できる\n",
+            "  - フィルタ条件を適用したエクスポートが可能\n",
+            "  - CSVはストリーミング形式でメモリ効率良く出力される\n",
+            "  - Content-Dispositionヘッダーでダウンロードファイル名が設定される\n",
+            "  （出典：#537 US-3）"
+          ]
+        },
+        {
+          "item": [
+            "**トークン使用量統計**：\n",
+            "  **As a** ロードバランサー管理者\n",
+            "  **I want to** トークン使用量の統計をモデル別・エンドポイント別・日次・月次で確認したい\n",
+            "  **So that** コスト管理と利用状況の分析ができる\n",
+            "  **受入条件**:\n",
+            "  - 全体・モデル別・エンドポイント別のトークン統計が取得できる\n",
+            "  - 日次・月次の時系列データが取得できる\n",
+            "  - input_tokens、output_tokens、total_tokensが集計される\n",
+            "  （出典：#537 US-4）"
+          ]
+        },
+        {
+          "item": [
+            "**自動クリーンアップ**：\n",
+            "  **As a** システム運用者\n",
+            "  **I want to** 古い履歴レコードが自動的に削除されるようにしたい\n",
+            "  **So that** ストレージが無尽蔵に増加しない\n",
+            "  **受入条件**:\n",
+            "  - 環境変数で保持日数を設定可能（`LLMLB_REQUEST_HISTORY_RETENTION_DAYS`）\n",
+            "  - 環境変数でクリーンアップ間隔を設定可能（`LLMLB_REQUEST_HISTORY_CLEANUP_INTERVAL_SECS`）\n",
+            "  - バックグラウンドタスクが定期的に古いレコードを削除する\n",
+            "  （出典：#537 US-5）"
+          ]
+        },
+        {
+          "item": [
+            "**レガシーJSON移行**：\n",
+            "  **As a** 既存ユーザー\n",
+            "  **I want to** 旧JSON形式の履歴データが自動的にSQLiteに移行されるようにしたい\n",
+            "  **So that** アップグレード時にデータが失われない\n",
+            "  **受入条件**:\n",
+            "  - 起動時に旧JSONファイル（`request_history.json`）が存在すればSQLiteにインポートする\n",
+            "  - インポート完了後、元ファイルは`.migrated`サフィックスにリネームされる\n",
+            "  - 重複レコードはINSERT OR IGNOREで安全にスキップされる\n",
+            "  （出典：#537 US-6）"
+          ]
+        },
+        {
+          "item": [
+            "**リクエスト履歴ページネーション**：\n",
+            "  **As a** 管理者\n",
+            "  **I want** リクエスト履歴をページ単位で閲覧・フィルタリング・エクスポートしたい\n",
+            "  **So that** 大量レコードでも効率的に検索・分析できる\n",
+            "\n",
+            "  ```gherkin\n",
+            "  Scenario: ページネーション付き一覧\n",
+            "    Given リクエスト履歴が存在する\n",
+            "    When GET /api/dashboard/request-responses?page=2&per_page=10 を実行する\n",
+            "    Then 2ページ目の10件が返される\n",
+            "\n",
+            "  Scenario: フィルタリング\n",
+            "    Given 異なるモデルの履歴が混在する\n",
+            "    When model=alpha でフィルタする\n",
+            "    Then モデル名にalphaを含むレコードのみが返される\n",
+            "\n",
+            "  Scenario: エクスポート\n",
+            "    Given リクエスト履歴が存在する\n",
+            "    When format=csv でエクスポートする\n",
+            "    Then CSVヘッダー付きデータがストリーミング形式で返される\n",
+            "  ```\n",
+            "  （出典：#582 US-012）"
+          ]
+        },
+        {
+          "item": [
+            "**リクエスト/レスポンス履歴保存**：\n",
+            "  **As a** ロードバランサー管理者\n",
+            "  **I want** リクエストとレスポンスをSQLiteに永続保存し一覧・詳細・フィルタリング・エクスポートしたい\n",
+            "  **So that** 推論品質の検証やトラブルシューティングに活用できる\n",
+            "\n",
+            "  ```gherkin\n",
+            "  Scenario: 履歴一覧表示\n",
+            "    Given リクエスト履歴が存在する\n",
+            "    When GET /api/dashboard/request-responses を実行する\n",
+            "    Then ページネーション付きで履歴一覧が返される\n",
+            "\n",
+            "  Scenario: 自動クリーンアップ\n",
+            "    Given LLMLB_REQUEST_HISTORY_RETENTION_DAYS が設定されている\n",
+            "    When バックグラウンドタスクが実行される\n",
+            "    Then 保持期間を超えた古いレコードが自動削除される\n",
+            "\n",
+            "  Scenario: レガシーJSON移行\n",
+            "    Given 旧JSONファイルが存在する\n",
+            "    When llmlbサーバーを起動する\n",
+            "    Then 旧データがSQLiteに自動インポートされ元ファイルは.migratedにリネームされる\n",
+            "  ```\n",
+            "  （出典：#582 US-013）"
+          ]
+        },
+        {
+          "item": [
+            "**フィルタリング**：\n",
+            "  管理者として、モデル名・エンドポイント・ステータス・時間範囲・クライアントIPで\n",
+            "  履歴を絞り込みたい。",
+            "特定の条件に合致するリクエストを迅速に発見したい。\n",
+            "  （出典：#478 US-002）"
+          ]
+        },
+        {
+          "item": [
+            "**履歴詳細表示**：\n",
+            "  管理者として、個別のリクエスト/レスポンスの詳細（リクエストボディ・レスポンスボディ含む）を\n",
+            "  確認したい。",
+            "障害調査やデバッグに利用する。\n",
+            "  （出典：#478 US-003）"
+          ]
+        },
+        {
+          "item": [
+            "**ページサイズ選択**：\n",
+            "  管理者として、1ページあたりの表示件数を10/25/50/100から選択したい。\n",
+            "  作業スタイルに応じて表示密度を調整したい。\n",
+            "  （出典：#478 US-005）"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "対象外",
+      "entries": [
+        {
+          "item": [
+            "利用量の集計は `usage-statistics` が定める。",
+            "本仕様は一件ごとの記録と検索だけを扱う。"
+          ]
+        },
+        {
+          "item": "リクエスト/レスポンスボディの暗号化（将来検討）（出典：#537 スコープ外）"
+        },
+        {
+          "item": "リアルタイムストリーミング履歴表示（SSE経由の既存メカニズムで対応済み）（出典：#537 スコープ外）"
+        },
+        {
+          "item": "監査ログとの完全統合（SPEC-8301d106で別途対応、移行フラグ`is_migrated`で連携）（出典：#537 スコープ外）"
+        }
+      ]
+    },
+    {
+      "heading": "用語",
+      "entries": [
+        {
+          "item": "**リクエスト履歴**：llmlb が受けた推論リクエストと、エンドポイントの応答の記録。"
+        }
+      ]
+    },
+    {
+      "heading": "振る舞い",
+      "entries": [
+        {
+          "item": "page=0 → page=1として扱う（出典：#582 履歴・ページネーション）"
+        },
+        {
+          "item": "許可外のper_page値 → デフォルト値（10）にフォールバック（出典：#582 履歴・ページネーション）"
+        },
+        {
+          "item": "空のデータベース → records=[], total_count=0, page=1 を返却（出典：#582 履歴・ページネーション）"
+        },
+        {
+          "item": "start_time > end_time → バリデーションエラー（400）（出典：#582 履歴・ページネーション）"
+        },
+        {
+          "item": "limit/offset パラメータ → page/per_page に自動変換（後方互換性）（出典：#582 履歴・ページネーション）"
+        },
+        {
+          "item": "大量データのエクスポート → ストリーミングレスポンスで対応（出典：#582 履歴・ページネーション）"
+        }
+      ]
+    },
+    {
+      "heading": "機能要件",
+      "entries": [
+        {
+          "id": "FR-001",
+          "source": "#582 FR-024",
+          "text": "`GET /api/dashboard/request-responses`でページネーション付き一覧API（page, per_page, フィルタ）"
+        },
+        {
+          "id": "FR-002",
+          "source": "#582 FR-025",
+          "text": "per_pageは10/25/50/100のいずれかのみ許可、許可外はデフォルト10にフォールバック"
+        },
+        {
+          "id": "FR-003",
+          "source": "#582 FR-026",
+          "text": "モデル名（部分一致）、エンドポイントID（完全一致）、ステータス、時間範囲、クライアントIPでフィルタリング"
+        },
+        {
+          "id": "FR-004",
+          "source": "#582 FR-027",
+          "text": "`GET /api/dashboard/request-responses/{id}`でUUID指定の詳細取得（404対応）"
+        },
+        {
+          "id": "FR-005",
+          "source": "#582 FR-028",
+          "text": "`GET /api/dashboard/request-responses/export`でJSON/CSVエクスポート"
+        },
+        {
+          "id": "FR-006",
+          "source": "#582 FR-029",
+          "text": "レコードはtimestamp降順（新しい順）で返却"
+        },
+        {
+          "id": "FR-007",
+          "source": "#582 FR-030",
+          "text": "全エンドポイントはJWT認証必須（未認証は401）"
+        },
+        {
+          "id": "FR-008",
+          "source": "#582 FR-031",
+          "text": "環境変数LLMLB_REQUEST_HISTORY_RETENTION_DAYSで保持日数設定可能"
+        },
+        {
+          "id": "FR-009",
+          "source": "#582 FR-032",
+          "text": "バックグラウンドタスクが定期的に古いレコードを自動削除"
+        },
+        {
+          "id": "FR-010",
+          "source": "#582 FR-033",
+          "text": "起動時に旧JSONファイルをSQLiteに自動移行"
+        },
+        {
+          "id": "FR-011",
+          "title": "ページネーション付き一覧API",
+          "source": "#478 FR-001",
+          "text": [
+            "`GET /api/dashboard/request-responses` エンドポイントを提供する。\n",
+            "クエリパラメータ: page, per_page, limit, offset, model, endpoint_id,\n",
+            "status, start_time, end_time, client_ip。\n",
+            "レスポンス: `FilteredRecords` 型（records, total_count, page, per_page）。"
+          ]
+        },
+        {
+          "id": "FR-012",
+          "title": "フィルタリング",
+          "source": "#478 FR-003",
+          "text": [
+            "モデル名（部分一致LIKE）、エンドポイントID（完全一致）、ステータス（success/error）、\n",
+            "時間範囲（start_time/end_time）、クライアントIP（完全一致）で絞り込み可能。"
+          ]
+        },
+        {
+          "id": "FR-013",
+          "title": "エクスポートAPI",
+          "source": "#478 FR-005",
+          "text": [
+            "`GET /api/dashboard/request-responses/export` エンドポイントを提供する。\n",
+            "format=json または format=csv を指定。\n",
+            "JSON: ストリーミングレスポンスで全件出力。\n",
+            "CSV: ヘッダー付きCSVで全件出力。"
+          ]
+        },
+        {
+          "id": "FR-014",
+          "source": "#582 NFR-004",
+          "text": "ストリーミングエクスポート（基準：tokio duplexストリーム使用、1000件ずつページネーション）"
+        },
+        {
+          "id": "FR-015",
+          "source": "#582 NFR-005",
+          "text": "後方互換性（基準：limit/offsetパラメータをpage/per_pageに自動変換）"
+        },
+        {
+          "id": "FR-016",
+          "title": "パフォーマンス",
+          "source": "#478 NFR-001",
+          "text": [
+            "SQLiteのLIMIT/OFFSETを使用したサーバーサイドページネーション。\n",
+            "COUNT(*) で総件数を先に取得し、データクエリとは分離する。"
+          ]
+        },
+        {
+          "group": "品質・安全・互換の条件"
+        }
+      ]
+    },
+    {
+      "heading": "受け入れ基準",
+      "entries": [
+        {
+          "id": "AC-001",
+          "title": "デフォルトページネーション",
+          "source": "#478 AC-001",
+          "text": [
+            "**Given**: リクエスト履歴が存在する\n",
+            "- **When**: `/api/dashboard/request-responses` をパラメータなしで呼び出す\n",
+            "- **Then**: page=1, per_page=10（デフォルト）で先頭10件が返却され、\n",
+            "  total_count にフィルタ適用後の総件数が含まれる（検証方法：`/api/dashboard/request-responses` の契約テスト）"
+          ]
+        },
+        {
+          "id": "AC-002",
+          "title": "ページ指定",
+          "source": "#478 AC-002",
+          "text": [
+            "**Given**: 16件のリクエスト履歴が存在する\n",
+            "- **When**: `?per_page=10&page=2` を指定して呼び出す\n",
+            "- **Then**: 2ページ目の6件が返却され、page=2, per_page=10, total_count=16 となる（検証方法：`/api/dashboard/request-responses` の契約テスト）"
+          ]
+        },
+        {
+          "id": "AC-003",
+          "title": "モデル名フィルタ",
+          "source": "#478 AC-003",
+          "text": [
+            "**Given**: 異なるモデルの履歴が混在する\n",
+            "- **When**: `?model=alpha` を指定して呼び出す\n",
+            "- **Then**: モデル名に \"alpha\" を含むレコードのみが返却される（部分一致）（検証方法：`/api/dashboard/request-responses` の契約テスト）"
+          ]
+        },
+        {
+          "id": "AC-004",
+          "title": "ステータスフィルタ",
+          "source": "#478 AC-004",
+          "text": [
+            "**Given**: 成功/エラーの履歴が混在する\n",
+            "- **When**: `?status=error` を指定して呼び出す\n",
+            "- **Then**: エラーステータスのレコードのみが返却される（検証方法：`/api/dashboard/request-responses` の契約テスト）"
+          ]
+        },
+        {
+          "id": "AC-005",
+          "title": "時間範囲フィルタ",
+          "source": "#478 AC-005",
+          "text": [
+            "**Given**: 様々な時刻のリクエスト履歴が存在する\n",
+            "- **When**: `?start_time=...&end_time=...` をRFC3339形式で指定して呼び出す\n",
+            "- **Then**: 指定期間内のレコードのみが返却される（検証方法：`/api/dashboard/request-responses` の契約テスト）"
+          ]
+        },
+        {
+          "id": "AC-006",
+          "title": "クライアントIPフィルタ",
+          "source": "#478 AC-006",
+          "text": [
+            "**Given**: 異なるクライアントIPからのリクエスト履歴が存在する\n",
+            "- **When**: `?client_ip=192.168.1.10` を指定して呼び出す\n",
+            "- **Then**: 該当IPのレコードのみが返却される（完全一致）（検証方法：`/api/dashboard/request-responses` の契約テスト）"
+          ]
+        },
+        {
+          "id": "AC-007",
+          "title": "詳細取得",
+          "source": "#478 AC-007",
+          "text": [
+            "**Given**: 特定のリクエスト履歴レコードが存在する\n",
+            "- **When**: `/api/dashboard/request-responses/{id}` を呼び出す\n",
+            "- **Then**: リクエストボディ・レスポンスボディを含む完全なレコードが返却される（検証方法：`/api/dashboard/request-responses` の契約テスト）"
+          ]
+        },
+        {
+          "id": "AC-008",
+          "title": "詳細取得 - 存在しないID",
+          "source": "#478 AC-008",
+          "text": [
+            "**Given**: 指定IDのレコードが存在しない\n",
+            "- **When**: `/api/dashboard/request-responses/{missing_id}` を呼び出す\n",
+            "- **Then**: 404 Not Found が返却される（検証方法：`/api/dashboard/request-responses` の契約テスト）"
+          ]
+        },
+        {
+          "id": "AC-009",
+          "title": "JSONエクスポート",
+          "source": "#478 AC-009",
+          "text": [
+            "**Given**: リクエスト履歴が存在する\n",
+            "- **When**: `/api/dashboard/request-responses/export?format=json` を呼び出す\n",
+            "- **Then**: Content-Type: application/json, Content-Disposition: attachment で\n",
+            "  全レコードがJSON配列として返却される（検証方法：`/api/dashboard/request-responses` の契約テスト）"
+          ]
+        },
+        {
+          "id": "AC-010",
+          "title": "CSVエクスポート",
+          "source": "#478 AC-010",
+          "text": [
+            "**Given**: リクエスト履歴が存在する\n",
+            "- **When**: `/api/dashboard/request-responses/export?format=csv` を呼び出す\n",
+            "- **Then**: Content-Type: text/csv, Content-Disposition: attachment で\n",
+            "  CSVヘッダー付きのデータが返却される（検証方法：`/api/dashboard/request-responses` の契約テスト）"
+          ]
+        },
+        {
+          "id": "AC-011",
+          "title": "無効なエクスポート形式",
+          "source": "#478 AC-011",
+          "text": [
+            "**Given**: 任意の状態\n",
+            "- **When**: `?format=invalid` を指定してエクスポートAPIを呼び出す\n",
+            "- **Then**: 400 Bad Request が返却される（検証方法：`/api/dashboard/request-responses` の契約テスト）"
+          ]
+        },
+        {
+          "id": "AC-012",
+          "title": "一覧API契約テスト合格",
+          "source": "#478 SC-001",
+          "text": [
+            "空データ・フィルタ・ページネーションの各条件でレスポンス構造が正しいこと。",
+            "（検証方法：`/api/dashboard/request-responses` の契約テスト）"
+          ]
+        },
+        {
+          "id": "AC-013",
+          "title": "詳細API契約テスト合格",
+          "source": "#478 SC-002",
+          "text": [
+            "存在するレコードの取得と存在しないレコードの404が正しいこと。",
+            "（検証方法：`/api/dashboard/request-responses` の契約テスト）"
+          ]
+        },
+        {
+          "id": "AC-014",
+          "title": "エクスポートAPI契約テスト合格",
+          "source": "#478 SC-003",
+          "text": [
+            "JSON/CSVの各形式でContent-Type・Content-Dispositionが正しく、\n",
+            "データが正しく出力されること。",
+            "無効形式は400であること。",
+            "（検証方法：`/api/dashboard/request-responses` の契約テスト）"
+          ]
+        },
+        {
+          "id": "AC-015",
+          "title": "クライアントIPフィルタテスト合格",
+          "source": "#478 SC-004",
+          "text": [
+            "IPフィルタで該当IPのレコードのみ返却されること。",
+            "（検証方法：`/api/dashboard/request-responses` の契約テスト）"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "非機能要件",
+      "entries": [
+        {
+          "text": "なし"
+        }
+      ]
+    },
+    {
+      "heading": "依存仕様",
+      "entries": [
+        {
+          "item": "`api-authentication`：ダッシュボード API の認証。"
+        }
+      ]
+    },
+    {
+      "heading": "変更履歴",
+      "entries": [
+        {
+          "version": 1,
+          "revision": 1,
+          "text": [
+            "（2027-01-01）：初版。",
+            "Issue #1094：#582 の履歴保存の要件と、統合元 #478・#537 の要件を移した。"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -14,7 +14,9 @@ changes small, well-documented, and fully verified before pushing.
 - Do not modify submodule contents directly; use a fork if changes are required.
 
 ## Workflow
-1. Read relevant GitHub Issues (`gwt-spec` label) and `PLANS.md`.
+1. Read the relevant spec file in [`specs/`](specs/) (GWT Specs), the work Issue
+   for remaining tasks, and `PLANS.md`. To find the spec file that replaced an
+   old `gwt-spec` Issue, see [`specs/MIGRATION.md`](specs/MIGRATION.md).
 2. List the task in your TODOs, then start with a test (RED).
 3. Implement the minimum to turn tests green, refactor if needed.
 4. Verify locally:

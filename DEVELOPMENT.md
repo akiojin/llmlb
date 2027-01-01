@@ -27,6 +27,15 @@ pnpm install --frozen-lockfile   # for lint tooling; node_modules already vendor
 - xLLM build: `npm run build:node`
 - xLLM run: `npm run start:node`
 
+## Specifications and Tasks
+
+- Current requirements: GWT Specs in [`specs/`](specs/) (`specs/<area>/<id>.json`)
+- Remaining tasks and progress: GitHub Issues
+- Past discussions: the original `gwt-spec` Issues, mapped to spec files in
+  [`specs/MIGRATION.md`](specs/MIGRATION.md)
+
+See [CLAUDE.md](CLAUDE.md#仕様ファイル管理) for how to update a spec.
+
 ## TDD Expectations
 1. Write a failing test (contract/integration first, then unit).
 2. Implement the minimum to make it pass.

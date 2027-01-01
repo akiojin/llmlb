@@ -26,7 +26,7 @@ Named after the Simpsons character known for his unexpected actions, this techni
 ### Usage Examples
 
 ```text
-/ralph-loop SPEC-12345678の実装を進めて
+/ralph-loop Issue #1234 の実装を進めて
 /ralph-loop Fix all failing tests in the project
 /ralph-loop Implement the user authentication feature
 ```

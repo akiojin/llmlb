@@ -148,11 +148,11 @@ If push fails or times out:
      if [ "$IS_PR" = "true" ]; then
        continue
      fi
-     # gwt-specラベル付きIssueを除外（SPECはリリースでクローズしない）
+     # gwt-specラベル付きIssueを除外（移行元の仕様Issueはリリースでクローズしない）
      HAS_GWT_SPEC=$(gh api "repos/{owner}/{repo}/issues/$num" \
        --jq '[.labels[].name] | any(. == "gwt-spec")' 2>/dev/null || echo "false")
      if [ "$HAS_GWT_SPEC" = "true" ]; then
-       echo "⚠ Skip gwt-spec issue #$num (SPECはクローズ対象外)"
+       echo "⚠ Skip gwt-spec issue #$num (移行元の仕様Issueはクローズ対象外)"
        continue
      fi
      REAL_ISSUES="$REAL_ISSUES $num"
@@ -160,8 +160,8 @@ If push fails or times out:
    ```
 
    > **注意**: `gwt-spec` ラベル付きIssueはリリースでクローズしない。
-   > SPECは仕様ドキュメントであり、実装完了後もオープンのまま維持する。
-   > 関連するSPECは `Related Issues / Links` セクションに記載する。
+   > 仕様ファイルへ移行した元の Issue であり、履歴として状態を変えずに残す。現行の仕様は `specs/` にある。
+   > 関連する仕様ファイルは `Related Issues / Links` セクションに記載する。
 
 4. 結果を確認し、次のステップのPR本文に使用する：
 

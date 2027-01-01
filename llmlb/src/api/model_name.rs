@@ -1,7 +1,7 @@
 //! モデル名の解析ユーティリティ（量子化サフィックス対応）
 
 use crate::common::error::{CommonError, LbError};
-use crate::types::endpoint::{EndpointModel, EndpointType};
+use crate::types::endpoint::{EndpointModel, EndpointType, SupportedAPI};
 use serde_json::Value;
 
 /// 量子化サフィックスを含むモデル名の解析結果
@@ -48,29 +48,65 @@ pub fn resolve_runtime_model_name(model: &str, endpoint_type: &EndpointType) -> 
 
 /// Resolve the model name to send to the selected endpoint.
 ///
-/// This is the only place that decides the upstream model name (SPEC #575 FR-040/FR-041):
-///
-/// 1. The `model_id` of the first endpoint model, in list order, whose `model_id` or
-///    `canonical_name` equals `requested_model` or `selected_model`.
-/// 2. The static engine alias of `requested_model`, then of `selected_model`.
-/// 3. `selected_model` as is.
-///
-/// Pass an empty `endpoint_models` when the endpoint's model list could not be loaded.
+/// Same as [`resolve_runtime_model_name_for_endpoint_and_api`] for a request that needs no
+/// particular API.
 pub fn resolve_runtime_model_name_for_endpoint(
     requested_model: &str,
     selected_model: &str,
     endpoint_type: &EndpointType,
     endpoint_models: &[EndpointModel],
 ) -> String {
-    let is_wanted = |name: &str| name == requested_model || name == selected_model;
+    resolve_runtime_model_name_for_endpoint_and_api(
+        requested_model,
+        selected_model,
+        endpoint_type,
+        endpoint_models,
+        None,
+    )
+}
 
-    if let Some(endpoint_model) = endpoint_models.iter().find(|endpoint_model| {
-        is_wanted(&endpoint_model.model_id)
-            || endpoint_model
-                .canonical_name
-                .as_deref()
-                .is_some_and(is_wanted)
-    }) {
+/// Resolve the model name to send to the selected endpoint for a request that needs
+/// `required_api` (for example image input).
+///
+/// This is the only place that decides the upstream model name (SPEC #575 FR-040/FR-041):
+///
+/// 1. The `model_id` of an endpoint model whose `model_id` or `canonical_name` equals
+///    `requested_model` or `selected_model`. An endpoint can list several such models. The
+///    first one in list order that supports `required_api` wins; when none does, or no API
+///    is required, the first one in list order wins.
+/// 2. The static engine alias of `requested_model`, then of `selected_model`.
+/// 3. `selected_model` as is.
+///
+/// The endpoint is chosen by the API its models support, so the name must come from a model
+/// that supports it too. Otherwise a request with an image goes upstream under the name of a
+/// model that cannot read images (#1059).
+///
+/// Pass an empty `endpoint_models` when the endpoint's model list could not be loaded.
+pub fn resolve_runtime_model_name_for_endpoint_and_api(
+    requested_model: &str,
+    selected_model: &str,
+    endpoint_type: &EndpointType,
+    endpoint_models: &[EndpointModel],
+    required_api: Option<SupportedAPI>,
+) -> String {
+    let is_wanted = |name: &str| name == requested_model || name == selected_model;
+    let wanted: Vec<&EndpointModel> = endpoint_models
+        .iter()
+        .filter(|endpoint_model| {
+            is_wanted(&endpoint_model.model_id)
+                || endpoint_model
+                    .canonical_name
+                    .as_deref()
+                    .is_some_and(is_wanted)
+        })
+        .collect();
+    let supporting = required_api.and_then(|api| {
+        wanted
+            .iter()
+            .find(|endpoint_model| endpoint_model.supported_apis.contains(&api))
+    });
+
+    if let Some(endpoint_model) = supporting.or(wanted.first()) {
         return endpoint_model.model_id.clone();
     }
 
@@ -110,7 +146,6 @@ pub fn rewrite_payload_model_for_endpoint(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::endpoint::SupportedAPI;
     use serde_json::json;
     use uuid::Uuid;
 
@@ -465,5 +500,28 @@ mod tests {
         );
 
         assert_eq!(rewritten, payload);
+    }
+    /// #1059: 同じ正規名を指す行が混在するとき、画像入力の要求は画像対応の行の名前で送る。
+    #[test]
+    fn required_api_prefers_the_endpoint_model_that_supports_it() {
+        let text_only = endpoint_model("acme-vision-a", Some("Acme/Vision-Model"));
+        let mut vision = endpoint_model("acme-vision-b", Some("Acme/Vision-Model"));
+        vision.supported_apis.push(SupportedAPI::ImageInput);
+        let models = vec![text_only, vision];
+        let resolve = |required_api| {
+            resolve_runtime_model_name_for_endpoint_and_api(
+                "Acme/Vision-Model",
+                "Acme/Vision-Model",
+                &EndpointType::OpenaiCompatible,
+                &models,
+                required_api,
+            )
+        };
+
+        assert_eq!(resolve(Some(SupportedAPI::ImageInput)), "acme-vision-b");
+        // 必須の API が無い要求は、従来どおり一覧の先頭の一致行を使う。
+        assert_eq!(resolve(None), "acme-vision-a");
+        // 対応する行が1つも無ければ、従来どおり先頭の一致行に戻る。
+        assert_eq!(resolve(Some(SupportedAPI::Embeddings)), "acme-vision-a");
     }
 }

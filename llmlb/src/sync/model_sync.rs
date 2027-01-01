@@ -218,12 +218,12 @@ pub async fn sync_models_with_type(
     // 画像入力をメタデータ API でだけ申告するエンドポイントでは、一覧だけで上書きすると
     // メタデータを読み終えるまで（失敗時は次の同期まで）能力が外れ、画像つき要求が
     // 拒否される。前回の能力を引き継ぎ、メタデータの応答を得てから判断する（#1059）。
+    // ただし一覧が非対応を明示した場合は引き継がない。メタデータの取得に失敗しても、
+    // 古い能力を残さないためである。
     let mut carried_image_input: HashSet<String> = HashSet::new();
     for model_id in &updated_ids {
-        let (caps_vec, supported_apis) = build_endpoint_model_capability_view(
-            model_id,
-            parsed_by_id.get(model_id.as_str()).copied(),
-        );
+        let parsed = parsed_by_id.get(model_id.as_str()).copied();
+        let (caps_vec, supported_apis) = build_endpoint_model_capability_view(model_id, parsed);
 
         let canonical_name = endpoint_type
             .and_then(|et| crate::models::mapping::resolve_canonical(model_id, &et))
@@ -241,6 +241,7 @@ pub async fn sync_models_with_type(
 
         if reads_metadata
             && had_image_input.contains(model_id.as_str())
+            && !parsed.is_some_and(|parsed| parsed.denies_image_input)
             && add_image_input(&mut model)
         {
             carried_image_input.insert(model.model_id.clone());
@@ -495,6 +496,7 @@ mod tests {
             id: "qwen/qwen3-vl-30b".to_string(),
             capabilities: Some(vec!["vision".to_string()]),
             supported_apis: vec![SupportedAPI::ImageInput],
+            denies_image_input: false,
         };
 
         let (capabilities, supported_apis) =
@@ -623,6 +625,102 @@ mod tests {
             .await
             .unwrap();
             drop(show_mock);
+
+            let stored = db::list_endpoint_models(&pool, endpoint.id).await.unwrap();
+            for model in [&result.models[0], &stored[0]] {
+                assert_eq!(
+                    model.supported_apis.contains(&SupportedAPI::ImageInput),
+                    expected,
+                    "{step}"
+                );
+                assert_eq!(
+                    model
+                        .capabilities
+                        .as_ref()
+                        .unwrap()
+                        .contains(&"image_input".to_string()),
+                    expected,
+                    "{step}"
+                );
+            }
+        }
+    }
+
+    /// #1059 AC-1: LM Studio の一覧が `vision: false` と明示したら、詳細の取得に失敗しても
+    /// 能力を外す。一覧が未申告で詳細の取得に失敗しただけなら、前回の能力を保つ。
+    #[tokio::test]
+    async fn test_lm_studio_resync_applies_listed_vision_false_without_metadata() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let pool = crate::db::test_utils::test_db_pool().await;
+        let server = MockServer::start().await;
+        let endpoint = crate::types::endpoint::Endpoint::new(
+            "lm-studio".to_string(),
+            server.uri(),
+            EndpointType::LmStudio,
+        );
+        db::create_endpoint(&pool, &endpoint).await.unwrap();
+
+        let listing = |capabilities: serde_json::Value| {
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "models": [{
+                    "type": "llm",
+                    "publisher": "google",
+                    "key": "gemma-vision",
+                    "architecture": "gemma3",
+                    "capabilities": capabilities
+                }]
+            }))
+        };
+        let detail_ok = ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "key": "gemma-vision",
+            "max_context_length": 8192,
+            "capabilities": {"vision": true}
+        }));
+        for (step, list_response, detail_response, expected) in [
+            (
+                "vision reported",
+                listing(serde_json::json!({"vision": true})),
+                detail_ok,
+                true,
+            ),
+            (
+                "unreported and metadata unavailable",
+                listing(serde_json::json!({"trained_for_tool_use": true})),
+                ResponseTemplate::new(503),
+                true,
+            ),
+            (
+                "vision denied and metadata unavailable",
+                listing(serde_json::json!({"vision": false})),
+                ResponseTemplate::new(503),
+                false,
+            ),
+        ] {
+            let list_mock = Mock::given(method("GET"))
+                .and(path("/api/v1/models"))
+                .respond_with(list_response)
+                .mount_as_scoped(&server)
+                .await;
+            let detail_mock = Mock::given(method("GET"))
+                .and(path("/api/v1/models/gemma-vision"))
+                .respond_with(detail_response)
+                .mount_as_scoped(&server)
+                .await;
+            let result = sync_models_with_type(
+                &pool,
+                &Client::new(),
+                endpoint.id,
+                &server.uri(),
+                None,
+                5,
+                Some(EndpointType::LmStudio),
+            )
+            .await
+            .unwrap();
+            drop(list_mock);
+            drop(detail_mock);
 
             let stored = db::list_endpoint_models(&pool, endpoint.id).await.unwrap();
             for model in [&result.models[0], &stored[0]] {

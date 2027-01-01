@@ -3,8 +3,8 @@
 //! OpenAI形式とOllama形式の両方をパース
 
 use crate::sync::capabilities::{
-    capability_from_supported_api, push_unique_api, push_unique_capability,
-    supported_apis_from_capabilities,
+    capability_from_supported_api, normalize_capability_name, push_unique_api,
+    push_unique_capability, supported_apis_from_capabilities,
 };
 use crate::types::endpoint::SupportedAPI;
 
@@ -17,6 +17,8 @@ pub struct ParsedModel {
     pub capabilities: Option<Vec<String>>,
     /// Upstream-reported API surfaces.
     pub supported_apis: Vec<SupportedAPI>,
+    /// 一覧が画像入力への非対応を明示したか。申告が無い場合は false（#1059）。
+    pub denies_image_input: bool,
 }
 
 /// レスポンスの形式
@@ -119,9 +121,35 @@ fn parsed_model_from_value(
 
     ParsedModel {
         id: id.to_string(),
+        // 同じ応答の中に対応の申告があれば、そちらを優先する。
+        denies_image_input: !supported_apis.contains(&SupportedAPI::ImageInput)
+            && denies_image_input(model),
         capabilities: (!capabilities.is_empty()).then_some(capabilities),
         supported_apis,
     }
+}
+
+/// 上流が画像入力を真偽値で申告するときのキー。
+const IMAGE_INPUT_FLAGS: [&str; 3] = ["vision", "supports_vision", "image_input"];
+
+/// 一覧が画像入力への非対応を `false` で明示しているか（#1059）。
+///
+/// LM Studio は `capabilities.vision` に真偽値を必ず載せる。申告が無い場合とは
+/// 区別し、明示された `false` だけを非対応として扱う。
+fn denies_image_input(model: &serde_json::Value) -> bool {
+    let denied = |value: &serde_json::Value| value.as_bool() == Some(false);
+    let denied_by_flag = IMAGE_INPUT_FLAGS
+        .iter()
+        .any(|key| model.get(key).is_some_and(denied));
+    let denied_by_capability = model
+        .get("capabilities")
+        .and_then(|value| value.as_object())
+        .is_some_and(|capabilities| {
+            capabilities.iter().any(|(key, value)| {
+                normalize_capability_name(key) == Some("image_input") && denied(value)
+            })
+        });
+    denied_by_flag || denied_by_capability
 }
 
 fn extract_capabilities(model: &serde_json::Value) -> Vec<String> {
@@ -129,7 +157,7 @@ fn extract_capabilities(model: &serde_json::Value) -> Vec<String> {
     if let Some(value) = model.get("capabilities") {
         collect_capabilities(value, &mut capabilities);
     }
-    for key in ["vision", "supports_vision", "image_input"] {
+    for key in IMAGE_INPUT_FLAGS {
         if model.get(key).and_then(|value| value.as_bool()) == Some(true) {
             push_unique_capability(&mut capabilities, key);
         }
@@ -368,6 +396,45 @@ mod tests {
             Some(&["image_input".to_string()][..])
         );
         assert!(models[0].supported_apis.contains(&SupportedAPI::ImageInput));
+    }
+
+    /// #1059 AC-1: 一覧が `vision: false` と明示した場合だけを非対応の明示として扱い、
+    /// 申告が無い場合とは区別する。
+    #[test]
+    fn test_parse_distinguishes_denied_image_input_from_unreported() {
+        let json = json!({
+            "models": [
+                {"key": "denied", "capabilities": {"vision": false, "trained_for_tool_use": true}},
+                {"key": "denied-flag", "vision": false},
+                {"key": "unreported", "capabilities": {"trained_for_tool_use": true}},
+                {"key": "no-capabilities"},
+                {"key": "reported", "capabilities": {"vision": true}}
+            ]
+        });
+
+        let (models, _) = parse_models_response(&json);
+        let denied: Vec<(&str, bool)> = models
+            .iter()
+            .map(|model| (model.id.as_str(), model.denies_image_input))
+            .collect();
+
+        assert_eq!(
+            denied,
+            vec![
+                ("denied", true),
+                ("denied-flag", true),
+                ("unreported", false),
+                ("no-capabilities", false),
+                ("reported", false),
+            ]
+        );
+        for model in &models[..4] {
+            assert!(
+                !model.supported_apis.contains(&SupportedAPI::ImageInput),
+                "{} reports no image input",
+                model.id
+            );
+        }
     }
 
     #[test]

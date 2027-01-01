@@ -644,3 +644,165 @@ async fn test_strata_image_input_is_registered_visible_and_routable() {
         "{body}"
     );
 }
+
+/// #1059: LM Studio の一覧が `vision: false` と明示したら、詳細の取得に失敗していても
+/// 登録表示と配信の両方から画像入力が外れる。未申告と取得失敗だけなら前回の能力を保つ。
+#[tokio::test]
+async fn test_lm_studio_listed_vision_false_is_applied_when_detail_fetch_fails() {
+    let mock = MockServer::start().await;
+    let listing = |capabilities: Value| {
+        ResponseTemplate::new(200).set_body_json(json!({
+            "models": [{
+                "type": "llm",
+                "publisher": "google",
+                "key": "gemma-vision",
+                "display_name": "Gemma Vision",
+                "architecture": "gemma3",
+                "loaded_instances": [],
+                "capabilities": capabilities
+            }]
+        }))
+    };
+    let mount_listing = |capabilities: Value| {
+        Mock::given(method("GET"))
+            .and(path("/api/v1/models"))
+            .respond_with(listing(capabilities))
+            .mount_as_scoped(&mock)
+    };
+    let mount_detail = |response: ResponseTemplate| {
+        Mock::given(method("GET"))
+            .and(path("/api/v1/models/gemma-vision"))
+            .respond_with(response)
+            .mount_as_scoped(&mock)
+    };
+    Mock::given(method("GET"))
+        .and(path("/v1/models"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "object": "list",
+            "data": [{"id": "gemma-vision", "object": "model", "owned_by": "organization_owner"}]
+        })))
+        .mount(&mock)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "chatcmpl-lm-studio",
+            "object": "chat.completion",
+            "choices": [{
+                "index": 0,
+                "message": {"role": "assistant", "content": "a cat"},
+                "finish_reason": "stop"
+            }]
+        })))
+        .mount(&mock)
+        .await;
+    let reported_listing =
+        mount_listing(json!({"vision": true, "trained_for_tool_use": true})).await;
+    let reported_detail = mount_detail(ResponseTemplate::new(200).set_body_json(json!({
+        "key": "gemma-vision",
+        "max_context_length": 8192,
+        "capabilities": {"vision": true, "trained_for_tool_use": true}
+    })))
+    .await;
+
+    let server = spawn_test_lb().await;
+    let client = Client::new();
+    let base = format!("http://{}", server.addr());
+    let registered: Value = client
+        .post(format!("{base}/api/endpoints"))
+        .bearer_auth("sk_debug")
+        .json(&json!({"name": "LM Studio", "base_url": mock.uri()}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(registered["endpoint_type"], "lm_studio");
+    let endpoint_url = format!(
+        "{base}/api/endpoints/{}",
+        registered["id"].as_str().unwrap()
+    );
+    let post =
+        |url: String, body: Value| client.post(url).bearer_auth("sk_debug").json(&body).send();
+    let get = |url: String| client.get(url).bearer_auth("sk_debug").send();
+    let image_chat = json!({
+        "model": "gemma-vision",
+        "messages": [{"role": "user", "content": [
+            {"type": "text", "text": "What is this?"},
+            {"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw0KGgo="}}
+        ]}]
+    });
+    // 同期のあと、登録表示（管理 API・公開モデル一覧）と配信の結果をまとめて読む
+    let sync_and_observe = || async {
+        let response = post(format!("{endpoint_url}/sync"), json!({}))
+            .await
+            .unwrap();
+        assert_eq!(response.status().as_u16(), 200);
+        let listed: Value = get(format!("{endpoint_url}/models"))
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let catalog: Value = get(format!("{base}/v1/models?supported_api=image_input"))
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let in_catalog = catalog["data"]
+            .as_array()
+            .expect("catalog data")
+            .iter()
+            .any(|model| model["id"] == "gemma-vision");
+        let response = post(format!("{base}/v1/chat/completions"), image_chat.clone())
+            .await
+            .unwrap();
+        let status = response.status().as_u16();
+        let body: Value = response.json().await.unwrap();
+        (
+            listed["models"][0]["capabilities"].clone(),
+            in_catalog,
+            status,
+            body,
+        )
+    };
+
+    let response = post(format!("{endpoint_url}/test"), json!({}))
+        .await
+        .unwrap();
+    assert_eq!(response.status().as_u16(), 200);
+
+    // 一覧も詳細も画像対応を申告: 登録され、画像つき要求が届く
+    let (capabilities, in_catalog, status, body) = sync_and_observe().await;
+    assert_eq!(capabilities, json!(["chat", "image_input"]));
+    assert!(in_catalog);
+    assert_eq!(status, 200, "{body}");
+
+    // 一覧が未申告で、詳細の取得にも失敗: 前回の能力を保つ
+    drop(reported_listing);
+    drop(reported_detail);
+    let unreported_listing = mount_listing(json!({"trained_for_tool_use": true})).await;
+    let _failing_detail = mount_detail(ResponseTemplate::new(503)).await;
+    let (capabilities, in_catalog, status, body) = sync_and_observe().await;
+    assert_eq!(capabilities, json!(["chat", "image_input"]));
+    assert!(in_catalog);
+    assert_eq!(status, 200, "{body}");
+
+    // 一覧が非対応を明示: 詳細の取得に失敗したままでも外れ、理由の分かる 400 になる
+    drop(unreported_listing);
+    let _denied_listing =
+        mount_listing(json!({"vision": false, "trained_for_tool_use": true})).await;
+    let (capabilities, in_catalog, status, body) = sync_and_observe().await;
+    assert_eq!(capabilities, json!(["chat"]));
+    assert!(!in_catalog);
+    assert_eq!(status, 400, "{body}");
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("does not support image input"),
+        "{body}"
+    );
+}

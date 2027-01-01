@@ -9,7 +9,7 @@ use super::{
     UNSPECIFIED_IP,
 };
 use crate::api::error::OpenAIError;
-use crate::api::model_name::resolve_runtime_model_name_for_endpoint;
+use crate::api::model_name::resolve_runtime_model_name_for_endpoint_and_api;
 use crate::api::models::load_registered_model;
 use crate::api::openai_util::{
     classify_upstream_request_error, model_unavailable_response, openai_error_response,
@@ -91,11 +91,13 @@ pub(super) async fn proxy_openai_post(
         }
     };
 
-    // Check if any endpoint has this model
+    // モデルを知っている提供先が1つも無いときだけ「存在しない」と答える。
+    // 停止中の提供先も数えるため、同期だけで登録したモデルは提供先が全て停止しても
+    // 404 にならず、下の候補選択が停止中である旨の 503 を返す（#1059 AC-2）。
     if state
         .balancer
         .endpoint_registry
-        .find_by_model(&resolved_model)
+        .find_by_model_any_status(&resolved_model)
         .await
         .is_empty()
     {
@@ -186,6 +188,7 @@ pub(super) async fn proxy_openai_post(
             target_path,
             model.clone(),
             &resolved_model,
+            required_supported_api,
             stream,
             request_type,
             request_body.clone(),
@@ -282,6 +285,7 @@ async fn attempt_openai_post_to_endpoint(
     target_path: &str,
     model: String,
     resolved_model: &str,
+    required_supported_api: Option<SupportedAPI>,
     stream: bool,
     request_type: RequestType,
     request_body: Value,
@@ -330,11 +334,13 @@ async fn attempt_openai_post_to_endpoint(
         }
     };
     // 取得失敗時は endpoint_models が空 Vec のため、静的マッピングのフォールバックに流れる。
-    let upstream_model = resolve_runtime_model_name_for_endpoint(
+    // 提供先は必須の API で選んでいるので、モデル名も同じ条件で選ぶ（#1059）。
+    let upstream_model = resolve_runtime_model_name_for_endpoint_and_api(
         &model,
         resolved_model,
         &endpoint_type,
         &endpoint_models,
+        required_supported_api,
     );
 
     // ペイロードに model が無い場合（embeddings の既定モデル）も、解決結果を上流へ送る。

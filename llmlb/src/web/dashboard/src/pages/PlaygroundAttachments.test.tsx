@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { chatApi, dashboardApi, endpointsApi } from '@/lib/api'
@@ -56,6 +56,8 @@ const png = (name = 'cat.png', bytes = 'PNG') => new File([bytes], name, { type:
 const imagePart = (bytes: string) => ({ type: 'image_url', image_url: { url: `data:image/png;base64,${btoa(bytes)}` } })
 const promptInput = () => screen.getByPlaceholderText('Type a message or attach files...')
 const sendButton = () => screen.getByRole('button', { name: 'Send' })
+// A toast's text is briefly mirrored to a screen-reader live region; this is the visible one.
+const notifications = () => within(screen.getByRole('region', { name: /^Notifications/ }))
 const fileInput = (kind: 'image' | 'audio') =>
   document.querySelector<HTMLInputElement>(`input[type="file"][accept="${kind}/*"]`)!
 
@@ -114,7 +116,7 @@ describe.each([
     await user.upload(fileInput('image'), new File(['HEIC'], 'photo.heic', { type: 'image/heic' }))
 
     expect(await screen.findByText('Failed to attach image')).toBeInTheDocument()
-    expect(screen.getByText(/photo\.heic/)).toBeInTheDocument()
+    expect(notifications().getByText(/photo\.heic/)).toBeInTheDocument()
     expect(screen.queryByText('Image attached')).not.toBeInTheDocument()
     expect(screen.queryByAltText('photo.heic')).not.toBeInTheDocument()
     expect(sendButton()).toBeDisabled()
@@ -281,7 +283,7 @@ describe('Load Balancer Playground load test with a chat draft', () => {
     await user.click(startButton())
 
     expect(await screen.findByText('Attachments are not supported')).toBeInTheDocument()
-    expect(screen.getByText(/Load Test sends text only/)).toBeInTheDocument()
+    expect(notifications().getByText(/Load Test sends text only/)).toBeInTheDocument()
     expect(loadTest).not.toHaveBeenCalled()
     expect(loadTestPrompt()).toHaveValue('Describe it')
     expect(screen.getByAltText('cat.png')).toBeInTheDocument()

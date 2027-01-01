@@ -52,9 +52,31 @@ const releaseDecodes = (page: Page) => page.evaluate(() => {
   gate.waiting.splice(0).forEach((release) => release())
 })
 
+type AnnouncingWindow = Window & { __announcements: string[] }
+
+/**
+ * Records what toasts hand to screen readers. Each toast is mirrored into a live
+ * region for about a second, too briefly to assert on by polling the page.
+ */
+async function recordAnnouncements(page: Page) {
+  await page.addInitScript(() => {
+    const announced: string[] = []
+    ;(window as unknown as AnnouncingWindow).__announcements = announced
+    new MutationObserver(() => {
+      for (const region of document.querySelectorAll('[role="status"][aria-live="assertive"]')) {
+        const text = region.textContent ?? ''
+        if (text && !announced.includes(text)) announced.push(text)
+      }
+    }).observe(document, { childList: true, subtree: true, characterData: true })
+  })
+}
+const announcements = (page: Page) =>
+  page.evaluate(() => (window as unknown as AnnouncingWindow).__announcements)
+
 /** Opens a Playground on stubbed models and records the chat requests it sends. */
 async function openPlayground(page: Page, playground: Playground, colorScheme: 'light' | 'dark') {
   await installDecodeGate(page)
+  await recordAnnouncements(page)
   await page.route(`**/api/endpoints/${ENDPOINT_ID}`, (route) => route.fulfill({ json: {
     id: ENDPOINT_ID, name: 'vision-node', base_url: 'http://192.0.2.1:8080', status: 'online',
     endpoint_type: 'xllm', health_check_interval_secs: 30, inference_timeout_secs: 600,
@@ -183,8 +205,12 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
     async function expectLoadTestRefused(page: Page) {
       await page.getByRole('button', { name: 'Start Load Test' }).click()
-      await expect(page.getByText('Attachments are not supported', { exact: true })).toBeVisible()
-      await expect(page.getByText(/Load Test sends text only/)).toBeVisible()
+      // The reason is shown in the notification region and, separately, read aloud.
+      const notifications = page.getByRole('region', { name: 'Notifications (F8)' })
+      await expect(notifications.getByText('Attachments are not supported', { exact: true })).toBeVisible()
+      await expect(notifications.getByText(/^Load Test sends text only\./)).toBeVisible()
+      await expect.poll(() => announcements(page)).toContainEqual(
+        expect.stringMatching(/Attachments are not supported.*Load Test sends text only\./))
     }
 
     test('refuses to start while the draft holds an image and keeps the draft (#1055)', async ({ page }, testInfo) => {

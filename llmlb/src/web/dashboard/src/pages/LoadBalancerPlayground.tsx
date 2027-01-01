@@ -327,8 +327,8 @@ export default function LoadBalancerPlayground({ onBack, initialModel }: LoadBal
       onStop={pg.stopGeneration}
       isStreaming={pg.isStreaming}
       inputDisabled={pg.isStreaming || isLoadTesting}
-      // Load Test はテキストのみを送るため、チャット用の添付は表示しない
-      attachments={mode === 'chat' ? pg.attachments : []}
+      // Load Test は添付を送れない。開始を止める理由が見え、その場で外せるよう下書きの添付は表示し続ける
+      attachments={pg.attachments}
       onRemoveAttachment={pg.removeAttachment}
       onPaste={(e) => pg.handlePaste(e, mode === 'chat' && !isImageGenerationMode)}
       inputRef={pg.inputRef}

@@ -31,12 +31,10 @@ async function assertDisplayableImage(dataUrl: string): Promise<void> {
   await image.decode()
 }
 
-function notifyAttachmentsUnsupported() {
-  toast({
-    title: 'Attachments are not supported',
-    description: 'The current model or mode only accepts text. Remove the attachments or switch to a chat model.',
-    variant: 'destructive',
-  })
+function notifyAttachmentsUnsupported(
+  description = 'The current model or mode only accepts text. Remove the attachments or switch to a chat model.'
+) {
+  toast({ title: 'Attachments are not supported', description, variant: 'destructive' })
 }
 
 export function usePlayground(options: UsePlaygroundOptions = {}) {
@@ -61,6 +59,9 @@ export function usePlayground(options: UsePlaygroundOptions = {}) {
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
   const audioInputRef = useRef<HTMLInputElement>(null)
+  // Clear Chat のたびに進む会話の世代。消した会話で始めた添付の読み込みは、
+  // 終わっても次の会話へ持ち込まない（Issue #1055）。
+  const conversationRef = useRef(0)
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -73,8 +74,10 @@ export function usePlayground(options: UsePlaygroundOptions = {}) {
   }, [curlOpen])
 
   const resetChat = useCallback(() => {
+    conversationRef.current += 1
     setMessages([])
     setAttachments([])
+    setPendingAttachments(0)
     options.onResetExtra?.()
     toast({ title: 'Chat cleared' })
   }, [options])
@@ -91,13 +94,18 @@ export function usePlayground(options: UsePlaygroundOptions = {}) {
       return
     }
 
+    const conversation = conversationRef.current
+    const isCurrentConversation = () => conversationRef.current === conversation
+
     setPendingAttachments((count) => count + 1)
     try {
       const data = await readAsDataUrl(file)
       if (type === 'image') await assertDisplayableImage(data)
+      if (!isCurrentConversation()) return
       setAttachments((prev) => [...prev, { type, name: file.name, data, mimeType: file.type }])
       toast({ title: `${type === 'image' ? 'Image' : 'Audio'} attached` })
     } catch {
+      if (!isCurrentConversation()) return
       toast({
         title: `Failed to attach ${type}`,
         description:
@@ -107,7 +115,8 @@ export function usePlayground(options: UsePlaygroundOptions = {}) {
         variant: 'destructive',
       })
     } finally {
-      setPendingAttachments((count) => count - 1)
+      // 消した会話の読み込みは resetChat が数え終えている
+      if (isCurrentConversation()) setPendingAttachments((count) => count - 1)
     }
   }, [])
 

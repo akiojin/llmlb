@@ -440,7 +440,9 @@ variant の集約情報を別に提供する互換方針を採用したため、
 - 設計概要: [`architecture.md`](./architecture.md)
 - mapping 実装: `llmlb/src/models/mapping.rs`
 - /v1/models 実装: `llmlb/src/api/openai.rs` (`list_models`, `get_model`)
-- 親 SPEC: [#575 OpenAI互換APIゲートウェイ](https://github.com/akiojin/llmlb/issues/575)
+- 現行の仕様: [OpenAI 互換 API](../specs/gateway/openai-compatible-api.json)、
+  [モデルの正規名](../specs/models/canonical-model-names.json)（旧 #575 US-029）
+- 移行元の Issue（履歴）: [#575 OpenAI互換APIゲートウェイ](https://github.com/akiojin/llmlb/issues/575)
 - Follow-up Issue: [#643 /v1/models 品質改善: 残課題](https://github.com/akiojin/llmlb/issues/643)
 - 鮮度検査: [#776 canonical マッピングの鮮度検査](https://github.com/akiojin/llmlb/issues/776)、
   `scripts/checks/check-mapping-freshness.sh`

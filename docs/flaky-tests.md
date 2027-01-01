@@ -1,6 +1,7 @@
 # フレーク台帳
 
-SPEC #838。retry で成功しても初回失敗を消さず、観測と根因を区別する。
+現行の仕様は [test-flake-prevention](../specs/development/test-flake-prevention.json)（移行元は SPEC #838）。
+retry で成功しても初回失敗を消さず、観測と根因を区別する。
 回数は観測できた失敗数で、未測定をゼロにしない。
 
 | spec | 観測日 | 発生回数 | 根因パターン | 根因（未確定可） | 関連 Issue・PR | 検査の捕捉 |

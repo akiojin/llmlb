@@ -866,6 +866,15 @@ GET /v1/models?supported_api=embeddings&owned_by=example&q=embed
 make quality-checks
 ```
 
+### 仕様と作業の管理
+
+- **仕様**: GWT の Specs で管理し、[`specs/`](./specs/) に `specs/<領域>/<ID>.json` として置きます。
+- **残タスクと進捗**: GitHub Issue で管理します。
+- **過去の議論**: 移行元の `gwt-spec` Issue に履歴として残しています。
+  現行の仕様ファイルとの対応は [`specs/MIGRATION.md`](./specs/MIGRATION.md) を参照してください。
+
+更新手順は [CLAUDE.md の「仕様ファイル管理」](./CLAUDE.md#仕様ファイル管理)を参照してください。
+
 ### Strata / Project Maya の実サーバー識別スモークテスト
 
 実 upstream に対する識別、認証付き登録、永続化を検証する任意テストを用意しています。

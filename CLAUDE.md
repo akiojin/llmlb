@@ -7,7 +7,7 @@
 ## まず読む 90秒版
 
 - 何を作る: Rust製ロードバランサー（`llmlb/`）＋ llama.cppベースのC++推論エンジン（xLLM: <https://github.com/akiojin/xLLM>）。Ollamaは一切使わない／復活させない。
-- どこを見る: `README.md`（全体像）→ `DEVELOPMENT.md`（セットアップ）→ GitHub Issue（`gwt-spec`ラベル、要件とタスク）。
+- どこを見る: `README.md`（全体像）→ `DEVELOPMENT.md`（セットアップ）→ `specs/`（GWT の Specs、要件）→ GitHub Issue（残タスクと進捗）。
 - 守る: ブランチ／worktree作成・切替禁止、作業ディレクトリ移動禁止、必ずローカルで全テスト実行。
 - HFカタログ利用時は`HF_TOKEN`（任意）と必要に応じ`HF_BASE_URL`を環境にセットしておく。
 - まず実行: `make quality-checks`（CI 相当の検証集合は `Makefile` の `quality-checks` ターゲットが定義する）。
@@ -22,6 +22,7 @@ llmlb/
 ├── llmlb/          # Rust製ロードバランサー（APIサーバー・管理UI・共通型定義）
 ├── xLLM (external)  # <https://github.com/akiojin/xLLM>
 ├── scripts/         # プロジェクトスクリプト（checks等）
+├── specs/           # 現行の仕様ファイルと旧 Issue の対応表（MIGRATION.md）
 ├── memory/          # プロジェクト憲章・メモリファイル
 ├── docs/            # ドキュメント
 ├── .claude-plugin/   # Claude Codeプラグイン定義（skills含む）
@@ -112,18 +113,19 @@ llmlbは**APIゲートウェイ**として機能し、エンドポイントを**
 
 > **要件・仕様がない状態での実装は絶対にNG**
 >
-> GitHub Issue（`gwt-spec`ラベル）で仕様が完成するまで、TDD RED（テスト作成）に進んではならない。
+> 仕様ファイル（`specs/<領域>/<ID>.json`）で仕様が完成するまで、TDD RED（テスト作成）に進んではならない。
 > **修正（バグ修正・挙動変更・UI調整）でも例外なし**
 >
-> 1. 既存仕様（GitHub Issueの`gwt-spec`ラベル付きIssue）を必ず先に確認する
-> 2. 実装内容に対して仕様が不足・不整合なら、先にIssueを更新する
+> 1. 既存仕様（`specs/` の仕様ファイル）を必ず先に確認する
+> 2. 実装内容に対して仕様が不足・不整合なら、先に仕様ファイルを更新する
 > 3. 仕様更新後にTDD RED（失敗するテスト作成）を行う
 > 4. その後に実装（GREEN/REFACTOR）へ進む
 
 ## 参照リンク（詳細はここで確認）
 
 - プロジェクト概要とセットアップ: `README.md`, `README.ja.md`, `DEVELOPMENT.md`
-- 仕様とタスク: GitHub Issue（`gwt-spec`ラベル）
+- 仕様: GWT の Specs（`specs/<領域>/<ID>.json`）。旧 Issue との対応は `specs/MIGRATION.md`
+- 残タスクと作業の進捗: GitHub Issue
 - 品質基準と憲章: `memory/constitution.md`
 - CLI とモデル管理: `llmlb/src/cli/`
 - テスト＆CIワークフロー: `scripts/checks/`, `make quality-checks`, `make openai-tests`
@@ -134,7 +136,8 @@ llmlbは**APIゲートウェイ**として機能し、エンドポイントを**
 - Ollama を再導入する変更
 - ブランチ／worktree操作・`cd` での作業ディレクトリ移動
 - テストをスキップしたコミット／プッシュ
-- GitHub Issue（`gwt-spec`ラベル）で仕様を定義せずに新機能を実装すること
+- 仕様ファイル（`specs/`）で仕様を定義せずに新機能を実装すること
+- 移行元の `gwt-spec` Issue を現行仕様として更新すること、または仕様用の Issue を新しく作ること
 - OSS をベンダー取り込みして編集すること（原則サブモジュール運用）
 - 廃止機能を「後方互換」名目でコードやテストに残すこと（廃止が決まったら完全削除する）
 - ダミー/フェイク/モック実装を本番コードに含めること（テスト専用コードは例外）
@@ -143,8 +146,8 @@ llmlbは**APIゲートウェイ**として機能し、エンドポイントを**
 
 ## 現在の目的
 
-- GitHub Issue（`gwt-spec`ラベル）で定義された要件・タスクの未完了項目を洗い出し、順次完了させることを最優先とする
-- 作業中は最新のIssue仕様と整合するようにテスト・ドキュメント・実装を更新し、完了後は必ずチェックリストを更新する
+- 仕様ファイル（`specs/`）の要件と、GitHub Issue に残る未完了タスクを洗い出し、順次完了させることを最優先とする
+- 作業中は最新の仕様ファイルと整合するようにテスト・ドキュメント・実装を更新し、完了後は必ず作業用 Issue のチェックリストを更新する
 
 ## 開発指針
 
@@ -215,11 +218,11 @@ llmlbは**APIゲートウェイ**として機能し、エンドポイントを**
 
 #### Step 0: 作業確認（必須）
 1. `PLANS.md` を確認し、このブランチで対応すべき内容を把握する（差分があれば更新）
-2. GitHub Issue（`gwt-spec`ラベル）を確認し、仕様・計画・タスクの現状を確認する
+2. 対象の仕様ファイル（`specs/`）で要件を、作業用の GitHub Issue で計画・タスクの現状を確認する
 
 #### Step 1: 仕様策定（TDD RED の前に必須）
 
-[GitHub Issue-first 仕様管理](#github-issue-first-仕様管理) の手順に従い、仕様Issueが完成してから Step 2 に進む。
+[仕様ファイル管理](#仕様ファイル管理) の手順に従い、仕様ファイルが完成してから Step 2 に進む。
 
 #### Step 2: 実装（TDD）
 1. Worktree/ブランチの作成・切替は行わない（この環境は既に準備済み）
@@ -481,19 +484,31 @@ scripts/checks/check-commits.sh --from origin/main --to HEAD
 - lint で検出された警告を放置した状態でのコミット・プッシュは禁止。修正が困難な場合は lint ルール変更の提案を issue に記録し、承認なしでローカル例外を入れない。
 - CI の Quality Checks でも markdownlint が実行されるため、ローカルで合格しない限り PR がブロックされる。CLI での改善結果を再チェックし、ゼロ警告を確認してからレビューを依頼する。
 
-### GitHub Issue-first 仕様管理
+### 仕様ファイル管理
 
-すべての機能開発・要件追加は GitHub Issue（`gwt-spec`ラベル）から開始し、仕様を Issue 上で管理する。
+仕様は GWT の Specs（リポジトリ上の `specs/<領域>/<ID>.json`）で管理する。情報ごとの置き場所は次のとおりで、同じ内容を二重に更新しない。
 
-1. **`gwt-issue-search`（必須プリフライト）**: 既存 SPEC を検索し、対象ドメインをカバーするものがないか確認する
-2. **既存 SPEC あり** → `gwt-spec-ops`（スキル。スラッシュコマンドは無い）で既存 SPEC を更新する
+| 情報 | 正とする場所 |
+|------|--------------|
+| 現行の要件・受け入れ基準 | `specs/<領域>/<ID>.json` |
+| 技術設計・実装計画・残タスク・作業の進捗 | 作業用の GitHub Issue |
+| 過去の議論と旧仕様の原文 | 移行元の GitHub Issue（`gwt-spec`ラベル。履歴であり、更新しない） |
+
+旧 Issue の番号から現行の仕様ファイルを探すときは、[`specs/MIGRATION.md`](specs/MIGRATION.md) の対応表を使う。
+移行時に未完了だった #944・#945・#947・#950 は、残タスクと進捗だけを引き続き元の Issue に記録する。要件は仕様ファイルで更新する。
+
+すべての機能開発・要件追加は、次の順で進める。
+
+1. **既存仕様の検索（必須プリフライト）**: `gwt-search`（`scopes: ["specs"]`）と gwtd の `spec.find` で、対象ドメインをカバーする仕様がないか確認する。内容は `spec.read` で読む
+2. **既存仕様あり** → `spec.edit` でその仕様ファイルを更新する
    - ビジネス要件とユーザーストーリーを追記・修正
    - 「何を」「なぜ」に焦点を当てる（「どのように」は含めない）
-3. **既存 SPEC なし** → `/gwt:gwt-spec-register` で新規 SPEC を作成してから `gwt-spec-ops` で進める
-4. 技術設計・実装計画・タスク分解も Issue 上で管理する
-5. 仕様Issueが完成してから TDD RED（テスト作成）に進む
-6. タスクは TDD サイクルで実行し、割り当て済みブランチ上で実装してコミットを積む（ブランチ操作は禁止）
-7. 完了時はメンテナの指示に従う
+3. **既存仕様なし** → `gwt-register-issue` の仕様ファイル登録手順に従い、`spec.new` で新しい仕様ファイルを作成する。仕様用の Issue は作らない
+4. JSON は手で編集せず、必ず gwtd の `spec.*` 操作で変更する（採番・版・変更履歴を保つため）
+5. 技術設計・実装計画・タスク分解・進捗は作業用の Issue で管理する。Issue の本文には、対象の仕様を `Spec: specs/<領域>/<ID>.json FR-001` の形で書く
+6. 仕様ファイルが完成してから TDD RED（テスト作成）に進む
+7. タスクは TDD サイクルで実行し、割り当て済みブランチ上で実装してコミットを積む（ブランチ操作は禁止）
+8. 完了時はメンテナの指示に従う
 
 #### 環境固定ルール（プロジェクトカスタム）
 
@@ -545,11 +560,11 @@ scripts/checks/check-commits.sh --from origin/main --to HEAD
 
 **詳細は [`memory/constitution.md`](memory/constitution.md) を参照**
 
-### Issue-first 開発規約
+### 仕様先行の開発規約
 
-**すべての機能開発・要件追加は GitHub Issue（`gwt-spec`ラベル）から開始**
+**すべての機能開発・要件追加は仕様ファイル（`specs/`）の確認・更新から開始**
 
-**機能開発フロー**: [GitHub Issue-first 仕様管理](#github-issue-first-仕様管理) を参照。
+**機能開発フロー**: [仕様ファイル管理](#仕様ファイル管理) を参照。
 
 **仕様作成原則**:
 
@@ -588,22 +603,17 @@ scripts/checks/check-commits.sh --from origin/main --to HEAD
 ## Available Skills & Commands (gwt)
 
 Skills are located in `.claude/skills/<name>/SKILL.md`.
-Commands can be invoked as `/gwt:<command-name>`.
+Commands can be invoked as shown in the Command column.
 
 ### Issue & SPEC Management
 
 | Skill | Command | Description |
 |-------|---------|-------------|
-| gwt-issue-register | `/gwt:gwt-issue-register` | Register new GitHub work items from a request. Search existing Issues and `gwt-spec` Issues first, reuse a clear existing owner when possible, otherwise create a plain GitHub Issue or continue into the SPEC workflow. Use as the main entrypoint for new Issue/SPEC registration requests. |
-| gwt-issue-resolve | `/gwt:gwt-issue-resolve` | Resolve an existing GitHub Issue end-to-end. Analyze the issue, decide whether it should be fixed directly, merged into an existing gwt-spec issue, or promoted to a new spec issue, and continue toward resolution. Use `gwt-issue-register` for brand-new work registration. |
-| gwt-issue-search | `/gwt:gwt-issue-search` | Semantic search over GitHub gwt-spec Issues using vector embeddings. Use when searching for existing specs, finding related gwt-spec issues, checking for duplicate specs, or determining which spec owns a scope. Mandatory preflight before gwt-spec-register, gwt-spec-ops, gwt-issue-register, and gwt-issue-resolve. |
-| gwt-spec-register | `/gwt:gwt-spec-register` | Create a new GitHub Issue-first SPEC container when no existing canonical SPEC fits. Seed the Issue body as an artifact index plus a `spec.md` comment, then continue into SPEC orchestration unless the user explicitly asks for register-only behavior. |
-| gwt-spec-clarify | `/gwt:gwt-spec-clarify` | Clarify an existing `gwt-spec` by resolving `[NEEDS CLARIFICATION]` markers, tightening user stories, and locking acceptance scenarios before planning. Use directly or through `gwt-spec-ops`. |
-| gwt-spec-plan | `/gwt:gwt-spec-plan` | Generate planning artifacts for an existing `gwt-spec`: `plan.md`, `research.md`, `data-model.md`, `quickstart.md`, and `contracts/*`, including a constitution check against `memory/constitution.md`. Use directly or through `gwt-spec-ops`. |
-| gwt-spec-tasks | `/gwt:gwt-spec-tasks` | Generate `tasks.md` for an existing `gwt-spec` from `spec.md` and `plan.md`, grouped by phase and user story with exact file paths, `[P]` parallel markers, and test-first ordering. Use directly or through `gwt-spec-ops`. |
-| gwt-spec-analyze | `/gwt:gwt-spec-analyze` | Analyze a `gwt-spec` artifact set for completeness and consistency across `spec.md`, `plan.md`, `tasks.md`, and supporting artifacts. Detect missing traceability, unresolved clarifications, and constitution gaps before implementation, and distinguish auto-fixable gaps from true decision blockers. |
-| gwt-spec-ops | — | GitHub Issue-first SPEC orchestration. Use an existing or newly created `gwt-spec` issue to stabilize `spec.md`, `plan.md`, `tasks.md`, analysis gates, and then continue into implementation without stopping at normal handoff boundaries. |
-| gwt-spec-implement | `/gwt:gwt-spec-implement` | Implement an existing `gwt-spec` end-to-end from `tasks.md`. Execute test-first tasks, update progress artifacts, and keep PR work moving until the SPEC is done. |
+| gwt-search | `/gwt-search` | Search spec files, Issues, source files and docs. Mandatory preflight before registering work or changing a spec. |
+| gwt-register-issue | `/gwt-register-issue` | Register new work. Reuse an existing owner when possible; otherwise create a plain Issue, or add a spec file under `specs/` when new behavior needs a spec. |
+| gwt-discussion | `/gwt-discussion` | Settle an unclear requirement or a spec gap before changing a spec file. |
+| gwt-plan-spec | `/gwt-plan-spec` | Plan the implementation of an agreed spec and split it into tasks. Keep the plan and tasks on the work Issue. |
+| gwt-execute | `/gwt-execute` | Execute a work Issue end-to-end: test-first implementation, verification, and delivery. |
 
 ### PR Management
 
@@ -619,17 +629,17 @@ Commands can be invoked as `/gwt:<command-name>`.
 |-------|---------|-------------|
 | gwt-project-index | `/gwt:gwt-project-index` | Semantic search over project source files using vector embeddings. Use to find files related to a feature, bug, or concept. |
 | gwt-pty-communication | `/gwt:gwt-pty-communication` | PTY based communication tools for Project Mode orchestration (Lead/Coordinator/Developer). |
-| gwt-spec-to-issue-migration | — | Migrate legacy spec sources to artifact-first GitHub Issue specs. Supports local `specs/SPEC-*` directories and body-canonical `gwt-spec` Issues using the bundled migration script. |
 
 ### Recommended Workflow
 
 See each skill's SKILL.md for detailed instructions:
 
-1. **Register work** → `gwt-issue-register`
-2. **Resolve an existing issue** → `gwt-issue-resolve`
-3. **Create or select SPEC** → `gwt-spec-register` / `gwt-spec-ops`
-4. **Clarify / plan / tasks / analyze** → `gwt-spec-ops`
-5. **Implement SPEC tasks** → `gwt-spec-implement`
-6. **Open PR** → `gwt-pr`
-7. **Fix CI / reviews** → `gwt-pr-fix`
+1. **Search existing specs and Issues** → `gwt-search`
+2. **Register work** → `gwt-register-issue`
+3. **Settle unclear requirements** → `gwt-discussion`
+4. **Create or update the spec file** → gwtd `spec.new` / `spec.edit`
+5. **Plan and split into tasks on the work Issue** → `gwt-plan-spec`
+6. **Implement** → `gwt-execute`
+7. **Open PR** → `gwt-pr`
+8. **Fix CI / reviews** → `gwt-pr-fix`
 <!-- END gwt managed skills -->

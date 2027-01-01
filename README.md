@@ -390,7 +390,7 @@ llmlb/
 ├── .claude-plugin/      # Claude Code plugin metadata and bundled skills
 ├── .codex/skills/       # Codex skills (source)
 ├── codex-skills/dist/   # Packaged Codex .skill artifacts
-└── specs/               # Specifications (Spec-Driven Development)
+└── specs/               # Current specifications (GWT Specs) and the legacy Issue mapping
 ```
 
 ## Dashboard
@@ -935,13 +935,17 @@ Notes:
 - gpt-oss-20b uses safetensors (index + shards + config/tokenizer) as the source of truth.
 - GPU is required. Supported backends: macOS (Metal) and Windows (CUDA). Linux/CUDA is experimental.
 
-### GitHub Issue-first Development
+### Spec-Driven Development
 
-This project manages specifications via GitHub Issues (`gwt-spec` label).
-Use `/gwt-issue-spec-ops` to define requirements and task breakdowns on Issues.
+- **Specifications**: GWT Specs, stored as files in [`specs/`](./specs/) (`specs/<area>/<id>.json`).
+  Read and update them with the GWT spec operations.
+- **Remaining tasks and progress**: GitHub Issues.
+- **Past discussions**: the original `gwt-spec` Issues, kept as history.
+  [`specs/MIGRATION.md`](./specs/MIGRATION.md) maps each one to its current spec file.
+
 Execute tasks following a strict TDD cycle.
 
-See [CLAUDE.md](./CLAUDE.md) for details.
+See [CLAUDE.md](./CLAUDE.md#仕様ファイル管理) for details.
 
 ### Claude Code Worktree Hooks
 

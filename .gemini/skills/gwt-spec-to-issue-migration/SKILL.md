@@ -1,13 +1,18 @@
 ---
 name: gwt-spec-to-issue-migration
-description: "Migrate legacy spec sources to artifact-first GitHub Issue specs. Supports local `specs/SPEC-*` directories and body-canonical `gwt-spec` Issues using the bundled migration script."
+description: "Retired in this repository. Do not use: specs are kept as files under `specs/`, not as GitHub Issues. Kept only as a record of the past migration to Issues."
 ---
 
 # gwt Spec to Issue Migration
 
+> **Retired. Do not run this in this repository.** Current specs are the files in
+> `specs/<area>/<id>.json`; `specs/MIGRATION.md` maps the old `gwt-spec` Issues to them.
+> Update specs by following the spec file section of `CLAUDE.md`.
+> The text below records the earlier migration from files to Issues.
+
 ## Overview
 
-Use this skill for legacy spec migrations:
+This skill covered these legacy spec migrations:
 
 - local `specs/SPEC-*` directories from a pre-Issue-first workflow
 - existing `gwt-spec` Issues that still keep the canonical bundle in the Issue body
@@ -97,5 +102,4 @@ gh issue list --label gwt-spec --state all --limit 200
 - For safety, always run `--dry-run` first.
 - Artifact files in `contracts/` and `checklists/` are migrated as issue comments.
 - `doc:*` artifacts are created for `spec.md`, `plan.md`, `tasks.md`, `research.md`, `data-model.md`, and `quickstart.md`.
-- After migration, ongoing spec updates should use Issue-first operations (`gwt-spec-ops`).
-- This skill is for external legacy import only; gwt's normal spec workflow should never recreate repository-local spec bundles.
+- Spec updates in this repository use the files in `specs/`, not Issues.

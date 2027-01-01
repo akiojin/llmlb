@@ -12,8 +12,9 @@ llmlb uses two authentication mechanisms:
    ops automation.
 
 The canonical API list lives in `README.md` / `README.ja.md`.
-Requirements, per-user-story implementation status, and remaining tasks are tracked in
-[SPEC #580](https://github.com/akiojin/llmlb/issues/580).
+Requirements live in the [authentication spec](../specs/auth/api-authentication.json); remaining
+tasks are tracked in GitHub Issues. The original discussion is kept in
+[Issue #580](https://github.com/akiojin/llmlb/issues/580).
 
 ## JWT (dashboard + management)
 

@@ -4,8 +4,9 @@
 
 ### 1. Spec Before Implementation
 
-- `feat`, `fix`, and `refactor` work must not enter implementation until the relevant
-  `gwt-spec` container has a usable `spec.md`, `plan.md`, `tasks.md`, and an analysis pass.
+- `feat`, `fix`, and `refactor` work must not enter implementation until the relevant spec file
+  (`specs/<area>/<id>.json`) has usable requirements and acceptance criteria, the work Issue has a
+  plan and tasks, and an analysis pass has checked them against each other.
 - If critical ambiguity remains, record it as `[NEEDS CLARIFICATION: ...]` and stop before code.
 
 ### 2. Test-First Delivery
@@ -31,7 +32,7 @@
 
 ## Required Plan Gates
 
-Every `plan.md` must answer these questions:
+Every implementation plan must answer these questions:
 
 1. What files/modules are affected?
 2. What constraints from this constitution apply?

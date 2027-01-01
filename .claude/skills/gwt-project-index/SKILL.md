@@ -48,4 +48,4 @@ JSON object with ranked results:
 - File index is auto-generated when the project is opened in gwt
 - Uses semantic similarity (not just keyword matching)
 - Lower distance values indicate higher relevance
-- For Issue search, use `gwt-issue-search` instead
+- For spec and Issue search, use `gwt-search` instead
